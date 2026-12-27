@@ -25,6 +25,17 @@ class ConstantPhaseProfile(BasePhaseProfile):
         super().__init__()
         self.phase = phase
 
+    def scale(self, scale_factor: float) -> ConstantPhaseProfile:
+        """Returns the profile of a system that is ``scale_factor`` times larger.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            A new profile. An optical path is a length, so the phase grows.
+        """
+        return type(self)(self.phase * scale_factor)
+
     def get_phase(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
     ) -> be.Array:

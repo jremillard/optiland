@@ -150,6 +150,22 @@ class WavelengthDependentPhaseProfile(BasePhaseProfile):
         """The diffraction efficiency shared by all child profiles."""
         return next(iter(self._profiles.values())).efficiency
 
+    def scale(self, scale_factor: float) -> WavelengthDependentPhaseProfile:
+        """Returns the profile of a system that is ``scale_factor`` times larger.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            A new profile, with every child profile scaled.
+        """
+        return type(self)(
+            {
+                wavelength: profile.scale(scale_factor)
+                for wavelength, profile in self._profiles.items()
+            }
+        )
+
     def get_phase(self, x: be.Array, y: be.Array, wavelength: be.Array) -> be.Array:
         """Calculates the phase of the matching child profile at (x, y).
 
