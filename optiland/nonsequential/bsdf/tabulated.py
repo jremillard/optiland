@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 class TabulatedBSDF(BaseBSDF):
     """BSDF loaded from tabulated data (CSV or Zemax scatter file).
 
-    The file must contain columns: theta_i [deg], theta_s [deg], bsdf_value.
+    The file must contain columns: theta_i [deg], theta_s [deg], bsdf_value,
+    with one row for every combination of theta_i and theta_s, in any order.
     The BSDF is assumed azimuthally symmetric (phi-independent).
 
     Attributes:
@@ -57,11 +58,24 @@ class TabulatedBSDF(BaseBSDF):
 
         Args:
             path: Path to the CSV data file.
+
+        Raises:
+            ValueError: If a (theta_i, theta_s) pair is missing or repeated.
         """
         data = np.loadtxt(path, delimiter=",", comments="#")
         theta_i = np.unique(data[:, 0])
         theta_s = np.unique(data[:, 1])
-        bsdf_grid = data[:, 2].reshape(len(theta_i), len(theta_s))
+        grid_shape = (len(theta_i), len(theta_s))
+        distinct_pairs = np.unique(data[:, :2], axis=0)
+        if not len(data) == len(distinct_pairs) == len(theta_i) * len(theta_s):
+            raise ValueError(
+                f"{path} must hold each combination of its {grid_shape[0]} theta_i "
+                f"and {grid_shape[1]} theta_s values exactly once; it has "
+                f"{len(data)} rows and {len(distinct_pairs)} distinct pairs."
+            )
+        # The rows may come in any order; the grid needs theta_s fastest.
+        order = np.lexsort((data[:, 1], data[:, 0]))
+        bsdf_grid = data[order, 2].reshape(grid_shape)
         self._interp = RegularGridInterpolator(
             (theta_i, theta_s),
             bsdf_grid,

@@ -123,6 +123,44 @@ def test_incidence_outside_the_table_scatters_nothing(tmp_path):
     assert np.all(weights == 0.0)
 
 
+@pytest.mark.parametrize(
+    "sort_keys",
+    [
+        lambda rows: (rows[:, 0], rows[:, 1]),
+        lambda rows: (-rows[:, 1], rows[:, 0]),
+        lambda rows: (rows[:, 1], -rows[:, 0]),
+        lambda rows: (np.random.default_rng(0).permutation(len(rows)),),
+    ],
+    ids=["theta_s_outer", "theta_s_descending", "theta_i_descending", "shuffled"],
+)
+def test_row_order_of_the_file_does_not_matter(tmp_path, sort_keys):
+    """The scattered flux and the lobe width are those of the table."""
+    rows = _gaussian_rows(20.0, {0.0: 0.9, 30.0: 0.7, 60.0: 0.5})
+    shuffled = rows[np.lexsort(sort_keys(rows))]
+    assert not np.array_equal(shuffled, rows)
+    bsdf = TabulatedBSDF(_write(tmp_path, shuffled))
+
+    th = np.radians(THETA_S)
+    lobe = rows[rows[:, 0] == 0.0, 2] * np.cos(th) * np.sin(th)
+    mean_cos = np.trapezoid(lobe * np.cos(th), th) / np.trapezoid(lobe, th)
+    for theta_i, tis in ((0.0, 0.9), (30.0, 0.7), (60.0, 0.5)):
+        dirs, weights, _ = _sample(bsdf, theta_i, n_rays=50_000)
+        assert np.mean(weights) == pytest.approx(tis, rel=5e-3), theta_i
+        measured = np.sum(weights * dirs[:, 2]) / np.sum(weights)
+        assert measured == pytest.approx(mean_cos, abs=2e-3), theta_i
+
+
+def test_incomplete_table_is_rejected(tmp_path):
+    """A missing or repeated pair cannot be placed on the grid."""
+    rows = _gaussian_rows(20.0, {0.0: 0.9, 60.0: 0.5})
+    missing = rows[:-1]
+    repeated = rows.copy()
+    repeated[-1, :2] = repeated[-2, :2]  # as many rows as a complete table
+    for bad in (missing, repeated):
+        with pytest.raises(ValueError, match="exactly once"):
+            TabulatedBSDF(_write(tmp_path, bad))
+
+
 def test_transmissive_diffuser_scene_flux(tmp_path, set_test_backend):
     """Collimated beam on a transmissive diffuser: far-field flux = TIS."""
     tis = 0.9
