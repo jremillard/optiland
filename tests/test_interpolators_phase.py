@@ -104,3 +104,50 @@ def test_torch_interpolator_gradient_keeps_graph(set_test_backend):
 
     assert dh_dx.requires_grad
     assert dh_dy.requires_grad
+
+
+def _plane_grid(x_nodes, y_nodes):
+    """An interpolator of 3x + y, which every interpolation reproduces exactly."""
+    x, y = be.array(x_nodes), be.array(y_nodes)
+    return GridInterpolator(x, y, 3 * x[None, :] + y[:, None])
+
+
+UNEVEN_X = [-5.0, -3.0, -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 2.0, 3.0, 5.0]
+UNEVEN_Y = [-4.0, -1.0, -0.25, 0.0, 2.0, 2.5]
+
+
+def test_height_and_gradient_on_uneven_coordinates(set_test_backend):
+    """The points include grid nodes, where the cells on both sides differ in size."""
+    interp = _plane_grid(UNEVEN_X, UNEVEN_Y)
+    x = be.array([2.5, -1.2, 0.0, -3.0, 4.9])
+    y = be.array([0.7, -3.0, 0.0, -1.0, 2.4])
+
+    assert_allclose(interp.height(x, y), 3 * x + y, atol=1e-6)
+    dh_dx, dh_dy = interp.gradient(x, y)
+    assert_allclose(dh_dx, 3 * be.ones_like(x), atol=1e-6)
+    assert_allclose(dh_dy, be.ones_like(x), atol=1e-6)
+
+
+def test_height_keeps_the_shape_of_the_points(set_test_backend):
+    interp = _plane_grid(UNEVEN_X, UNEVEN_Y)
+    x, y = be.array([[2.5, -1.2], [0.3, 1.0]]), be.array([[0.7, -3.0], [1.0, 2.0]])
+    assert_allclose(interp.height(x, y), 3 * x + y, atol=1e-6)
+
+
+def test_torch_even_grid_is_bilinear_and_falls_to_zero_outside(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("NumPy uses a spline")
+    nodes = be.array([0.0, 1.0, 2.0])
+    grid = be.array([[1.0, 2.0, 4.0], [3.0, 5.0, 8.0], [6.0, 7.0, 9.0]])
+    interp = GridInterpolator(nodes, nodes, grid)
+    # Inside: (2 + 4 + 5 + 8) / 4. Outside: half and all of a cell past the edge.
+    x, y = be.array([1.5, 2.5, 3.5]), be.array([0.5, 1.0, 1.0])
+    assert_allclose(interp.height(x, y), [4.75, 4.0, 0.0])
+
+
+def test_torch_accepts_descending_coordinates(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("the spline needs ascending coordinates")
+    interp = _plane_grid(UNEVEN_X[::-1], UNEVEN_Y[::-1])
+    x, y = be.array([2.5, -1.2]), be.array([0.7, -3.0])
+    assert_allclose(interp.height(x, y), 3 * x + y, atol=1e-6)

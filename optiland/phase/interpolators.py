@@ -1,5 +1,5 @@
 """
-Backend-agnostic 2D grid interpolation with NumPy (spline) and Torch (grid_sample).
+Backend-agnostic 2D grid interpolation with NumPy (spline) and Torch (bilinear).
 
 Gustavo Vasconcelos, 2026
 """
@@ -19,6 +19,45 @@ except Exception:
     RectBivariateSpline = None
 
 
+def _pad_axis(nodes: be.Array, values: be.Array) -> tuple[be.Array, be.Array]:
+    """Add a row of zeros one cell outside each end of an axis.
+
+    The height so falls to zero within one cell outside the grid.
+
+    Args:
+        nodes: The node coordinates of axis 0, in ascending or descending order.
+        values: The grid values, with the axis of the nodes first.
+
+    Returns:
+        The coordinates in ascending order and the values that belong to them.
+    """
+    if nodes[0] > nodes[-1]:
+        nodes, values = be.flip(nodes), be.flip(values)
+    before = 2 * nodes[:1] - nodes[1:2]
+    after = 2 * nodes[-1:] - nodes[-2:-1]
+    zeros = be.zeros_like(values[:1])
+    return (
+        be.concatenate([before, nodes, after]),
+        be.concatenate([zeros, values, zeros]),
+    )
+
+
+def _locate(nodes: be.Array, points: be.Array) -> tuple[be.Array, be.Array]:
+    """Find the cell of each point and the position in that cell.
+
+    Args:
+        nodes: The node coordinates in ascending order.
+        points: The coordinates to look up.
+
+    Returns:
+        The index of the lower node, and the fraction of the way to the next one.
+    """
+    index = be.searchsorted(nodes, points, side="right") - 1
+    index = be.clip(index, 0, len(nodes) - 2)
+    low, high = nodes[index], nodes[index + 1]
+    return index, be.clip((points - low) / (high - low), 0.0, 1.0)
+
+
 class GridInterpolator:
     """Backend-agnostic interpolator for a 2D grid.
 
@@ -27,7 +66,8 @@ class GridInterpolator:
       - gradient(x, y) -> tuple(dx, dy) of partial derivatives
 
     x_coords and y_coords are 1D arrays describing the grid axis ordering:
-    grid should have shape (len(y_coords), len(x_coords)).
+    grid should have shape (len(y_coords), len(x_coords)). The coordinates may be
+    unevenly spaced.
     """
 
     def __init__(self, x_coords: be.Array, y_coords: be.Array, grid: be.Array):
@@ -70,33 +110,16 @@ class GridInterpolator:
         )
 
     def _setup_torch(self) -> None:
-        self._xmin = self.x_coords[0]
-        self._xmax = self.x_coords[-1]
-        self._ymin = self.y_coords[0]
-        self._ymax = self.y_coords[-1]
-
-        g = self.grid
-        if g.ndim == 2:
-            g = g[None, None, ...]
-        self._grid_4d = g
-
-        self._dx = self.x_coords[1] - self.x_coords[0]
-        self._dy = self.y_coords[1] - self.y_coords[0]
-
-        def _normalize_and_grid(x_flat: be.Array, y_flat: be.Array) -> be.Array:
-            x_norm = 2 * (x_flat - self._xmin) / (self._xmax - self._xmin) - 1
-            y_norm = 2 * (y_flat - self._ymin) / (self._ymax - self._ymin) - 1
-            return be.stack([x_norm, y_norm], axis=-1).reshape(1, -1, 1, 2)
+        grid = self.grid.reshape(self.grid.shape[-2:])
+        x_nodes, columns = _pad_axis(self.x_coords, grid.T)
+        y_nodes, padded = _pad_axis(self.y_coords, columns.T)
 
         def height_fn(x: be.Array, y: be.Array) -> be.Array:
-            original_shape = x.shape
-            x_flat = x.reshape(-1)
-            y_flat = y.reshape(-1)
-            grid = _normalize_and_grid(x_flat, y_flat)
-            out = be.grid_sample(
-                self._grid_4d, grid, mode="bilinear", align_corners=True
-            )
-            return out.reshape(-1).reshape(original_shape)
+            i, tx = _locate(x_nodes, x)
+            j, ty = _locate(y_nodes, y)
+            lower = padded[j, i] * (1 - tx) + padded[j, i + 1] * tx
+            upper = padded[j + 1, i] * (1 - tx) + padded[j + 1, i + 1] * tx
+            return lower * (1 - ty) + upper * ty
 
         def grad_fn(x: be.Array, y: be.Array):
             x = be.array(x)
