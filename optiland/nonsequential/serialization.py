@@ -38,6 +38,14 @@ with an underlying optiland material round-trip via the catalog name stored on
 the material object.  NSQMaterial vacuum (``optiland_material=None``) is
 serialized as ``null``.
 
+Per-surface overrides
+---------------------
+The :class:`~optiland.nonsequential.components.configs.SurfaceConfig` of each
+face round-trips with its scalar fields, a constant reflectance and a
+:class:`~optiland.coatings.SimpleCoating`. A face that holds a BSDF, a freeform
+geometry, a callable reflectance or any other coating is refused with a
+``TypeError``: it must be re-attached after loading.
+
 Not serialized
 --------------
 - :class:`~optiland.nonsequential.tracer.SimulationResult` / detector data
@@ -52,6 +60,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+from dataclasses import fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -61,6 +70,12 @@ if TYPE_CHECKING:
     import os
 
     from optiland.coordinate_system import CoordinateSystem
+    from optiland.nonsequential.components.configs import (
+        DoubletConfig,
+        LensConfig,
+        MirrorConfig,
+        SurfaceConfig,
+    )
     from optiland.nonsequential.materials.nsq_material import NSQMaterial
     from optiland.nonsequential.scene import NSQScene
     from optiland.nonsequential.sources.base import Spectrum
@@ -255,6 +270,131 @@ def _deserialize_material(d: Any) -> str | None:
 # ---------------------------------------------------------------------------
 
 
+def _is_constant(value: Any) -> bool:
+    """Return True if ``value`` is a plain number or a Torch tensor."""
+    return isinstance(value, int | float) or hasattr(value, "numpy")
+
+
+def _serialize_reflectance(value: Any, label: str) -> float | dict | None:
+    """Serialize a face's reflectance override or coating.
+
+    Args:
+        value: ``None``, a constant, or a ``SimpleCoating``.
+        label: What the value belongs to, for the error message.
+
+    Returns:
+        ``None``, a float, or a dict with ``transmittance`` and ``reflectance``.
+
+    Raises:
+        TypeError: If the value is a callable or another kind of coating.
+    """
+    from optiland.coatings import SimpleCoating  # noqa: PLC0415
+
+    if value is None:
+        return None
+    if _is_constant(value):
+        return _to_float(value)
+    # Exact type: a subclass may hold state that these two numbers do not.
+    if type(value) is SimpleCoating:
+        return {
+            "transmittance": _to_float(value.transmittance),
+            "reflectance": _to_float(value.reflectance),
+        }
+    raise TypeError(
+        f"Cannot serialize {label}: {type(value).__name__} does not round-trip "
+        "through JSON serialization. Only constants and SimpleCoating are "
+        "supported; anything else must be re-attached after loading."
+    )
+
+
+def _deserialize_reflectance(d: float | dict | None) -> object | None:
+    """Reconstruct a value written by :func:`_serialize_reflectance`."""
+    from optiland.coatings import SimpleCoating  # noqa: PLC0415
+
+    return SimpleCoating(**d) if isinstance(d, dict) else d
+
+
+def _serialize_faces(
+    name: str, config: LensConfig | DoubletConfig | MirrorConfig
+) -> dict:
+    """Serialize every per-surface override set on a compound's config.
+
+    Args:
+        name: Registry name of the component, for error messages.
+        config: Compound config.
+
+    Returns:
+        Dict from the config's field name (``"front"``, ``"surface"``, ...) to
+        the serialized override. Faces without one are left out.
+
+    Raises:
+        TypeError: If an override holds something that has no JSON form.
+    """
+    from optiland.nonsequential.components.configs import (  # noqa: PLC0415
+        SurfaceConfig,
+    )
+
+    faces = {}
+    for field in fields(config):
+        face = getattr(config, field.name)
+        if isinstance(face, SurfaceConfig):
+            faces[field.name] = _serialize_face(f"'{name}.{field.name}'", face)
+    return faces
+
+
+def _serialize_face(label: str, face: SurfaceConfig) -> dict:
+    """Serialize one :class:`SurfaceConfig`; see :func:`_serialize_faces`."""
+    for attribute in ("bsdf", "geometry"):
+        value = getattr(face, attribute)
+        if value is not None:
+            raise TypeError(
+                f"Cannot serialize the {attribute} of {label}: "
+                f"{type(value).__name__} does not round-trip through JSON "
+                "serialization and must be re-attached after loading."
+            )
+    return {
+        "scatter_fraction": _to_float(face.scatter_fraction),
+        "coating": _serialize_reflectance(face.coating, f"the coating of {label}"),
+        "aperture_radius": (
+            _to_float(face.aperture_radius)
+            if face.aperture_radius is not None
+            else None
+        ),
+        "interaction": face.interaction.value if face.interaction else None,
+        "reflectance": _serialize_reflectance(
+            face.reflectance, f"the reflectance of {label}"
+        ),
+    }
+
+
+def _deserialize_faces(faces: dict) -> dict[str, SurfaceConfig]:
+    """Reconstruct the overrides written by :func:`_serialize_faces`.
+
+    Args:
+        faces: Dict from config field name to serialized override.
+
+    Returns:
+        Keyword arguments for the compound's config class.
+    """
+    from optiland.nonsequential.components.configs import (  # noqa: PLC0415
+        InteractionType,
+        SurfaceConfig,
+    )
+
+    return {
+        name: SurfaceConfig(
+            scatter_fraction=d["scatter_fraction"],
+            coating=_deserialize_reflectance(d["coating"]),
+            aperture_radius=d["aperture_radius"],
+            interaction=(
+                InteractionType(d["interaction"]) if d["interaction"] else None
+            ),
+            reflectance=_deserialize_reflectance(d["reflectance"]),
+        )
+        for name, d in faces.items()
+    }
+
+
 def _serialize_component(name: str, compound: Any) -> dict:
     """Serialize a named compound component to a JSON-safe dict.
 
@@ -271,7 +411,8 @@ def _serialize_component(name: str, compound: Any) -> dict:
         Dict describing the component type and configuration.
 
     Raises:
-        TypeError: If the component type cannot be serialized.
+        TypeError: If the component type, or a per-surface override on it,
+            cannot be serialized.
     """
     from optiland.nonsequential.components.doublet import Doublet  # noqa: PLC0415
     from optiland.nonsequential.components.lens import Lens  # noqa: PLC0415
@@ -310,13 +451,12 @@ def _serialize_component(name: str, compound: Any) -> dict:
                 ),
                 "conic1": _to_float(config.conic1),
                 "conic2": _to_float(config.conic2),
+                "faces": _serialize_faces(name, config),
             },
         }
 
     if isinstance(compound, Mirror):
-        if not isinstance(config.reflectance, int | float) and not hasattr(
-            config.reflectance, "numpy"
-        ):
+        if not _is_constant(config.reflectance):
             raise TypeError(
                 f"Cannot serialize mirror '{name}': reflectance is "
                 f"{type(config.reflectance).__name__}, not a constant. "
@@ -333,6 +473,7 @@ def _serialize_component(name: str, compound: Any) -> dict:
                 "reflectance": _to_float(config.reflectance),
                 "conic": _to_float(config.conic),
                 "aperture_radius": _to_float(config.aperture_radius),
+                "faces": _serialize_faces(name, config),
             },
         }
 
@@ -353,6 +494,7 @@ def _serialize_component(name: str, compound: Any) -> dict:
                 "conic1": _to_float(config.conic1),
                 "conic2": _to_float(config.conic2),
                 "conic3": _to_float(config.conic3),
+                "faces": _serialize_faces(name, config),
             },
         }
 
@@ -377,6 +519,8 @@ def _deserialize_component(d: dict, scene: NSQScene) -> None:
     name = d["name"]
     cs = _deserialize_cs(d["cs"])
     cfg_d = d["config"]
+    # Absent from files written before face overrides were stored.
+    faces = _deserialize_faces(cfg_d.get("faces", {}))
 
     if ctype == "lens":
         config = LensConfig(
@@ -388,6 +532,7 @@ def _deserialize_component(d: dict, scene: NSQScene) -> None:
             back_aperture_radius=cfg_d.get("back_aperture_radius"),
             conic1=cfg_d.get("conic1", 0.0),
             conic2=cfg_d.get("conic2", 0.0),
+            **faces,
         )
         scene.add_lens(name, cs, config)
 
@@ -397,6 +542,7 @@ def _deserialize_component(d: dict, scene: NSQScene) -> None:
             reflectance=cfg_d["reflectance"],
             conic=cfg_d.get("conic", 0.0),
             aperture_radius=cfg_d["aperture_radius"],
+            **faces,
         )
         scene.add_mirror(name, cs, config)
 
@@ -413,6 +559,7 @@ def _deserialize_component(d: dict, scene: NSQScene) -> None:
             conic1=cfg_d.get("conic1", 0.0),
             conic2=cfg_d.get("conic2", 0.0),
             conic3=cfg_d.get("conic3", 0.0),
+            **faces,
         )
         scene.add_doublet(name, cs, config)
 
@@ -815,7 +962,8 @@ def scene_to_dict(scene: NSQScene) -> dict:
         JSON-serializable dict representing the scene structure.
 
     Raises:
-        TypeError: If any component, source, or detector type is not supported.
+        TypeError: If any component, source, or detector type is not supported,
+            or a face holds an override with no JSON form.
         ValueError: If any material cannot be round-tripped.
     """
     components = []
