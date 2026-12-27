@@ -44,6 +44,11 @@ def _round_trip(filename: str, tmp_path) -> tuple[Optic, Optic]:
     return original, reloaded
 
 
+def _records(lines: list[list[str]], operand: str) -> list[list[str]]:
+    """The split lines of a file that start with an operand."""
+    return [line for line in lines if line and line[0] == operand]
+
+
 def _surfaces_match(orig: Optic, reloaded: Optic, rtol: float = 1e-5) -> None:
     """Assert that surface radii and thicknesses match within rtol."""
     assert orig.surfaces.num_surfaces == reloaded.surfaces.num_surfaces
@@ -659,3 +664,53 @@ class TestWriterPrecision:
 
         for value in (9.05795225862422e-05, -11040.02286, 1.0 / 3.0, 6365.20955):
             assert float(_fmt(value)) == value
+
+
+# ---------------------------------------------------------------------------
+# Field and wavelength weights
+# ---------------------------------------------------------------------------
+
+
+class TestWeights:
+    """Each field (FWGN) and wavelength (WAVM) keeps its own weight."""
+
+    _FIELDS = {0.0: 1.0, 5.0: 0.5, 10.0: 0.25}
+    _WAVES = {0.656: 1.0, 0.588: 4.0, 0.486: 2.0}
+
+    def _save(self, tmp_path) -> str:
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(index=1, radius=50, thickness=48, is_stop=True)
+        optic.surfaces.add(index=2)
+        optic.set_aperture("EPD", 10)
+        optic.fields.set_type("angle")
+        for y, weight in self._FIELDS.items():
+            optic.fields.add(y=y, weight=weight)
+        for value, weight in self._WAVES.items():
+            optic.wavelengths.add(value, is_primary=value == 0.588, weight=weight)
+        path = str(tmp_path / "weights.zmx")
+        save_zemax_file(optic, path)
+        return path
+
+    def test_weights_are_written(self, tmp_path, set_test_backend):
+        with open(self._save(tmp_path), encoding="utf-16") as fh:
+            lines = [line.split() for line in fh]
+        weights = next(line[1:] for line in lines if line[0] == "FWGN")
+        assert [float(w) for w in weights] == [1.0, 0.5, 0.25]
+        waves = [(float(w), float(k)) for _, _, w, k in _records(lines, "WAVM")]
+        assert waves == [(0.656, 1.0), (0.588, 4.0), (0.486, 2.0)]
+
+    def test_weights_survive_round_trip(self, tmp_path, set_test_backend):
+        reloaded = load_zemax_file(self._save(tmp_path))
+        assert {float(f.y): float(f.weight) for f in reloaded.fields} == self._FIELDS
+        waves = {float(w.value): float(w.weight) for w in reloaded.wavelengths}
+        assert waves == self._WAVES
+        assert_allclose(reloaded.primary_wavelength, 0.588)
+
+    def test_model_without_weights_is_written_with_unit_weights(self):
+        from optiland.fileio.zemax.model import ZemaxDataModel
+        from optiland.fileio.zemax.writer.encoder import ZemaxFileEncoder
+
+        model = ZemaxDataModel(wavelengths={"data": [0.5, 0.6], "primary_index": 0})
+        lines = [line.split() for line in ZemaxFileEncoder(model).encode()]
+        assert [float(line[3]) for line in _records(lines, "WAVM")] == [1.0, 1.0]
