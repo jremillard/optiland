@@ -351,8 +351,8 @@ def _copy_optic(optic: Optic) -> Optic:
     ``copy.deepcopy`` is the usual path. On the PyTorch backend a paraxial
     update leaves non-leaf tensors, which Torch cannot deepcopy, so the copy
     is made through the public ``to_dict`` / ``from_dict`` serializers
-    instead. Those serializers drop per-surface state (``semi_aperture`` and
-    ``mirror_thickness``), which is copied over by hand so both paths give
+    instead. Those serializers drop a ``semi_aperture`` that comes from
+    ``update_paraxial``, which is copied over by hand so both paths give
     identical results. The input optic is not modified in either case.
 
     Args:
@@ -374,9 +374,9 @@ def _copy_optic(optic: Optic) -> Optic:
 def _copy_surface_state(source: Optic, copied: Optic) -> None:
     """Carry per-surface state that ``Surface.to_dict`` does not serialise.
 
-    ``semi_aperture`` (set by the user or by ``update_paraxial``) and
-    ``mirror_thickness`` are skipped by the serializers, so they are copied
-    from the source surfaces in order. Both are scalars that downstream code
+    The serializers skip a ``semi_aperture`` set by ``update_paraxial`` and
+    save a size set by the user as a plain number, so both sizes are copied
+    from the source surfaces in order. They are scalars that downstream code
     only replaces, never mutates in place, so the copy may share them with
     the source.
 

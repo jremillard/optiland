@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import optiland.backend as be
 from optiland.geometries import BaseGeometry
 from optiland.materials import BaseMaterial
-from optiland.surfaces.standard_surface import Surface
+from optiland.surfaces.standard_surface import Surface, _user_sizes
 
 if TYPE_CHECKING:
     from optiland.rays import BaseRays, ParaxialRays, RealRays
@@ -126,6 +126,7 @@ class ObjectSurface(Surface):
             "material_post": self.material_post.to_dict(),
             "comment": self.comment,
             "thickness": self.thickness,
+            **_user_sizes(self),
         }
 
     @classmethod

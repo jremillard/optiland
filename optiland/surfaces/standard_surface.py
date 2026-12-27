@@ -31,6 +31,35 @@ if TYPE_CHECKING:
     from optiland.rays import BaseRays, ParaxialRays, RealRays
 
 
+def _user_sizes(surface: Surface) -> dict[str, float]:
+    """Return the sizes of a surface that the user set, for serialization.
+
+    A semi-aperture derived from ray heights is left out, because a loaded lens
+    must derive it again.
+
+    Args:
+        surface: The surface.
+
+    Returns:
+        The sizes that are set, keyed by the name of the attribute.
+    """
+    sizes = {"mirror_thickness": surface.mirror_thickness}
+    if not surface.semi_aperture_is_derived:
+        sizes["semi_aperture"] = surface.semi_aperture
+    return {
+        name: float(be.to_numpy(size).item())
+        for name, size in sizes.items()
+        if size is not None
+    }
+
+
+def _restore_user_sizes(surface: Surface, data: dict) -> Surface:
+    """Set the sizes saved by :func:`_user_sizes` and return the surface."""
+    surface.semi_aperture = data.get("semi_aperture")
+    surface.mirror_thickness = data.get("mirror_thickness")
+    return surface
+
+
 class _TracingCoordinator:
     """Owns the localize → intersect → globalize → clip → interact → record pipeline.
 
@@ -392,6 +421,7 @@ class Surface(ObserverMixin):
             "aperture": self.aperture.to_dict() if self.aperture else None,
             "comment": self.comment,
             "interaction_model": self.interaction_model.to_dict(),
+            **_user_sizes(self),
         }
 
     @classmethod
@@ -408,9 +438,8 @@ class Surface(ObserverMixin):
         if "type" not in data:
             raise ValueError("Missing 'type' field.")
 
-        type_name = data["type"]
-        subclass = cls._registry.get(type_name, cls)
-        return subclass._from_dict(data)
+        subclass = cls._registry.get(data["type"], cls)
+        return _restore_user_sizes(subclass._from_dict(data), data)
 
     @classmethod
     def _from_dict(cls, data):

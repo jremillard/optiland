@@ -175,3 +175,77 @@ def test_load_lens_file_with_legacy_material_filename(set_test_backend, tmp_path
         assert getattr(mat_loaded, "name", None) == getattr(mat, "name", None)
         assert_allclose(mat_loaded.n(0.55), mat.n(0.55))
     assert_allclose(loaded.paraxial.f2(), lens.paraxial.f2())
+
+
+def _biconvex_lens():
+    """A lens with radii of 30 mm and a center thickness of 6 mm."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, radius=30, thickness=6, material="N-BK7", is_stop=True)
+    lens.surfaces.add(index=2, radius=-30, thickness=25)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize("as_array", [False, True])
+def test_semi_aperture_set_by_the_user_survives_save_and_load(
+    set_test_backend, tmp_path, as_array
+):
+    from optiland.optimization.operand.lens import LensOperand
+
+    lens = _biconvex_lens()
+    for surface in lens.surfaces[1:3]:
+        surface.set_semi_aperture(be.array([12.0]) if as_array else 12)
+    filepath = tmp_path / "lens.json"
+    save_optiland_file(lens, filepath)
+    saved = json.loads(filepath.read_text(encoding="utf-8"))["surface_group"]
+    assert [s.get("semi_aperture") for s in saved["surfaces"]] == [None, 12, 12, None]
+
+    loaded = load_optiland_file(filepath)
+    # Center thickness minus the sag of both circles at a height of 12 mm.
+    edge = 6 - 2 * (30 - np.sqrt(30**2 - 12**2))
+    assert_allclose(LensOperand.edge_thickness(loaded, 1), edge)
+    loaded.updater.update_paraxial()
+    assert_allclose(loaded.surfaces[1].semi_aperture, 12)
+
+
+def test_semi_aperture_from_ray_heights_is_not_fixed_by_save_and_load(
+    set_test_backend, tmp_path
+):
+    lens = _biconvex_lens()
+    lens.updater.update_paraxial()
+    filepath = tmp_path / "lens.json"
+    save_optiland_file(lens, filepath)
+    assert "semi_aperture" not in filepath.read_text(encoding="utf-8")
+
+    loaded = load_optiland_file(filepath)
+    assert loaded.surfaces[1].semi_aperture is None
+    loaded.set_aperture("EPD", 16)
+    loaded.updater.update_paraxial()
+    assert_allclose(loaded.surfaces[1].semi_aperture, 8)
+
+
+def test_object_semi_aperture_and_mirror_thickness_survive_save_and_load(
+    set_test_backend, tmp_path
+):
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=100)
+    lens.surfaces.add(
+        index=1,
+        radius=-100,
+        thickness=-50,
+        material="mirror",
+        mirror_thickness=4,
+        is_stop=True,
+    )
+    lens.surfaces.add(index=2)
+    lens.surfaces[0].set_semi_aperture(3)
+    filepath = tmp_path / "lens.json"
+    save_optiland_file(lens, filepath)
+    loaded = load_optiland_file(filepath)
+    assert loaded.surfaces[0].semi_aperture == 3
+    assert [s.mirror_thickness for s in loaded.surfaces] == [None, 4, None]
