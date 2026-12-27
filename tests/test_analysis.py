@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import warnings
 from unittest.mock import MagicMock, patch
 
 import matplotlib
@@ -569,6 +570,37 @@ class TestTelescopeTripletGridDistortion:
     def test_invalid_distortion_type(self, set_test_backend, telescope_objective):
         with pytest.raises(ValueError):
             analysis.GridDistortion(telescope_objective, distortion_type="invalid")
+
+    def test_all_wavelengths_shows_the_primary_and_warns(
+        self, set_test_backend, cooke_triplet
+    ):
+        # The wavelengths are 0.48, 0.55 (primary) and 0.65 um.
+        with pytest.warns(UserWarning, match="primary wavelength, 0.5500"):
+            dist = analysis.GridDistortion(cooke_triplet, wavelength="all")
+
+        assert [w.value for w in dist.wavelengths] == [0.55]
+        # The corner of the grid is the chief ray at Hx = Hy = -1 / sqrt(2).
+        corner = -(2**0.5) / 2
+        primary = cooke_triplet.trace_generic(corner, corner, 0, 0, 0.55)
+        blue = cooke_triplet.trace_generic(corner, corner, 0, 0, 0.48)
+        assert abs(be.to_numpy(primary.x - blue.x).item()) > 5e-5
+        assert_allclose(dist.data["xr"][0, 0], primary.x[0], atol=1e-6)
+        assert_allclose(dist.data["yr"][0, 0], primary.y[0], atol=1e-6)
+
+    def test_one_grid_is_not_ambiguous_for_other_wavelength_arguments(
+        self, set_test_backend, cooke_triplet
+    ):
+        single = _singlet_with_optional_fold(False)
+        assert single.wavelengths.num_wavelengths == 1
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            for optic, wavelength, expected in (
+                (cooke_triplet, "primary", 0.55),
+                (cooke_triplet, 0.48, 0.48),
+                (single, "all", single.primary_wavelength),
+            ):
+                dist = analysis.GridDistortion(optic, wavelength=wavelength)
+                assert [w.value for w in dist.wavelengths] == [expected]
 
     def test_view_grid_distortion(self, set_test_backend, telescope_objective):
         dist = analysis.GridDistortion(telescope_objective)
