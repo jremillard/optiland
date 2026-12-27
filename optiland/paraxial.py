@@ -518,13 +518,19 @@ class Paraxial:
     def magnification(self) -> ScalarOrArray:
         """Calculate the transverse magnification.
 
+        This is the ratio of image height to object height, so it is negative
+        for an inverted image, also in systems with mirrors.
+
         Returns:
             The system's transverse magnification.
 
         """
         _, ua = self.marginal_ray()
         n = self.optic.surfaces.n(self.optic.primary_wavelength)
-        mag = n[0] * ua[0] / (n[-1] * ua[-1])
+        # Each reflection reverses the axis along which the slopes are measured,
+        # so the invariant n * u has a negative index after an odd number of them.
+        parity = self.surfaces.build_paraxial_path().parity_after[-1]
+        mag = n[0] * ua[0] / (parity * n[-1] * ua[-1])
         return mag[0]
 
     def invariant(self) -> ScalarOrArray:
