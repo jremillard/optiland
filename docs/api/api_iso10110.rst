@@ -26,6 +26,10 @@ The specification table states the width of the protective chamfer on the outer
 surfaces. Without a ``chamfer`` in the surface specification this is the ISO 10110-11
 default for the element size. ``sharp_edge=True`` marks an edge that must stay sharp.
 
+Default tolerances in the title block and default chamfer widths come from Table 1 of
+ISO 10110-11:2016, and the title block names that edition. To use other values, such
+as those of a later edition, set ``general_tolerances`` in the element specification.
+
 .. note::
 
    Element inference groups surfaces by glass/air transitions. Reflective
