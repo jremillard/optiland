@@ -6,11 +6,16 @@ then pass the center of the stop. The chief ray is the one that follows from the
 with growing field, and it meets the printed image height. The paraxial start value of
 ray aiming is past the fold, and led to the other one.
 
+Farther out, more rays come back to the center of the stop from the other side. They
+see the stop turned by half a turn. A start value from another field led to them.
+
 - US 7,859,765 B2, "Zoom lens and image pickup apparatus equipped with same" (Olympus
   Imaging), Example 1.
 - US 7,974,017 B2, "Zoom lens and image pickup apparatus" (Olympus Imaging), Example 2.
 - US 8,964,302 B2, "Image pickup apparatus having zoom lens" (Olympus Imaging),
   Example 2.
+- US 8,023,199 B2, "Zoom lens and image pickup apparatus equipped with same" (Olympus
+  Imaging), Numerical Example 5.
 
 The lens data come from the tables Surface data, Aspherical (surface) data and Zoom
 data (wide end) of each example.
@@ -25,6 +30,7 @@ import optiland.backend as be
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
+from optiland.rays.ray_aiming.registry import create_ray_aimer
 from optiland.rays.ray_aiming.robust import RobustRayAimer
 from optiland.samples.objectives import DoubleGauss
 from tests.utils import assert_allclose
@@ -124,12 +130,39 @@ ZOOM_C = (
     (be.inf, 0.5, 1.51633, 0.0, []),
     (be.inf, 0.37, 1.0, 0.0, []),
 )
+ZOOM_D = (
+    (-33.169, 0.7, 1.85135, 0.0, [0.000465723, -6.75729e-06, 3.00586e-08]),
+    (6.38, 1.8, 1.0, -3.135, [0.00150232, -4.04704e-06, -3.75924e-07, 2.652e-09]),
+    (11.481, 1.9, 2.0017, 0.0, []),
+    (36.652, 18.08, 1.0, 0.0, []),
+    (be.inf, 0.3, 1.0, 0.0, []),
+    (
+        5.519,
+        2.0,
+        1.76802,
+        -0.152,
+        [-0.000270882, 3.16426e-05, -5.34649e-06, 7.546e-07],
+    ),
+    (-387.323, 0.1, 1.0, 0.0, [-0.000297122, 4.7356e-05, -4.89964e-06, 1.14175e-06]),
+    (6.944, 1.75, 1.65838, 0.0, []),
+    (-8.0, 0.6, 1.90366, 0.0, []),
+    (3.722, 0.6, 1.0, 0.0, []),
+    (6.018, 1.1, 1.54975, 0.0, [-0.00168514, 3.50142e-05, 5.59533e-06]),
+    (15.865, 2.43, 1.0, 0.0, []),
+    (50.0, 1.8, 1.85135, 0.0, []),
+    (-30.573, 2.78, 1.0, 0.0, []),
+    (be.inf, 0.4, 1.51633, 0.0, []),
+    (be.inf, 0.4, 1.0, 0.0, []),
+    (be.inf, 0.4, 1.517, 0.0, []),
+    (be.inf, 0.36, 1.0, 0.0, []),
+)
 # The rows, the index of the stop, and the printed f, F-number, half angle of view and
 # image height.
 LENSES = {
     "US7859765_example_1": (ZOOM_A, 8, 6.46, 3.31, 33.44, 3.6),
     "US7974017_example_2": (ZOOM_B, 5, 4.53, 2.88, 45.62, 3.84),
     "US8964302_example_2": (ZOOM_C, 11, 3.831, 4.122, 45.2, 3.26),
+    "US8023199_example_5": (ZOOM_D, 5, 4.49, 3.5, 46.965, 3.84),
 }
 
 
@@ -204,6 +237,73 @@ def test_whole_pupil_is_around_the_chief_ray(set_test_backend, mode):
     assert np.all(np.diff(y[1]) > 0)
     # The coma of the edge rays is under 3 percent; past the fold it is 23 percent.
     assert_allclose(rays.y, np.full(9, 3.84), rtol=0.03)
+
+
+def _axis_spot(optic):
+    """Largest distance of a ray of the axial bundle from the axis, at the image."""
+    px = np.array([0.0, 0.0, 0.0, 1.0, -0.5])
+    py = np.array([0.0, 1.0, -1.0, 0.0, 0.5])
+    fan = [be.array(v) for v in (0 * px, 0 * px, px, py)]
+    rays = optic.trace_generic(*fan, WAVELENGTH)
+    return np.max(np.hypot(be.to_numpy(rays.x), be.to_numpy(rays.y)))
+
+
+@pytest.mark.parametrize("field", [1.0, -1.0])
+def test_axis_is_sharp_after_a_trace_of_the_full_field(set_test_backend, field):
+    # The chief ray of the full field, as a start value for the axis, led to a ring of
+    # rays 7.7 mm off the axis that also pass the center of the stop.
+    optic = _optic("US8023199_example_5", "robust")
+    fresh = _axis_spot(optic)
+    assert fresh < 0.003
+    optic = _optic("US8023199_example_5", "robust")
+    _chief_heights(optic, field)
+    assert _axis_spot(optic) == pytest.approx(fresh, abs=1e-6)
+    assert be.to_numpy(optic.surfaces.y)[1, 0] == pytest.approx(0.0, abs=1e-6)
+
+
+@pytest.mark.parametrize("name", [*LENSES, "DoubleGauss"])
+def test_order_of_the_fields_does_not_matter(set_test_backend, name):
+    def heights(fields):
+        optic = DoubleGauss() if name == "DoubleGauss" else _optic(name, "robust")
+        optic.ray_tracer.set_aiming("robust")
+        traced = {}
+        for field in fields:
+            optic.trace_generic(0.0, field, 0.0, 0.5, WAVELENGTH)
+            y = be.to_numpy(optic.surfaces.y)
+            traced[field] = [y[1, 0], y[-1, 0]]
+        return np.array([traced[field] for field in sorted(traced)])
+
+    forward = heights([0.0, 0.5, 1.0])
+    assert np.all(np.isfinite(forward))
+    for fields in ([1.0, 0.5, 0.0], [1.0, 0.0, 0.5]):
+        assert_allclose(heights(fields), forward, rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize("mode", ["iterative", "robust"])
+def test_stop_behind_a_focus_is_not_taken_for_a_fold(set_test_backend, mode):
+    # The lens turns the bundle upside down before the stop, for every ray.
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    optic.surfaces.add(index=1, radius=50, thickness=2, material=IdealMaterial(1.5))
+    optic.surfaces.add(index=2, radius=-50, thickness=100)
+    optic.surfaces.add(index=3, is_stop=True, thickness=10)
+    optic.surfaces.add(index=4)
+    optic.set_aperture("EPD", 2.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.fields.add(y=2)
+    optic.wavelengths.add(WAVELENGTH, is_primary=True)
+    optic.ray_tracer.set_aiming(mode)
+    pupil = np.linspace(-1, 1, 5)
+    aimer = create_ray_aimer(mode, optic)
+    fan = [be.array(v) for v in (0 * pupil, 0 * pupil + 1, 0 * pupil, pupil)]
+    launch = aimer.aim_rays(fan[:2], WAVELENGTH, fan[2:])
+    optic.trace_generic(*fan, WAVELENGTH)
+    at_stop = be.to_numpy(optic.surfaces.y)[3]
+    assert_allclose(at_stop, at_stop[-1] * pupil, atol=1e-6)
+    assert np.all(np.diff(be.to_numpy(launch[1])) * at_stop[-1] < 0)
+    if mode == "robust":
+        assert not aimer.last_report.fallback_used
 
 
 def test_only_ray_left_is_kept(set_test_backend, monkeypatch):

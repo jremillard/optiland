@@ -6,6 +6,11 @@ point of the stop. The ray of the lens is the one that follows from the axis wit
 growing field. The other one is past the fold: it sees the stop mirrored, so the
 determinant of its Jacobian has the other sign. A solver that starts from a paraxial
 value past the fold ends there.
+
+A ray that comes back across the axis of the stop is mirrored in both directions. The
+determinant then has the sign of the chief ray, but the trace of the Jacobian has not.
+On the axis, such rays form a whole ring. A solver that starts from the chief ray of a
+wide field can end on it.
 """
 
 from __future__ import annotations
@@ -56,8 +61,8 @@ class PupilFold:
 
         The solve gives the sign without a traced ray. Only for a ray that it makes
         suspect, the Jacobian is measured, and compared with the one on the axis,
-        because mirrors before the stop can mirror it for all rays. Two folds in a row
-        restore the sign, so a ray past both is not found.
+        because mirrors before the stop can mirror it for all rays. A ray past two folds
+        in the same direction sees the stop upright again, so it is not found.
 
         Args:
             launch: The solved launch states ``(x, y, z, L, M, N)``.
@@ -81,8 +86,8 @@ class PupilFold:
         wavelength = be.as_array_1d(wavelengths)[:1]
         zero = (be.array([0.0]), be.array([0.0]))
         axis = create_ray_aimer("paraxial", self.optic).aim_rays(zero, wavelength, zero)
-        on_axis = is_mirrored(self.jacobian_at(axis, wavelength, stop_idx, is_inf))
-        return suspect & ~on_axis
+        on_axis = self.jacobian_at(axis, wavelength, stop_idx, is_inf)
+        return suspect & is_mirrored(measured, on_axis)
 
 
 def aim_from_chief(
