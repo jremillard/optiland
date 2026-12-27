@@ -296,7 +296,10 @@ class OpticToZemaxConverter:
     ) -> dict[str, Any]:
         """Build the raw Zemax surface dict for a single optic surface."""
         handler = get_handler_for_optiland_type(optiland_type)
-        raw = handler.format(surface)
+        try:
+            raw = handler.format(surface)
+        except NotImplementedError as exc:
+            raise NotImplementedError(f"Surface {output_idx}: {exc}") from None
 
         if surface.is_stop:
             raw["STOP"] = True
