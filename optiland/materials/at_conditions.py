@@ -10,7 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from optiland.materials.base import BaseMaterial, _wrapper_propagation_model
+from optiland.materials._wrapper import WrapperMaterial
+from optiland.materials.base import BaseMaterial
 
 if TYPE_CHECKING:
     import optiland.backend as be
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 ABSOLUTE_ZERO_C = -273.15
 
 
-class MaterialAtConditions(BaseMaterial):
+class MaterialAtConditions(WrapperMaterial):
     """A material evaluated at a fixed temperature and pressure.
 
     Every refractive index and extinction coefficient query is forwarded to
@@ -73,8 +74,7 @@ class MaterialAtConditions(BaseMaterial):
         if not pressure >= 0.0:
             raise ValueError(f"pressure must not be negative, got {pressure}.")
 
-        super().__init__(_wrapper_propagation_model(material, propagation_model))
-        self._material = material
+        super().__init__(material, propagation_model)
         self._temperature = temperature
         self._pressure = pressure
 
@@ -108,6 +108,17 @@ class MaterialAtConditions(BaseMaterial):
         return (
             f"{self._material.display_name} @ {self._temperature:.1f} °C, "
             f"{self._pressure:.2f} atm"
+        )
+
+    def _rewrapped(
+        self, material: BaseMaterial, propagation_model: BasePropagationModel
+    ) -> MaterialAtConditions:
+        """Returns the same modification of another material."""
+        return type(self)(
+            material,
+            self._temperature,
+            self._pressure,
+            propagation_model=propagation_model,
         )
 
     def _cache_state(self) -> tuple | None:
