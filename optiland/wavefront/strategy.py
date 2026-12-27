@@ -117,6 +117,11 @@ class ReferenceStrategy(ABC):
         optic (Optic): The optical system to analyze.
         distribution (Distribution): The pupil sampling distribution.
         reference_type (str): The type of reference geometry ("sphere" or "plane").
+
+    Attributes:
+        n_image: Refractive index of image space at the wavelength of the last
+            :meth:`compute_wavefront_data` call, before the first one at the
+            primary wavelength.
     """
 
     def __init__(
@@ -129,7 +134,18 @@ class ReferenceStrategy(ABC):
         self.optic = optic
         self.distribution = distribution
         self.reference_type = reference_type
-        self.n_image = optic.surfaces.n(optic.primary_wavelength)[-1]
+        self.n_image = self.image_index(optic.primary_wavelength)
+
+    def image_index(self, wavelength: float) -> ScalarOrArray:
+        """Return the refractive index of image space.
+
+        Args:
+            wavelength (float): The wavelength in µm.
+
+        Returns:
+            The refractive index at that wavelength.
+        """
+        return self.optic.surfaces.n(wavelength)[-1]
 
     @abstractmethod
     def compute_wavefront_data(
@@ -284,6 +300,8 @@ class ChiefRayStrategy(ReferenceStrategy):
         Returns:
             WavefrontData: A data object containing the results.
         """
+        self.n_image = self.image_index(wavelength)
+
         # 1. Trace chief ray and determine reference sphere
         self._chief_ray = self.optic.trace_generic(
             *field, Px=0.0, Py=0.0, wavelength=wavelength, retain_launch=True
@@ -468,6 +486,8 @@ class CentroidStrategy(ReferenceStrategy):
         Returns:
             WavefrontData: Structured data for the computed wavefront.
         """
+        self.n_image = self.image_index(wavelength)
+
         # 1. Trace ray bundle to image surface
         reference_ray = self._generate_chief_launch(field, wavelength)
         rays = self.optic.trace(
