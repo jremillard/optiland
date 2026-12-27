@@ -28,6 +28,7 @@ from optiland.psf.base import BasePSF
 from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
     TorchSummation,
+    _moved_to_center,
     _require_sphere,
 )
 from optiland.wavefront import Wavefront
@@ -36,11 +37,9 @@ from optiland.wavefront import Wavefront
 def image_vertex_grid(optic) -> tuple:
     """(1, 1) image-point grids at the image surface's 3-D global vertex.
 
-    The ideal-normalization reference point of the Huygens PSF is the full
-    three-dimensional vertex of the image surface in the global frame --
-    not ``(0, 0, global_z)``, which is only equivalent while the image
-    vertex sits on the global z axis. Shared by the scalar and vectorial
-    Huygens implementations so the two normalization paths cannot drift.
+    The vertex is not ``(0, 0, global_z)``, which is only equivalent while it
+    sits on the global z axis. The scalar and vectorial Huygens PSF move this
+    grid to the image point for their normalization, see `_moved_to_center`.
 
     Built by broadcasting the vertex coordinates onto a zero grid instead
     of ``be.full(...)``: the torch backend's ``full`` extracts a Python
@@ -424,12 +423,10 @@ class ScalarHuygensPSF(BasePSF):
             data = _require_sphere(wf.get_data((0, 0), wavelength_um))
 
         pupil_opd_ideal = be.zeros_like(data.opd)  # ideal case has no OPD
-        image_x, image_y, image_z = image_vertex_grid(self.optic)
+        image_point = _moved_to_center(image_vertex_grid(self.optic), data)
 
         psf_max = self._summation_strategy.compute(
-            image_x,
-            image_y,
-            image_z,
+            *image_point,
             data.pupil_x,
             data.pupil_y,
             data.pupil_z,

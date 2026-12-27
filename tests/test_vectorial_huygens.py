@@ -267,3 +267,18 @@ def test_vectorial_pixel_pitch_override(polarized_optic, set_test_backend):
     )
     assert psf.pixel_pitch == pytest.approx(0.005)
     assert psf.psf.shape == (32, 32)
+
+
+def test_image_vertex_does_not_change_the_vectorial_psf(
+    polarized_optic, set_test_backend
+):
+    """Moving the vertex of the flat image surface within its plane has no effect."""
+    options = dict(num_rays=32, image_size=16, pixel_pitch=5e-4)
+    centered = VectorialHuygensPSF(polarized_optic, (0, 0), "primary", **options)
+
+    cs = polarized_optic.image_surface.geometry.cs
+    cs.x = be.array(-0.02)
+    cs.y = be.array(0.05)
+    moved = VectorialHuygensPSF(polarized_optic, (0, 0), "primary", **options)
+
+    assert_allclose(moved.psf, centered.psf, rtol=1e-6, atol=1e-6)

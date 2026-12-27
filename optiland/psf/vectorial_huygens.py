@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import optiland.backend as be
 from optiland.psf.huygens_fresnel import ScalarHuygensPSF, image_vertex_grid
-from optiland.psf.huygens_fresnel_strategies import _require_sphere
+from optiland.psf.huygens_fresnel_strategies import _moved_to_center, _require_sphere
 from optiland.wavefront import Wavefront
 
 
@@ -143,10 +143,9 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
             )
 
         pupil_opd_ideal = be.zeros_like(data.opd)
-        # Same corrected image reference point as the scalar Huygens PSF:
-        # the shared helper keeps the two normalization paths identical and
-        # gradient-safe.
-        image_x, image_y, image_z = image_vertex_grid(self.optic)
+        # Same image reference point as the scalar Huygens PSF: the shared
+        # helpers keep the two normalization paths identical and gradient-safe.
+        image_point = _moved_to_center(image_vertex_grid(self.optic), data)
 
         is_valid = data.intensity > 0
         norm = 0.0
@@ -156,9 +155,7 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                     is_valid, E_exit[..., i], be.zeros_like(E_exit[..., i])
                 )
                 component_norm = self._summation_strategy.compute(
-                    image_x,
-                    image_y,
-                    image_z,
+                    *image_point,
                     data.pupil_x,
                     data.pupil_y,
                     data.pupil_z,
