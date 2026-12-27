@@ -9,7 +9,8 @@ from optiland.analysis.image_simulation import (
     ImageSimulationEngine,
     PSFBasisGenerator,
 )
-from optiland.samples.objectives import CookeTriplet
+from optiland.samples.objectives import CookeTriplet, ReverseTelephoto
+from tests.utils import assert_allclose
 
 
 class TestImageSimulation:
@@ -120,3 +121,53 @@ class TestImageSimulation:
 
         with pytest.raises(IndexError, match="index must be between"):
             engine.view(index=1, show=False)
+
+class TestGuardBand:
+    """The guard band avoids edge artifacts and changes nothing else."""
+
+    @staticmethod
+    def _simulate(image, padding, oversample=1):
+        config = {
+            "wavelengths": [0.55],
+            "psf_grid_shape": (3, 3),
+            "psf_size": 32,
+            "num_rays": 16,
+            "n_components": 2,
+            "padding": padding,
+            "oversample": oversample,
+        }
+        engine = ImageSimulationEngine(ReverseTelephoto(), config)
+        return be.to_numpy(engine.run(image))[0, 0]
+
+    @pytest.mark.parametrize("padding", [0, 64])
+    def test_distortion_matches_the_chief_rays(self, set_test_backend, padding):
+        size = 129
+        x = (np.arange(size) + 0.5) / size * 2 - 1  # the full field, -1 to 1
+
+        def separation(field):
+            """Distance between the images of stripes at +field and -field."""
+            centers = []
+            for sign in (1, -1):
+                stripe = np.exp(-(((x - sign * field) / 0.03) ** 2))
+                image = np.tile(stripe, (size, 1))
+                row = self._simulate(image, padding)[size // 2]
+                row = np.maximum(row - 0.3 * row.max(), 0)
+                centers.append((row * x).sum() / row.sum())
+            return centers[0] - centers[1]
+
+        chief = ReverseTelephoto().trace_generic(
+            be.array([0.7, 0.35]), 0, 0, 0, 0.55
+        )
+        heights = be.to_numpy(chief.x)
+        expected = heights[0] / heights[1]  # 2 without distortion
+        assert_allclose(separation(0.7) / separation(0.35), expected, atol=0.01)
+
+    @pytest.mark.parametrize("oversample", [1, 2])
+    def test_image_does_not_depend_on_the_padding(self, set_test_backend, oversample):
+        image = np.random.default_rng(0).random((48, 64))
+        narrow = self._simulate(image, 20, oversample)
+        wide = self._simulate(image, 40, oversample)
+        # Both bands are wider than half the PSF. The remaining difference with
+        # oversampling is that of its end-aligned resampling.
+        atol = 1e-6 if oversample == 1 else 0.03
+        assert_allclose(wide, narrow, atol=atol)
