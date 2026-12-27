@@ -19,10 +19,12 @@ import math
 import numpy as np
 import pytest
 
+from optiland.coatings import SimpleCoating
+
 from optiland.coordinate_system import CoordinateSystem
-from optiland.materials import AbbeMaterial, DataMaterial, Material
 from optiland.nonsequential import (
     CollimatedSourceConfig,
+    DoubletConfig,
     FarFieldDetectorConfig,
     IrradianceDetectorConfig,
     LensConfig,
@@ -32,6 +34,10 @@ from optiland.nonsequential import (
     PointSourceConfig,
     Spectrum,
 )
+from optiland.nonsequential.bsdf.lambertian import LambertianBSDF
+from optiland.nonsequential.components.configs import InteractionType, SurfaceConfig
+from optiland.nonsequential.components.geometry.analytic.conic import ConicGeometry
+from optiland.materials import AbbeMaterial, DataMaterial, Material
 from optiland.nonsequential.components.geometry.analytic.plane import (
     FinitePlaneGeometry,
 )
@@ -620,3 +626,131 @@ class TestMaterialRoundTrip:
         model = NSQMaterial(optiland_material=material)
         with pytest.raises(ValueError, match="Cannot serialize NSQMaterial"):
             _reload_with_glass(model)
+
+
+def _coated_lens_scene(**faces) -> NSQScene:
+    """Collimated beam through a near-plane N-BK7 plate with face overrides."""
+    scene = NSQScene()
+    scene.add_source(
+        "S1",
+        CoordinateSystem(z=-10.0),
+        CollimatedSourceConfig(
+            spectrum=Spectrum.monochromatic(0.55), total_flux=1.0, aperture_radius=3.0
+        ),
+    )
+    scene.add_lens(
+        "L1",
+        CoordinateSystem(),
+        LensConfig(
+            r1=1e9,
+            r2=1e9,
+            thickness=5.0,
+            material="N-BK7",
+            front_aperture_radius=10.0,
+            **faces,
+        ),
+    )
+    scene.add_detector(
+        "D1",
+        CoordinateSystem(z=30.0),
+        IrradianceDetectorConfig(
+            width=20.0, height=20.0, num_pixels_x=21, num_pixels_y=21, splat="hard"
+        ),
+    )
+    return scene
+
+
+def _reload(scene: NSQScene) -> NSQScene:
+    """Send a scene through actual JSON text."""
+    return scene_from_dict(json.loads(json.dumps(scene_to_dict(scene))))
+
+
+class TestSurfaceOverridesRoundTrip:
+    """Per-face ``SurfaceConfig`` overrides are kept, or refused loudly."""
+
+    def test_lens_coatings_still_attenuate_after_reload(self, set_test_backend):
+        def coated():
+            return SurfaceConfig(coating=SimpleCoating(0.5, 0.0))
+
+        loaded = _reload(_coated_lens_scene(front=coated(), back=coated()))
+        flux = loaded.trace(num_rays=4000, seed=1).detectors["D1"].total_flux
+        # Two faces that each pass half the light and reflect none.
+        assert float(flux) == pytest.approx(0.25, abs=0.03)
+
+    def test_uncoated_lens_keeps_fresnel_transmission(self, set_test_backend):
+        loaded = _reload(_coated_lens_scene())
+        flux = loaded.trace(num_rays=4000, seed=1).detectors["D1"].total_flux
+        # Incoherent sum over internal reflections: T = 2n / (n^2 + 1).
+        n = 1.5185
+        assert float(flux) == pytest.approx(2 * n / (n**2 + 1), abs=0.02)
+
+    def test_scalar_overrides_are_kept_on_every_face(self):
+        faces = {
+            "front": SurfaceConfig(coating=SimpleCoating(0.9, 0.04)),
+            "back": SurfaceConfig(aperture_radius=10.0, scatter_fraction=0.25),
+            "edge": SurfaceConfig(
+                interaction=InteractionType.REFLECTIVE, reflectance=0.7
+            ),
+        }
+        config = _reload(_coated_lens_scene(**faces)).component_registry.get("L1")
+        config = config._config
+        assert config.front.coating.transmittance == 0.9
+        assert config.front.coating.reflectance == 0.04
+        assert config.back.aperture_radius == 10.0
+        assert config.back.scatter_fraction == 0.25
+        assert config.edge.interaction is InteractionType.REFLECTIVE
+        assert config.edge.reflectance == 0.7
+        assert config.rim is None
+
+    def test_doublet_and_mirror_overrides_are_kept(self):
+        scene = NSQScene()
+        scene.add_doublet(
+            "DB",
+            CoordinateSystem(),
+            DoubletConfig(
+                r1=60.0,
+                r2=-40.0,
+                r3=-150.0,
+                thickness1=6.0,
+                thickness2=3.0,
+                material1="N-BK7",
+                material2="N-SF11",
+                aperture_radius=8.0,
+                cemented=SurfaceConfig(coating=SimpleCoating(0.8, 0.1)),
+            ),
+        )
+        scene.add_mirror(
+            "M",
+            CoordinateSystem(z=50.0),
+            MirrorConfig(
+                radius=-100.0,
+                reflectance=1.0,
+                surface=SurfaceConfig(reflectance=SimpleCoating(0.0, 0.6)),
+            ),
+        )
+        registry = _reload(scene).component_registry
+        assert registry.get("DB")._config.cemented.coating.transmittance == 0.8
+        assert registry.get("DB")._config.front is None
+        assert registry.get("M")._config.surface.reflectance.reflectance == 0.6
+
+    @pytest.mark.parametrize(
+        "override",
+        [
+            {"bsdf": LambertianBSDF(0.5)},
+            {"geometry": ConicGeometry(50.0, 0.0, 10.0)},
+            {
+                "interaction": InteractionType.REFLECTIVE,
+                "reflectance": lambda wavelength: 0.5 * wavelength,
+            },
+        ],
+    )
+    def test_override_without_json_form_is_refused(self, override):
+        scene = _coated_lens_scene(front=SurfaceConfig(**override))
+        with pytest.raises(TypeError, match="'L1.front'"):
+            scene_to_dict(scene)
+
+    def test_file_without_stored_faces_still_loads(self):
+        d = scene_to_dict(_make_lens_scene())
+        d["components"][0]["config"].pop("faces", None)
+        config = scene_from_dict(d).component_registry.get("L1")._config
+        assert config.front is None

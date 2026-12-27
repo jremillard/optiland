@@ -499,6 +499,9 @@ so there is no migration machinery:
 - Tensors are stored **by value** (``detach().cpu()``); ``requires_grad`` is not
   persisted; reload, then re-mark leaves for optimization.
 - Mesh geometry is referenced **by file path**, not embedded.
+- Per-surface overrides (``SurfaceConfig``) keep their scalar fields and a
+  ``SimpleCoating``. A BSDF, a freeform geometry, a callable reflectance or
+  another coating raises ``TypeError``: re-attach it after loading.
 - **Results are not serialized**; re-trace to regenerate them.
 - A scene whose ``nsq_schema_version`` does not match the current loader is
   refused with a version-mismatch error naming both versions.
