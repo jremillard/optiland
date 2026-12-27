@@ -12,6 +12,7 @@ from matplotlib.figure import Figure
 import optiland.backend as be
 from optiland import analysis
 from optiland.analysis import ThroughFocusSpotDiagram
+from optiland.distribution import create_distribution
 from optiland.optic import Optic
 from optiland.physical_apertures import RectangularAperture
 from optiland.rays import RealRays
@@ -651,6 +652,74 @@ class TestEncircledEnergyAfterAFold:
             ee.geometric_spot_radius(), spot.geometric_spot_radius(), strict=True
         ):
             assert_allclose(ee_radius[0], spot_radius[0])
+
+
+class TestEncircledEnergyWithBlockedRays:
+    """Rays stopped by an aperture do not reach the image and must not count."""
+
+    SAMPLING = {"num_rays": 8, "distribution": "hexapolar"}
+
+    @staticmethod
+    def _arriving_rays(lens, Hy):
+        rays = lens.trace(0, Hy, 0.55, 8, "hexapolar")
+        x, y, i = (be.to_numpy(v) for v in (rays.x, rays.y, rays.i))
+        assert 0 < (i > 0).sum() < i.size
+        return x[i > 0], y[i > 0]
+
+    def test_centroid_and_radii_use_the_arriving_rays_only(self, set_test_backend):
+        lens = CookeTriplet()
+        lens.surfaces[3].aperture = RectangularAperture(-10, 10, -10, -0.5)
+        ee = analysis.EncircledEnergy(lens, fields=[(0, 1)], **self.SAMPLING)
+
+        x, y = self._arriving_rays(lens, 1)
+        chief = lens.trace_generic(0, 1, 0, 0, 0.55)
+        r2 = (x - be.to_numpy(chief.x)) ** 2 + (y - be.to_numpy(chief.y)) ** 2
+
+        centroid_x, centroid_y = ee.centroid()[0]
+        assert_allclose(centroid_x, x.mean(), atol=1e-6)
+        assert_allclose(centroid_y, y.mean(), atol=1e-6)
+        assert_allclose(ee.rms_spot_radius()[0][0], r2.mean() ** 0.5, atol=1e-6)
+        assert_allclose(ee.geometric_spot_radius()[0][0], r2.max() ** 0.5, atol=1e-6)
+
+    def test_centroid_and_rms_radius_are_weighted_by_the_apodization(
+        self, set_test_backend
+    ):
+        lens = CookeTriplet()
+        lens.updater.set_apodization("GaussianApodization", sigma=0.5)
+        ee = analysis.EncircledEnergy(lens, fields=[(0, 1)], **self.SAMPLING)
+
+        pupil = create_distribution("hexapolar")
+        pupil.generate_points(8)
+        px, py = be.to_numpy(pupil.x), be.to_numpy(pupil.y)
+        weight = np.exp(-(px**2 + py**2) / (2 * 0.5**2))
+        rays = lens.trace(0, 1, 0.55, 8, "hexapolar")
+        x, y = be.to_numpy(rays.x), be.to_numpy(rays.y)
+        chief = lens.trace_generic(0, 1, 0, 0, 0.55)
+        r2 = (x - be.to_numpy(chief.x)) ** 2 + (y - be.to_numpy(chief.y)) ** 2
+
+        assert_allclose(ee.centroid()[0][1], np.average(y, weights=weight), atol=1e-6)
+        rms = np.average(r2, weights=weight) ** 0.5
+        assert_allclose(ee.rms_spot_radius()[0][0], rms, atol=1e-6)
+
+    @pytest.mark.filterwarnings("ignore:Mean of empty slice")
+    @pytest.mark.filterwarnings("ignore:invalid value encountered")
+    def test_a_fully_blocked_field_has_no_energy_and_no_size(self, set_test_backend):
+        lens = CookeTriplet()
+        lens.surfaces[1].aperture = RectangularAperture(-20, 20, 0, 20)
+        lens.surfaces[6].aperture = RectangularAperture(-20, 20, -20, 3)
+        ee = analysis.EncircledEnergy(lens, num_points=5, **self.SAMPLING)
+
+        radii = [be.to_numpy(field[0]).item() for field in ee.geometric_spot_radius()]
+        assert radii[0] > 0
+        assert np.isnan(radii[1:]).all()
+
+        fig, ax = ee.view(show=False)
+        on_axis, *blocked = [line.get_xydata() for line in ax.get_lines()]
+        plt.close(fig)
+        assert_allclose(on_axis[-1, 0], 1.2 * radii[0])
+        assert on_axis[-1, 1] > 0
+        for curve in blocked:
+            assert_allclose(curve[:, 1], 0.0)
 
 
 class TestTelescopeTripletFieldCurvature:

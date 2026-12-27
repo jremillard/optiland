@@ -12,10 +12,9 @@ from typing import TYPE_CHECKING
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
-from optiland.coordinate_system import transform
 
 from .base import BaseAnalysis
-from .spot_diagram import SpotData, SpotDiagram
+from .spot_diagram import SpotDiagram
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -107,8 +106,8 @@ class EncircledEnergy(SpotDiagram):
             current_fig, ax = plt.subplots(figsize=figsize)
 
         data = self._center_spots(self.data)
-        geometric_size = self.geometric_spot_radius()
-        axis_lim = be.max(geometric_size)
+        # The radius of a fully blocked field is NaN; its curve stays at zero.
+        axis_lim = be.nanmax(be.array(self.geometric_spot_radius()))
 
         for k, field_data in enumerate(data):
             self._plot_field(ax, field_data, self.fields[k], axis_lim, self.num_points)
@@ -131,18 +130,16 @@ class EncircledEnergy(SpotDiagram):
     def centroid(self):
         """Calculate the centroid of the Encircled Energy.
 
+        Only rays that reach the image count. With a pupil apodization, each
+        ray is weighted by it.
+
         Returns:
             list: A list of tuples representing the centroid coordinates for
-                each field, along the local axes of the image surface.
+                each field, along the local axes of the image surface. NaN for
+                a field with all rays blocked.
 
         """
-        centroid = []
-        for field_data in self.data:
-            spot_data_item = field_data[0]
-            centroid_x = be.mean(spot_data_item.x)
-            centroid_y = be.mean(spot_data_item.y)
-            centroid.append((centroid_x, centroid_y))
-        return centroid
+        return super().centroid()
 
     def _plot_field(self, ax, field_data, field, axis_lim, num_points, buffer=1.2):
         """Plot the Encircled Energy curve for a specific field.
@@ -178,36 +175,3 @@ class EncircledEnergy(SpotDiagram):
             ee_np = be.to_numpy(ee)
             Hx, Hy = field.coord
             ax.plot(r_np, ee_np, label=f"Hx: {Hx:.3f}, Hy: {Hy:.3f}")
-
-    def _generate_field_data(
-        self,
-        field,
-        wavelength,
-        num_rays=100,
-        distribution="hexapolar",
-        coordinates="local",
-    ):
-        """Generate the field data for a specific field and wavelength.
-
-        Args:
-            field (tuple): Tuple representing the field coordinates.
-            wavelength (float): The wavelength.
-            num_rays (int, optional): The number of rays. Defaults to 100.
-            distribution (str, optional): The distribution of rays.
-                Defaults to 'hexapolar'.
-            coordinates (str): The coordinate system of the points: 'local'
-                for the axes of the image surface, or 'global'.
-                Defaults to 'local'.
-
-        Returns:
-            SpotData: SpotData object containing x, y, and intensity arrays.
-
-        """
-        self.optic.trace(*field, wavelength, num_rays, distribution)
-        x = self.optic.surfaces.x[-1, :]
-        y = self.optic.surfaces.y[-1, :]
-        intensity = self.optic.surfaces.intensity[-1, :]
-        if coordinates == "local":
-            z = self.optic.surfaces.z[-1, :]
-            x, y, _ = transform(x, y, z, self.optic.image_surface)
-        return SpotData(x=x, y=y, intensity=intensity)

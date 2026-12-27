@@ -361,12 +361,15 @@ class SpotDiagram(BaseAnalysis):
         """Calculates the maximum geometric spot radius for each spot.
 
         Returns:
-            A nested list of maximum radii for each field and wavelength.
+            A nested list of maximum radii for each field and wavelength. NaN
+            for a spot with all rays blocked.
         """
         centered_data = self._center_spots(self.data)
         return [
             [
                 be.max(be.sqrt(wave_data.x**2 + wave_data.y**2))
+                if len(wave_data.x) > 0
+                else be.nan
                 for wave_data in field_data
             ]
             for field_data in centered_data
