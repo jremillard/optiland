@@ -13,7 +13,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
-from optiland.materials.base import BaseMaterial, _wrapper_propagation_model
+from optiland.materials._wrapper import WrapperMaterial
+from optiland.materials.base import BaseMaterial
 
 if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
@@ -25,7 +26,7 @@ WAVELENGTH_F = 0.4861327
 WAVELENGTH_C = 0.6562725
 
 
-class OffsetMaterial(BaseMaterial):
+class OffsetMaterial(WrapperMaterial):
     """A material with an offset refractive index and Abbe number.
 
     With ``n_d``, ``n_F`` and ``n_C`` the indices of the wrapped material at
@@ -75,8 +76,7 @@ class OffsetMaterial(BaseMaterial):
             raise TypeError(
                 f"material must be a BaseMaterial, got {type(material).__name__}."
             )
-        super().__init__(_wrapper_propagation_model(material, propagation_model))
-        self._material = material
+        super().__init__(material, propagation_model)
         self._delta_nd = delta_nd
         self._delta_vd = delta_vd
         if not self._is_zero(delta_vd):
@@ -129,6 +129,17 @@ class OffsetMaterial(BaseMaterial):
         return tuple(
             self._material.n(wavelength, **kwargs)
             for wavelength in (WAVELENGTH_D, WAVELENGTH_F, WAVELENGTH_C)
+        )
+
+    def _rewrapped(
+        self, material: BaseMaterial, propagation_model: BasePropagationModel
+    ) -> OffsetMaterial:
+        """Returns the same modification of another material."""
+        return type(self)(
+            material,
+            self._delta_nd,
+            self._delta_vd,
+            propagation_model=propagation_model,
         )
 
     def _cache_state(self) -> tuple | None:

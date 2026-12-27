@@ -705,12 +705,10 @@ class BaseMaterial(ABC):
     def flipped(self, thickness: float | be.ndarray) -> BaseMaterial:
         """Returns the medium as seen after turning an element around.
 
-        A homogeneous material does not depend on the position, so it is returned
-        as is. Materials with an index that varies along z override this.
+        The default is this material. Override it if the index depends on z.
 
         Args:
-            thickness: Distance in mm along z between the vertices of the surface
-                where the medium starts and the surface where it ends.
+            thickness: Distance in mm along z between the start and end vertices.
 
         Returns:
             The material whose index at ``z`` is this one's at ``thickness - z``.
@@ -720,9 +718,7 @@ class BaseMaterial(ABC):
     def scaled(self, scale_factor: float) -> BaseMaterial:
         """Returns the medium for a system that is ``scale_factor`` times larger.
 
-        The default is this material itself, because the size of a homogeneous
-        medium does not matter. Override it in a material whose index depends on
-        the position, and return a new object there: surfaces can share one.
+        The default is this material. Return a new one if the index has a gradient.
 
         Args:
             scale_factor: The factor by which the optical system is scaled.
@@ -782,23 +778,3 @@ class BaseMaterial(ABC):
             material.propagation_model = new_prop_model
 
         return material
-
-
-def _wrapper_propagation_model(
-    material: BaseMaterial, propagation_model: BasePropagationModel | None
-) -> BasePropagationModel | None:
-    """Returns the propagation model for a material that wraps another one.
-
-    Args:
-        material: The wrapped material.
-        propagation_model: The model the caller asked for, or None.
-
-    Returns:
-        ``propagation_model`` if given, else the special model of ``material``, as a
-        gradient-index medium has. None if that is the homogeneous one, which reads
-        the absorption of its own material and so cannot be shared.
-    """
-    inherited = material.propagation_model
-    if propagation_model is None and not isinstance(inherited, HomogeneousPropagation):
-        return inherited
-    return propagation_model
