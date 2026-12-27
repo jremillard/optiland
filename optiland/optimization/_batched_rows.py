@@ -123,7 +123,11 @@ class _Evaluation:
             )
             xs.append(x)
             ys.append(y)
-        return _extract_rms_spot(xs, ys, data, primary_index)
+        weights = None
+        if data["optic"].apodization is not None:
+            # At the first surface no loss has occurred: apodization alone
+            weights = [view.intensity[0, lo:hi] for view, lo, hi in segments]
+        return _extract_rms_spot(xs, ys, data, primary_index, weights)
 
 
 class _RowBuckets:

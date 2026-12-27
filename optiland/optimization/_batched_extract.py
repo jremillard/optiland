@@ -8,7 +8,7 @@ at the ray indices of a super-bundle, preserving the autograd graph. Private to
 from __future__ import annotations
 
 import optiland.backend as be
-from optiland.optimization.operand.ray import _angle_of_incidence
+from optiland.optimization.operand.ray import _angle_of_incidence, _pooled_rms_spot
 
 _NAN_POLICIES = ("propagate", "omit", "raise")
 
@@ -135,7 +135,7 @@ def _spot_surface(input_data):
         ) from None
 
 
-def _extract_rms_spot(xs, ys, input_data, primary_index=None):
+def _extract_rms_spot(xs, ys, input_data, primary_index=None, weights=None):
     """RMS spot size from sliced bundle data.
 
     This replicates the calculation of ``RayOperand.rms_spot_size`` exactly,
@@ -149,6 +149,8 @@ def _extract_rms_spot(xs, ys, input_data, primary_index=None):
         input_data: The operand's ``input_data`` dict.
         primary_index: Index of the primary wavelength in ``xs`` for a
             ``wavelength="all"`` operand, else None.
+        weights: Per-wavelength ray weights, matching ``xs``, or None for equal
+            weights.
 
     Returns:
         The RMS spot size.
@@ -160,17 +162,7 @@ def _extract_rms_spot(xs, ys, input_data, primary_index=None):
         )
 
     has_nan = any(be.any(be.isnan(a)) for a in (*xs, *ys))
-    if primary_index is None:
-        x, y = xs[0], ys[0]
-        r2 = (x - be.nanmean(x)) ** 2 + (y - be.nanmean(y)) ** 2
-        rms = be.sqrt(be.nanmean(r2))
-    else:
-        mean_x = be.nanmean(xs[primary_index])
-        mean_y = be.nanmean(ys[primary_index])
-        r2 = [
-            (x - mean_x) ** 2 + (y - mean_y) ** 2 for x, y in zip(xs, ys, strict=True)
-        ]
-        rms = be.sqrt(be.nanmean(be.concatenate(r2)))
+    rms = _pooled_rms_spot(xs, ys, weights, primary_index or 0)
 
     if has_nan:
         if nan_policy == "raise":

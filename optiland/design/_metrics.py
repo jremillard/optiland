@@ -306,7 +306,10 @@ def _rms_spot(
         x, y = _array(x)[lit], _array(y)[lit]
         if not x.size:
             return math.nan
-        return 1000.0 * math.sqrt(np.var(x) + np.var(y))
+        # Weighted by the pupil apodization alone, not by losses on the way
+        weights = _array(surfaces.intensity[0])[lit]
+        r2 = sum((v - np.average(v, weights=weights)) ** 2 for v in (x, y))
+        return 1000.0 * math.sqrt(np.average(r2, weights=weights))
 
     return _per_field(optic, wavelength, value)
 
