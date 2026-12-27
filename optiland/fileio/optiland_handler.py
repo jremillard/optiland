@@ -63,11 +63,14 @@ def save_obj_to_json(obj, filepath):
 
     Args:
         obj: The object to save.
-        filepath: The path to the JSON file.
+        filepath: The path to the JSON file. An existing file is replaced only
+            if the object can be converted.
 
     """
+    # Opening the file empties it, so the text must exist before that.
+    text = json.dumps(obj.to_dict(), indent=4, cls=OptilandEncoder)
     with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(obj.to_dict(), f, indent=4, cls=OptilandEncoder)
+        f.write(text)
 
 
 def load_optiland_file(filepath):
