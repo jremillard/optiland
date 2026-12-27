@@ -266,6 +266,46 @@ def test_flip_reverses_a_coating_shared_by_two_surfaces_once(set_test_backend):
     assert [layer.name for layer in coating.stack.layers] == ["n=2.1", "n=1.38"]
 
 
+@pytest.mark.parametrize("whole_system", [True, False])
+def test_flip_keeps_the_coated_side_of_a_mirror(set_test_backend, whole_system):
+    """Light meets the oxide on the metal first, whichever way the lens is used."""
+    oxide, metal = 2.1, 0.96 + 6.7j  # the metal is thick enough to be opaque
+    nm = 60.0
+    air = materials.IdealMaterial(1.0)
+    coating = coatings.ThinFilmCoating(
+        air,
+        air,
+        [
+            (materials.IdealMaterial(oxide), nm, "oxide"),
+            (materials.IdealMaterial(metal.real, metal.imag), 1000.0, "metal"),
+        ],
+    )
+    system = optic.Optic()
+    system.surfaces.add(index=0, thickness=np.inf)
+    system.surfaces.add(
+        index=1, thickness=-5, material="mirror", is_stop=True, coating=coating
+    )
+    system.surfaces.add(index=2, thickness=8, material="mirror")
+    system.surfaces.add(index=3)
+    system.set_aperture("EPD", 1)
+    system.fields.set_type("angle")
+    system.fields.add(y=0)
+    system.wavelengths.add(0.55, is_primary=True)
+    system.updater.set_polarization(rays.PolarizationState())
+
+    # Airy formula of one film on a thick metal, at normal incidence.
+    front, back = (1 - oxide) / (1 + oxide), (oxide - metal) / (oxide + metal)
+    phase = np.exp(4j * np.pi * oxide * nm / 550.0)
+    expected = abs((front + back * phase) / (1 + front * back * phase)) ** 2
+    bare_metal = abs((1 - metal) / (1 + metal)) ** 2
+    assert abs(expected - bare_metal) > 0.01
+
+    assert_allclose(_plate_power(system), expected, rtol=1e-8)
+    flip = system.updater.flip if whole_system else lambda: system.surfaces.flip(1, 3)
+    flip()
+    assert_allclose(_plate_power(system), expected, rtol=1e-8)
+
+
 def test_layer_thickness_edits_reach_a_flipped_coating(set_test_backend):
     coating = _flip_coating()
     system = _coated_plate(coating, None)
