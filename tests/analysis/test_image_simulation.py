@@ -9,7 +9,27 @@ from optiland.analysis.image_simulation import (
     ImageSimulationEngine,
     PSFBasisGenerator,
 )
+from optiland.optic import Optic
 from optiland.samples.objectives import CookeTriplet
+from tests.utils import assert_allclose
+
+
+def _remote_stop_singlet():
+    """A dispersive singlet behind a distant stop, with large lateral color."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(index=1, thickness=15, is_stop=True)
+    optic.surfaces.add(index=2, radius=np.inf, thickness=5, material="N-SF6")
+    optic.surfaces.add(index=3, radius=-40, thickness=48)
+    optic.surfaces.add(index=4)
+    optic.set_aperture("EPD", 1)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.fields.add(y=20)
+    optic.wavelengths.add(0.45)
+    optic.wavelengths.add(0.55, is_primary=True)
+    optic.wavelengths.add(0.65)
+    return optic
 
 
 class TestImageSimulation:
@@ -120,3 +140,33 @@ class TestImageSimulation:
 
         with pytest.raises(IndexError, match="index must be between"):
             engine.view(index=1, show=False)
+
+class TestDistortionMapWavelengths:
+    @pytest.mark.parametrize("wavelength", [0.45, 0.55, 0.65])
+    def test_map_sends_every_wavelength_to_its_chief_ray_height(
+        self, set_test_backend, wavelength
+    ):
+        """All wavelengths share the detector grid set by the primary one."""
+        optic = _remote_stop_singlet()
+        size = 101
+        grid = DistortionWarper(optic).generate_distortion_map(wavelength, (size, size))
+        row = be.to_numpy(grid)[0, size // 2, :, 0]
+        column = be.to_numpy(grid)[0, :, size // 2, 1]
+
+        def height(field, wave):
+            return float(be.to_numpy(optic.trace_generic(field, 0, 0, 0, wave).x)[0])
+
+        # Detector position, in units of the primary image height, at which the
+        # map shows the object point at 0.7 field.
+        detector = np.linspace(-1, 1, size)
+        expected = height(0.7, wavelength) / height(1.0, 0.55)
+        assert_allclose(np.interp(0.7, row, detector), expected, atol=1e-4)
+        assert_allclose(np.interp(0.7, column, detector), expected, atol=1e-4)
+
+    def test_primary_wavelength_fills_the_frame(self, set_test_backend):
+        grid = DistortionWarper(_remote_stop_singlet()).generate_distortion_map(
+            0.55, (33, 33)
+        )
+        grid = be.to_numpy(grid)[0]
+        assert_allclose(grid[16, [0, -1], 0], [-1, 1], atol=1e-3)
+        assert_allclose(grid[[0, -1], 16, 1], [-1, 1], atol=1e-3)
