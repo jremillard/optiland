@@ -678,6 +678,46 @@ class TestSourceViewer:
         assert len(axes) == 6
         plt.close(fig)
 
+    @pytest.mark.parametrize(
+        ("position", "tilt"),
+        [
+            ((0.0, 0.0, 0.0), 0.0),
+            ((0.0, 1.0, 0.0), 0.0),
+            ((0.01, -0.02, 5.0), 0.0),
+            ((0.0, 1.0, 0.0), 0.3),
+        ],
+    )
+    def test_radiance_is_relative_to_the_source_position_and_axis(self, position, tilt):
+        """Brightness follows exp(-2 r^2 / w^2 - 2 angle^2 / a^2) about the source."""
+        src = SMFSource(
+            mfd_um=10.4,
+            wavelength_um=1.55,
+            divergence_deg_1e2=10.0,
+            position=position,
+        )
+        src.cs.rx = be.array(tilt)
+        fig, axes = src.draw(num_rays=256)
+        x, y = np.asarray(axes[0].collections[0].get_offsets()).T
+        L, M = np.asarray(axes[3].collections[0].get_offsets()).T
+        N = np.sqrt(1.0 - L**2 - M**2)
+
+        # A turn by rx moves the source axis to (0, -sin rx, cos rx) and shortens
+        # the flat source by cos rx when seen along z.
+        dx, dy = x - position[0], (y - position[1]) / np.cos(tilt)
+        across = M * np.cos(tilt) + N * np.sin(tilt)
+        expected = np.exp(
+            -2.0 * (dx**2 + dy**2) / 5.2e-3**2
+            - 2.0 * (L**2 + across**2) / math.radians(5.0) ** 2
+        )
+        expected /= expected.max()
+        for ax in (axes[0], axes[3]):
+            shown = np.asarray(ax.collections[0].get_array())
+            np.testing.assert_allclose(shown, expected, atol=1e-3)
+        # The panels still show the place of the source in global coordinates.
+        assert np.mean(x) == pytest.approx(position[0], abs=1e-3)
+        assert np.mean(y) == pytest.approx(position[1], abs=1e-3)
+        plt.close(fig)
+
     def test_viewer_custom_figsize(self):
         src = _default_source()
         from optiland.sources.visualization import SourceViewer
