@@ -6,10 +6,11 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
+from optiland.design import metric_registry
 from optiland.distribution import create_distribution
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
-from optiland.optimization import operand
+from optiland.optimization import OptimizationProblem, operand
 from optiland.optimization.operand import LensOperand, RayOperand
 from optiland.samples.objectives import CookeTriplet
 from optiland.samples.telescopes import HubbleTelescope
@@ -1072,3 +1073,100 @@ class TestOperandManager:
         manager.add("f1", 1)
         del manager[0]
         assert len(manager) == 0
+
+
+class TestApodizedRmsSpotSize:
+    """The RMS spot size of a pupil that is not evenly lit."""
+
+    SIGMA = 0.5
+    BLUR_RADIUS = 0.1  # 1 mm defocus of an f/5 beam
+
+    def create_defocused_ideal_lens(self, apodized):
+        """An ideal lens with the image plane 1 mm in front of the focus.
+
+        A ray at the pupil radius rho lands at the radius 0.1 * rho.
+        """
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1, surface_type="paraxial", f=100.0, thickness=99.0, is_stop=True
+        )
+        lens.surfaces.add(index=2)
+        lens.set_aperture(aperture_type="EPD", value=20.0)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+        lens.wavelengths.add(value=0.65)
+        if apodized:
+            lens.updater.set_apodization("GaussianApodization", sigma=self.SIGMA)
+        return lens
+
+    def spot_data(self, lens, **data):
+        base = {
+            "optic": lens,
+            "surface_number": -1,
+            "Hx": 0.0,
+            "Hy": 0.0,
+            "num_rays": 60,
+            "wavelength": 0.55,
+        }
+        return base | data
+
+    def in_optimizer(self, data):
+        """The operand as the batched merit function sees it."""
+        problem = OptimizationProblem()
+        problem.add_operand("rms_spot_size", target=0.0, input_data=data)
+        return problem.residual_vector()[0]
+
+    @pytest.mark.parametrize("wavelength", [0.55, "all"])
+    def test_rays_are_weighted_by_the_apodization(self, set_test_backend, wavelength):
+        # Mean of rho^2 over exp(-rho^2 / (2 sigma^2)) rho drho, in closed form
+        a = 1.0 / (2.0 * self.SIGMA**2)
+        mean_rho2 = 1.0 / a - np.exp(-a) / (1.0 - np.exp(-a))
+        expected = self.BLUR_RADIUS * np.sqrt(mean_rho2)
+        data = self.spot_data(
+            self.create_defocused_ideal_lens(True), wavelength=wavelength
+        )
+        assert_allclose(RayOperand.rms_spot_size(**data), expected, rtol=0.01)
+        assert_allclose(self.in_optimizer(data), expected, rtol=0.01)
+
+    def test_centroid_is_weighted_by_the_apodization(self, set_test_backend):
+        lens = CookeTriplet()
+        lens.updater.set_apodization("GaussianApodization", sigma=self.SIGMA)
+        pupil = create_distribution("hexapolar")
+        pupil.generate_points(6)
+        rho2 = be.to_numpy(pupil.x) ** 2 + be.to_numpy(pupil.y) ** 2
+        w = np.exp(-rho2 / (2.0 * self.SIGMA**2))
+        rays = lens.trace(0.0, 1.0, 0.55, 6, "hexapolar")
+        x, y = be.to_numpy(rays.x), be.to_numpy(rays.y)
+        r2 = (x - np.average(x, weights=w)) ** 2 + (y - np.average(y, weights=w)) ** 2
+        expected = np.sqrt(np.average(r2, weights=w))
+        assert abs(expected / np.sqrt(np.var(x) + np.var(y)) - 1) > 0.05
+
+        data = self.spot_data(lens, Hy=1.0, num_rays=6)
+        assert_allclose(RayOperand.rms_spot_size(**data), expected)
+        assert_allclose(self.in_optimizer(data), expected)
+        metric = metric_registry.get("rms_spot_um").measure(lens)[-1]
+        assert metric.field == (0.0, 1.0)
+        assert_allclose(metric.value, 1000.0 * expected)
+
+    def test_even_pupil_gives_the_plain_mean(self, set_test_backend):
+        data = self.spot_data(self.create_defocused_ideal_lens(False))
+        expected = self.BLUR_RADIUS / np.sqrt(2.0)
+        assert_allclose(RayOperand.rms_spot_size(**data), expected, rtol=0.01)
+        assert_allclose(self.in_optimizer(data), expected, rtol=0.01)
+
+    def test_nan_rays_can_be_omitted(self, set_test_backend):
+        lens = TestRayOperand().create_tir_optic()
+        lens.updater.set_apodization("GaussianApodization", sigma=self.SIGMA)
+        data = self.spot_data(lens, num_rays=5)
+        assert be.isnan(RayOperand.rms_spot_size(**data))
+        assert be.isnan(self.in_optimizer(data))
+        rays = lens.trace(0.0, 0.0, 0.55, 5, "hexapolar")
+        x, y = be.to_numpy(rays.x), be.to_numpy(rays.y)
+        w = be.to_numpy(lens.surfaces.intensity[0])
+        keep = ~np.isnan(x)
+        expected = np.sqrt(np.average((x**2 + y**2)[keep], weights=w[keep]))
+        data["nan_policy"] = "omit"
+        assert_allclose(RayOperand.rms_spot_size(**data), expected)
+        assert_allclose(self.in_optimizer(data), expected)

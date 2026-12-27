@@ -14,7 +14,7 @@ from optiland.distribution import create_distribution
 
 # Per-surface ray attributes read by the single-ray and spot operands
 _RAY_ATTRS = ("x", "y", "z", "L", "M", "N")
-_SPOT_ATTRS = ("x", "y", "z")
+_SPOT_ATTRS = ("x", "y", "z", "intensity")
 
 
 class _PupilSegment:

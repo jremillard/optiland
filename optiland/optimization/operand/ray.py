@@ -31,6 +31,52 @@ def _angle_of_incidence(
     return be.reshape(be.rad2deg(angle), ())
 
 
+def _spot_mean(values: be.ndarray, weights: be.ndarray | None) -> be.ndarray:
+    """Return the mean over the rays that are not NaN.
+
+    Args:
+        values: One value per ray.
+        weights: One non-negative weight per ray, or None for equal weights.
+    """
+    # `be.mean` is not NaN-consistent across backends: torch skips NaNs, while
+    # numpy propagates them.
+    if weights is None:
+        return be.nanmean(values)
+    valid = ~be.isnan(values)
+    weights = be.where(valid, weights, be.zeros_like(weights))
+    values = be.where(valid, values, be.zeros_like(values))
+    return be.sum(weights * values) / be.sum(weights)
+
+
+def _pooled_rms_spot(
+    xs: list[be.ndarray],
+    ys: list[be.ndarray],
+    weights: list[be.ndarray] | None,
+    reference: int,
+) -> be.ndarray:
+    """Return the RMS size of the spots of several wavelengths taken together.
+
+    NaN rays are left out; the caller applies its NaN policy.
+
+    Args:
+        xs: The x of the rays, one array per wavelength.
+        ys: The y of the rays, matching ``xs``.
+        weights: The ray weights, matching ``xs``, or None for equal weights.
+        reference: Index of the wavelength whose centroid is the center.
+    """
+    center_weights = None if weights is None else weights[reference]
+    center_x = _spot_mean(xs[reference], center_weights)
+    center_y = _spot_mean(ys[reference], center_weights)
+    r2 = [
+        (x - center_x) ** 2 + (y - center_y) ** 2 for x, y in zip(xs, ys, strict=True)
+    ]
+    return be.sqrt(
+        _spot_mean(
+            be.concatenate(r2), None if weights is None else be.concatenate(weights)
+        )
+    )
+
+
 def _local_spot(optic, surface_number: int) -> tuple[be.ndarray, be.ndarray]:
     """Return the x and y of the last trace along the axes of a surface."""
     surfaces = optic.surfaces
@@ -326,7 +372,9 @@ class RayOperand:
     ):
         """Calculates the root mean square (RMS) spot size on a specific surface.
 
-        The spot is measured along the local x and y axes of the surface.
+        The spot is measured along the local x and y axes of the surface. With a
+        pupil apodization, each ray is weighted by it. Losses along the system
+        (coatings, absorption, apertures) do not change the weights.
 
         Args:
             optic: The optic object.
@@ -360,35 +408,22 @@ class RayOperand:
                 f"{valid_nan_policies}."
             )
 
-        def _has_nan(*arrays):
-            return any(be.any(be.isnan(a)) for a in arrays)
-
-        # Note: reductions always use the NaN-omitting `be.nanmean`, rather
-        # than `be.mean`, because `be.mean` is not NaN-consistent across
-        # backends (the torch backend's `mean` already silently ignores
-        # NaNs, while numpy's propagates them). Using `nanmean` everywhere
-        # and handling `nan_policy` explicitly via `_has_nan` keeps behavior
-        # identical on both backends.
+        waves, reference = [wavelength], 0
         if wavelength == "all":
-            x = []
-            y = []
-            for wave in optic.wavelengths.get_wavelengths():
-                optic.trace(Hx, Hy, wave, num_rays, distribution)
-                x_wave, y_wave = _local_spot(optic, surface_number)
-                x.append(x_wave)
-                y.append(y_wave)
-            has_nan = _has_nan(*x, *y)
-            wave_idx = optic.wavelengths.primary_index
-            mean_x = be.nanmean(x[wave_idx])
-            mean_y = be.nanmean(y[wave_idx])
-            r2 = [(x[i] - mean_x) ** 2 + (y[i] - mean_y) ** 2 for i in range(len(x))]
-            rms = be.sqrt(be.nanmean(be.concatenate(r2)))
-        else:
-            optic.trace(Hx, Hy, wavelength, num_rays, distribution)
+            waves = optic.wavelengths.get_wavelengths()
+            reference = optic.wavelengths.primary_index
+
+        xs, ys, launch = [], [], []
+        for wave in waves:
+            optic.trace(Hx, Hy, wave, num_rays, distribution)
             x, y = _local_spot(optic, surface_number)
-            has_nan = _has_nan(x, y)
-            r2 = (x - be.nanmean(x)) ** 2 + (y - be.nanmean(y)) ** 2
-            rms = be.sqrt(be.nanmean(r2))
+            xs.append(x)
+            ys.append(y)
+            # At the first surface no loss has occurred: apodization alone
+            launch.append(optic.surfaces.intensity[0, :])
+        weights = None if optic.apodization is None else launch
+        has_nan = any(be.any(be.isnan(a)) for a in (*xs, *ys))
+        rms = _pooled_rms_spot(xs, ys, weights, reference)
 
         if has_nan:
             if nan_policy == "raise":
