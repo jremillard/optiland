@@ -19,6 +19,7 @@ from scipy.special import binom
 import optiland.backend as be
 from optiland.geometries.base import BaseGeometry
 
+from ._base_conic import BaseConicParameter
 from .nurbs_basis_functions import (
     compute_basis_polynomials,
     compute_basis_polynomials_derivatives,
@@ -123,6 +124,9 @@ class NurbsGeometry(BaseGeometry):
           stated that they come from Farin's book.
     """
 
+    radius = BaseConicParameter()
+    k = BaseConicParameter()
+
     def __init__(
         self,
         coordinate_system,
@@ -212,7 +216,7 @@ class NurbsGeometry(BaseGeometry):
                 )
 
     def set_radius(self, value: float) -> None:
-        """Set the radius of curvature.
+        """Set the radius of curvature, and fit a fitted net again.
 
         Args:
             value (float): The new radius of curvature.
@@ -225,7 +229,7 @@ class NurbsGeometry(BaseGeometry):
         This method changes the sign of the radius and the z-coordinate of the
         control points.
         """
-        self.radius = -self.radius
+        self._radius = -self._radius  # the net is flipped below, not fitted
         if self.P is not None:
             self.P[2, :, :] = -self.P[2, :, :]
 
@@ -235,7 +239,7 @@ class NurbsGeometry(BaseGeometry):
         Args:
             scale_factor (float): The factor by which to scale the geometry.
         """
-        self.radius = self.radius * scale_factor
+        self._radius = self._radius * scale_factor  # the net is scaled below
 
         if self.nurbs_norm_x is not None:
             self.nurbs_norm_x = self.nurbs_norm_x * scale_factor
