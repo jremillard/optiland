@@ -12,6 +12,7 @@ import warnings
 from abc import ABC, abstractmethod
 
 import optiland.backend as be
+from optiland.geometries import BiconicGeometry
 from optiland.solves.base import BaseSolve
 
 
@@ -84,10 +85,16 @@ class CurvatureSolve(BaseSolve, ABC):
     def _set_curvature(self, c):
         """Set surface curvature through the optic updater.
 
+        The rays of the solve travel in the y-z plane, so for a biconic surface
+        this is the y curvature; the updater would set the x radius.
+
         The paraxial rays also see the curvature of the second-order terms of
         an aspheric or freeform surface, so the base conic gets the rest.
         """
         geometry = self.optic.surfaces[self.surface_idx].geometry
+        if isinstance(geometry, BiconicGeometry):
+            geometry.set_radius_y(1.0 / c if c != 0 else float("inf"))
+            return
         paraxial_radius = getattr(geometry, "paraxial_radius", None)
         if paraxial_radius is not None and paraxial_radius is not geometry.radius:
             c = c - (1.0 / paraxial_radius - 1.0 / geometry.radius)
