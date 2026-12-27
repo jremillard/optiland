@@ -302,8 +302,8 @@ by inverting each bounce.
 
 .. _nsq_coatings:
 
-7. Coatings, mirror reflectance, and absorption
---------------------------------------------------
+7. Coatings, mirror reflectance, absorption and bulk scattering
+---------------------------------------------------------------
 
 **Coatings** on a refractive surface come from ``optiland.coatings`` directly;
 attach one via ``SurfaceConfig(coating=...)`` on a ``LensConfig``/
@@ -330,6 +330,25 @@ absorbing material and needs no separate configuration. Absorbed flux is tracked
 separately as ``SimulationResult.total_flux_bulk_absorbed`` (distinct from
 surface-``AbsorbingComponent`` absorption) so the flux ledger still closes.
 Both ``k`` and the geometric path length are differentiable.
+
+**Bulk scattering** is opt-in per medium::
+
+    milky = NSQMaterial(
+        optiland_material=Material("N-BK7"),
+        volume_scatter=VolumeScatter(coefficient=0.2, anisotropy=0.8),
+    )
+
+``coefficient`` is the mean number of scattering events per millimetre and
+``anisotropy`` the mean cosine of the scattering angle, for which the
+Henyey-Greenstein phase function is used. Before a ray interacts with its
+nearest hit, ``scatter_in_volume`` draws a free path from the exponential
+distribution. If it ends before the hit, the ray moves there, is attenuated by
+absorption over that length and turns; the hit is dropped. Every event counts as
+one bounce, so a thick medium needs a larger ``max_depth``, and
+``result.report()`` shows the flux that was cut off. The scattering decision is
+detached and its probability is carried as an attached weight, like the Fresnel
+split. A backend without ``supports_volume_scatter`` refuses such a scene, and
+path signatures are not available for it.
 
 .. _nsq_volumes:
 
@@ -429,7 +448,7 @@ failure, not a discovered-in-production surprise.
 returns the index as a ``be``-backed value with **no grad-severing casts** (no
 ``float()``, no ``np.asarray()``), so dispersion parameters stay differentiable
 under the Torch backend. ``k(wavelength_um)`` (extinction coefficient) feeds
-Beer-Lambert absorption (see Coatings, mirror reflectance, and absorption above). Wavelengths are in **micrometres**.
+Beer-Lambert absorption (see Coatings, mirror reflectance, absorption and bulk scattering above). Wavelengths are in **micrometres**.
 
 - Vacuum is ``VACUUM`` (``n = 1``, ``k = 0``;
   ``NSQMaterial(optiland_material=None)``).

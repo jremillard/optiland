@@ -52,6 +52,9 @@ class MediumIR:
             lowered without tables (``lower(..., tables=False)``) or the
             scene has no emitters.
         k_table: Extinction coefficient vs wavelength; ``None`` as above.
+        volume_scatter: Scattering in the bulk, ``{"kind":
+            "henyey_greenstein", "coefficient": <1/mm>, "anisotropy": <g>}``,
+            or ``None``.
     """
 
     id: int
@@ -60,3 +63,4 @@ class MediumIR:
     k_model: dict[str, Any] | None = field(default=None)
     n_table: SpectralTable | None = None
     k_table: SpectralTable | None = None
+    volume_scatter: dict[str, Any] | None = None

@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from optiland.nonsequential.components.base import BaseComponent
     from optiland.nonsequential.components.volume import Volume
     from optiland.nonsequential.materials.nsq_material import NSQMaterial
+    from optiland.nonsequential.materials.volume_scatter import VolumeScatter
     from optiland.nonsequential.scene import NSQScene
 
 # Maps a component or surface name to the ids of the primitives it covers.
@@ -53,6 +54,15 @@ def _to_world_matrix(cs: CoordinateSystem) -> np.ndarray:
     m[:3, :3] = rotation
     m[:3, 3] = translation
     return m
+
+
+def _lower_volume_scatter(scatter: VolumeScatter) -> dict[str, Any]:
+    """Describe a medium's bulk scattering as plain data."""
+    return {
+        "kind": "henyey_greenstein",
+        "coefficient": scatter.coefficient,
+        "anisotropy": scatter.anisotropy,
+    }
 
 
 class _MediumRegistry:
@@ -109,17 +119,21 @@ class _MediumRegistry:
                 key = ("opaque", id(underlying))
             else:
                 key = ("catalog", glass_name)
+        kind = key[0]
+        scatter = None if material is None else material.volume_scatter
+        if scatter is not None:
+            key = (*key, id(scatter))
 
         if key not in self._index:
             idx = len(self.media)
-            if key[0] == "vacuum":
+            if kind == "vacuum":
                 medium = MediumIR(
                     id=idx,
                     name="vacuum",
                     n_model={"kind": "constant", "n": 1.0},
                     k_model={"kind": "constant", "k": 0.0},
                 )
-            elif key[0] == "opaque":
+            elif kind == "opaque":
                 medium = MediumIR(
                     id=idx,
                     name=f"opaque_{idx}",
@@ -132,6 +146,10 @@ class _MediumRegistry:
                     name=key[1],
                     n_model={"kind": "catalog", "name": key[1]},
                     k_model={"kind": "catalog", "name": key[1]},
+                )
+            if scatter is not None:
+                medium = dataclasses.replace(
+                    medium, volume_scatter=_lower_volume_scatter(scatter)
                 )
             self.media.append(medium)
             self.materials.append(material)

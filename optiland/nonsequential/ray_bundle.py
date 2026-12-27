@@ -33,6 +33,9 @@ _SIGNATURE_FIELDS = (
     "event_type",
 )
 
+# Bulk scattering of the current medium. None unless the scene has any.
+_SCATTER_FIELDS = ("scatter_coefficient", "scatter_anisotropy")
+
 
 class MediumStackOverflowError(Exception):
     """A ray's medium nesting exceeded ``MEDIUM_STACK_MAX_DEPTH``.
@@ -86,6 +89,10 @@ class NSQRayBundle:
             differentiated. A hit point is only as accurate as the segment
             that led to it, so the self-intersection threshold needs it (see
             :meth:`coordinate_scale`).
+        scatter_coefficient: Scattering coefficient of the current medium
+            [1/mm], shape (N,). ``None`` (like the next field) unless the
+            scene has a medium that scatters in its bulk.
+        scatter_anisotropy: Mean cosine of its scattering angle, shape (N,).
         sig_events: Codes of the first K significant events of each ray's
             path (Fresnel reflection, scatter, mirror reflection), shape
             (N, K), int32; unused slots are -1. See
@@ -119,6 +126,8 @@ class NSQRayBundle:
     medium_depth: np.ndarray | None = None
     medium_stack_underflows: np.ndarray | None = None
     last_step: np.ndarray | None = None
+    scatter_coefficient: np.ndarray | None = None
+    scatter_anisotropy: np.ndarray | None = None
     sig_events: np.ndarray | None = None
     sig_len: np.ndarray | None = None
     sig_overflow: np.ndarray | None = None
@@ -165,11 +174,13 @@ class NSQRayBundle:
         """Ray directions as (N, 3) unit-vector array."""
         return be.stack([self.L, self.M, self.N], axis=1)
 
-    def _signature_rows(self, rows: np.ndarray) -> dict:
-        """Copies of the path-signature fields at ``rows`` (empty if untracked)."""
-        if self.sig_events is None:
-            return {}
-        return {name: getattr(self, name)[rows] for name in _SIGNATURE_FIELDS}
+    def _optional_rows(self, rows: np.ndarray) -> dict:
+        """Copies at ``rows`` of the optional fields this trace uses."""
+        return {
+            name: getattr(self, name)[rows]
+            for name in _SIGNATURE_FIELDS + _SCATTER_FIELDS
+            if getattr(self, name) is not None
+        }
 
     def compact(self) -> NSQRayBundle:
         """Return a new bundle containing only alive rays.
@@ -196,7 +207,7 @@ class NSQRayBundle:
             medium_depth=self.medium_depth[mask],
             medium_stack_underflows=self.medium_stack_underflows[mask],
             last_step=self.last_step[mask],
-            **self._signature_rows(mask),
+            **self._optional_rows(mask),
         )
         if self.ray_id is not None:
             kwargs["ray_id"] = self.ray_id[mask]
@@ -281,7 +292,7 @@ class NSQRayBundle:
             medium_depth=self.medium_depth[idx].copy(),
             medium_stack_underflows=self.medium_stack_underflows[idx].copy(),
             last_step=self.last_step[idx].copy(),
-            **self._signature_rows(idx),
+            **self._optional_rows(idx),
         )
         if ray_id is not None:
             kwargs["ray_id"] = ray_id
@@ -350,8 +361,8 @@ class NSQRayBundle:
             ),
             last_step=np.concatenate([b.last_step for b in bundles]),
         )
-        if all(b.sig_events is not None for b in bundles):
-            for name in _SIGNATURE_FIELDS:
+        for name in _SIGNATURE_FIELDS + _SCATTER_FIELDS:
+            if all(getattr(b, name) is not None for b in bundles):
                 kwargs[name] = np.concatenate([getattr(b, name) for b in bundles])
         if all(b.ray_id is not None for b in bundles):
             kwargs["ray_id"] = np.concatenate([b.ray_id for b in bundles])

@@ -52,6 +52,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -189,6 +190,7 @@ def _serialize_material(mat: str | NSQMaterial | None) -> Any:
     - ``None`` or vacuum NSQMaterial -> ``null``
     - string catalog name -> that string
     - NSQMaterial with optiland_material -> ``{"type": "catalog", "name": ...}``
+    - NSQMaterial with volume_scatter -> ``{"type": "scattering", ...}``
 
     Args:
         mat: Material to serialize; may be a catalog name string, an
@@ -213,6 +215,13 @@ def _serialize_material(mat: str | NSQMaterial | None) -> Any:
     )
 
     if isinstance(mat, NSQMaterial):
+        if mat.volume_scatter is not None:
+            return {
+                "type": "scattering",
+                "material": _serialize_material(replace(mat, volume_scatter=None)),
+                "coefficient": _to_float(mat.volume_scatter.coefficient),
+                "anisotropy": _to_float(mat.volume_scatter.anisotropy),
+            }
         if mat.optiland_material is None:
             return None  # vacuum
         # Try to recover the catalog name from the underlying material
@@ -231,7 +240,7 @@ def _serialize_material(mat: str | NSQMaterial | None) -> Any:
     raise TypeError(f"Unrecognised material type: {type(mat).__name__}")
 
 
-def _deserialize_material(d: Any) -> str | None:
+def _deserialize_material(d: Any) -> str | NSQMaterial | None:
     """Reconstruct a material from a serialized value.
 
     Args:
@@ -239,7 +248,7 @@ def _deserialize_material(d: Any) -> str | None:
 
     Returns:
         String catalog name (which ``add_lens`` etc. resolve at build time),
-        or ``None`` for vacuum.
+        ``None`` for vacuum, or an NSQMaterial for a scattering medium.
     """
     if d is None:
         return None
@@ -247,6 +256,17 @@ def _deserialize_material(d: Any) -> str | None:
         return d
     if isinstance(d, dict) and d.get("type") == "catalog":
         return d["name"]  # scene builder resolves via NSQMaterial.from_glass
+    if isinstance(d, dict) and d.get("type") == "scattering":
+        from optiland.nonsequential.materials import (  # noqa: PLC0415
+            NSQMaterial,
+            VolumeScatter,
+        )
+
+        name = _deserialize_material(d["material"])
+        return replace(
+            NSQMaterial() if name is None else NSQMaterial.from_glass(name),
+            volume_scatter=VolumeScatter(d["coefficient"], d["anisotropy"]),
+        )
     raise ValueError(f"Cannot deserialize material: {d!r}")
 
 

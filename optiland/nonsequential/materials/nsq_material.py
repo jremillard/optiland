@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
     from optiland.materials import BaseMaterial
     from optiland.nonsequential.bsdf.base import BaseBSDF
+    from optiland.nonsequential.materials.volume_scatter import VolumeScatter
 
 # Wavelength input: Python float, numpy array, or torch Tensor
 WavelengthInput = Union[float, np.ndarray, "torch.Tensor"]
@@ -36,10 +37,12 @@ class NSQMaterial:
     Attributes:
         optiland_material: Underlying material model. None means vacuum (n=1).
         bsdf: Optional surface scatter model.
+        volume_scatter: Optional scattering inside the medium.
     """
 
     optiland_material: BaseMaterial | None = None
     bsdf: BaseBSDF | None = None
+    volume_scatter: VolumeScatter | None = None
 
     @classmethod
     def from_glass(cls, name: str) -> NSQMaterial:

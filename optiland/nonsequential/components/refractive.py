@@ -21,6 +21,7 @@ from optiland.nonsequential.components.coating_support import (
 )
 from optiland.nonsequential.components.ledger import LedgerBooking
 from optiland.nonsequential.materials.nsq_material import medium_stack_id
+from optiland.nonsequential.materials.volume_scatter import enter_medium
 from optiland.nonsequential.ray_bundle import (
     MEDIUM_STACK_EMPTY,
     MEDIUM_STACK_MAX_DEPTH,
@@ -248,6 +249,14 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         )
         rays.k_current = be.where(
             hit_mask, be.where(do_reflect, iface.k1, iface.k2), rays.k_current
+        )
+
+        enter_medium(
+            rays,
+            hit_mask,
+            iface.entering_back ^ do_reflect,
+            self.material_front,
+            self.material_back,
         )
 
         self._update_medium_stack(rays, iface.entering_back, hit_mask, do_reflect)
@@ -631,6 +640,13 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         )
         rays.k_current = be.where(
             scatters, be.where(bsdf_in_medium2, iface.k2, iface.k1), rays.k_current
+        )
+        enter_medium(
+            rays,
+            scatters,
+            iface.entering_back ^ ~bsdf_in_medium2,
+            self.material_front,
+            self.material_back,
         )
         # Note: the medium stack above is not re-synced for scattered
         # rays -- a transmissive BSDF lobe can cross the boundary

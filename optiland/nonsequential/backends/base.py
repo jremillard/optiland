@@ -83,12 +83,16 @@ class TracerBackend(ABC):
     * ``supports_paths``: True if :meth:`trace` accepts ``paths`` and honours
       ``SensorIR.path_filter``. ``paths`` is passed only to such a backend;
       any other refuses a trace that needs path signatures.
+    * ``supports_volume_scatter``: True if :meth:`trace` scatters rays inside
+      media with a ``MediumIR.volume_scatter``. Any other backend refuses such
+      a scene.
     """
 
     supported_ir_versions: tuple[int, int] = (IR_SCHEMA_VERSION, IR_SCHEMA_VERSION)
     priority: int = 0
     accepts_ir: bool = False
     supports_paths: bool = False
+    supports_volume_scatter: bool = False
 
     def unsupported(self, ir: SceneIR, *, requires_grad: bool) -> list[Unsupported]:
         """List every IR node this backend cannot trace.
