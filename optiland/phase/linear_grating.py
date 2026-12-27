@@ -61,6 +61,17 @@ class LinearGratingPhaseProfile(BasePhaseProfile):
     def efficiency(self) -> float:
         return self._efficiency
 
+    def scale(self, scale_factor: float) -> LinearGratingPhaseProfile:
+        """Returns the profile of a system that is ``scale_factor`` times larger.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            This profile: the period and the wavelength set the ray directions.
+        """
+        return self
+
     def get_phase(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
     ) -> be.Array:

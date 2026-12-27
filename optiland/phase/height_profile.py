@@ -40,6 +40,21 @@ class HeightProfile(BasePhaseProfile):
 
         self._interp = GridInterpolator(x_coords, y_coords, height_map)
 
+    def scale(self, scale_factor: float) -> HeightProfile:
+        """Returns the profile of a system that is ``scale_factor`` times larger.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            A new profile, with a larger grid and larger height values.
+        """
+        return type(self)(
+            be.array(self.x_coords) * scale_factor,
+            be.array(self.y_coords) * scale_factor,
+            be.array(self.height_map) * scale_factor,
+        )
+
     def _interpolate_height(self, x: be.Array, y: be.Array) -> be.Array:
         return self._interp.height(x, y)
 

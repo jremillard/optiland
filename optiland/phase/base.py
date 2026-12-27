@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import abc
 import typing
+import warnings
 
 if typing.TYPE_CHECKING:
     from optiland import backend as be
@@ -39,6 +40,29 @@ class BasePhaseProfile(abc.ABC):
             The efficiency, a value between 0 and 1.
         """
         return 1.0
+
+    def scale(self, scale_factor: float) -> BasePhaseProfile:
+        """Returns the profile of a system that is ``scale_factor`` times larger.
+
+        All ray directions must stay the same, so the new phase is
+        ``s * phi(x / s, y / s)`` for the factor ``s``. This profile itself is not
+        changed, because other surfaces may use it too.
+
+        The default warns and returns the unscaled profile. Override it in a
+        profile whose phase depends on the position.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            The profile to use in the scaled system.
+        """
+        warnings.warn(
+            f"{type(self).__name__} does not define scale(), so its phase is not "
+            "scaled with the optical system.",
+            stacklevel=2,
+        )
+        return self
 
     @abc.abstractmethod
     def get_phase(self, x: be.Array, y: be.Array, wavelength: be.Array) -> be.Array:

@@ -45,6 +45,15 @@ class PhaseInteractionModel(BaseInteractionModel):
         self._parent_surface = value
         self.phase_profile.parent_surface = value
 
+    def scale(self, scale_factor: float) -> None:
+        """Replace the phase profile by that of the scaled system.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+        self.phase_profile = self.phase_profile.scale(scale_factor)
+        self.phase_profile.parent_surface = self.parent_surface
+
     def interact_real_rays(self, rays: RealRays) -> RealRays:
         if self.parent_surface is None:
             raise RuntimeError("Parent surface not set for PhaseInteractionModel.")

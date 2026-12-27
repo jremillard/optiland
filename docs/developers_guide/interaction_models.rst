@@ -43,6 +43,8 @@ The `PhaseInteractionModel` adds an arbitrary phase profile to a surface, which 
 
 To create a surface with a phase profile, you need to create a `BasePhaseProfile` object and pass it to the `SurfaceFactory` using the `phase_profile` argument. The `interaction_type` will be automatically set to `phase`.
 
+**Resizing a lens.** ``updater.scale_system`` calls the ``scale`` method of the profile, which returns the profile of the larger system. Implement it in your own profile too; without it, the phase stays as it is and a warning says so.
+
 **Wavelength-dependent phase.** If the phase comes from a height map and a dispersive material, use ``HeightProfile``, which already evaluates both materials at the ray wavelength. For any other case, wrap one profile per wavelength in ``WavelengthDependentPhaseProfile``:
 
 .. code-block:: python

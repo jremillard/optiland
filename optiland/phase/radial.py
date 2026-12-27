@@ -24,6 +24,22 @@ class RadialPhaseProfile(BasePhaseProfile):
         super().__init__()
         self.coefficients = coefficients
 
+    def scale(self, scale_factor: float) -> RadialPhaseProfile:
+        """Returns the profile of a system that is ``scale_factor`` times larger.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            A new profile, with a coefficient of r^p divided by s^(p - 1).
+        """
+        return type(self)(
+            [
+                coeff / scale_factor ** (2 * i + 1)
+                for i, coeff in enumerate(self.coefficients)
+            ]
+        )
+
     def get_phase(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
     ) -> be.Array:

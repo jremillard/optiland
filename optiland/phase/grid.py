@@ -33,6 +33,21 @@ class GridPhaseProfile(BasePhaseProfile):
 
         self._interp = GridInterpolator(x_coords, y_coords, phase_grid)
 
+    def scale(self, scale_factor: float) -> GridPhaseProfile:
+        """Returns the profile of a system that is ``scale_factor`` times larger.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            A new profile, with a larger grid and larger phase values.
+        """
+        return type(self)(
+            be.array(self.x_coords) * scale_factor,
+            be.array(self.y_coords) * scale_factor,
+            be.array(self.phase_grid) * scale_factor,
+        )
+
     def get_phase(
         self, x: be.Array, y: be.Array, wavelength: be.Array = None
     ) -> be.Array:
