@@ -117,6 +117,10 @@ Export
 saved file reloads to the same glasses. A ``Material`` created without a reference exports the glass catalog
 it resolved to.
 
+A material with the same index at every wavelength, such as an
+``IdealMaterial``, is written as a model glass with vd = 0 and reloads as an
+``IdealMaterial``.
+
 A surface aperture with no Zemax record, such as a ``PolygonAperture`` or the
 union of a disc and a rectangle, raises ``NotImplementedError`` and no file is
 written.

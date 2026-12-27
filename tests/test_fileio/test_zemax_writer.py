@@ -803,3 +803,54 @@ class TestPolynomialTermLimit:
         expected = 50.0 - math.sqrt(50.0**2 - y**2) + 8 * 0.01
         sag = geometry.sag(be.array([0.0]), be.array([y]))
         assert_allclose(sag, [expected], atol=1e-9)
+
+
+# ---------------------------------------------------------------------------
+# Constant-index materials
+# ---------------------------------------------------------------------------
+
+
+class TestConstantIndex:
+    """A material without dispersion is a MODEL glass with vd = 0."""
+
+    @pytest.mark.parametrize(
+        "index, wavelength", [(1.5, 0.55), (1.5084, 0.248), (4.002, 10.6)]
+    )
+    def test_index_does_not_become_dispersive(
+        self, index, wavelength, tmp_path, set_test_backend
+    ):
+        from optiland.materials import IdealMaterial
+
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1,
+            radius=50,
+            thickness=5,
+            material=IdealMaterial(index),
+            is_stop=True,
+        )
+        optic.surfaces.add(index=2, thickness=90)
+        optic.surfaces.add(index=3)
+        optic.set_aperture("EPD", 5)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0)
+        optic.wavelengths.add(wavelength, is_primary=True)
+        path = str(tmp_path / "constant.zmx")
+        with pytest.warns(UserWarning, match="MODEL glass"):
+            save_zemax_file(optic, path)
+
+        reloaded = load_zemax_file(path)
+        glass = reloaded.surfaces[1].material_post
+        for w in (0.2, wavelength, 12.0):
+            assert_allclose(be.ravel(glass.n(w))[0], index, rtol=1e-7)
+        # Plano-convex lens: f = R / (n - 1).
+        assert_allclose(reloaded.paraxial.f2(), 50 / (index - 1), rtol=1e-6)
+
+    def test_dispersive_material_keeps_its_abbe_number(self, set_test_backend):
+        from optiland.fileio.common import WL_D, compute_abbe_number
+        from optiland.materials import AbbeMaterial
+
+        glass = AbbeMaterial(1.7, 30.0, model="buchdahl")
+        _, v_d = compute_abbe_number(glass, WL_D)
+        assert_allclose(v_d, 30.0, atol=0.02)
