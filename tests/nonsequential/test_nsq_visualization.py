@@ -428,3 +428,105 @@ def test_3d_view_draws_a_fold_mirror_as_a_tilted_disk(set_test_backend):
     bounds = _drawn_bounds_3d(_plano_scene("mirror", z=50.0, rx=np.pi / 4))
     expected = (-10, 10, -half, half, 50 - half, 50 + half)
     assert bounds == pytest.approx(expected, abs=5e-3)
+
+
+# ---------------------------------------------------------------------------
+# Faces with their own geometry or aperture
+# ---------------------------------------------------------------------------
+
+
+def _freeform_face(**kwargs):
+    """A face with the sag 0.01 x**2 + 0.05 y, in mm."""
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.geometries import PolynomialGeometry
+    from optiland.nonsequential import SurfaceConfig
+
+    coefficients = np.zeros((3, 2))
+    coefficients[2, 0], coefficients[0, 1] = 0.01, 0.05
+    geometry = PolynomialGeometry(
+        CoordinateSystem(), radius=np.inf, coefficients=coefficients
+    )
+    return SurfaceConfig(geometry=geometry, **kwargs)
+
+
+def _freeform_scene(kind, **cs):
+    """A part of radius 10 mm with a freeform front face and its vertex at cs."""
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.nonsequential import (
+        DoubletConfig,
+        LensConfig,
+        MirrorConfig,
+        NSQScene,
+    )
+
+    scene = NSQScene()
+    cs = CoordinateSystem(**cs)
+    face = _freeform_face()
+    if kind == "lens":
+        config = LensConfig(0.0, 0.0, 6.0, "N-BK7", 10.0, front=face)
+        scene.add_lens("L", cs, config)
+    elif kind == "doublet":
+        config = DoubletConfig(
+            0.0, 0.0, 0.0, 6.0, 4.0, "N-BK7", "N-SF6", 10.0, front=face
+        )
+        scene.add_doublet("L", cs, config)
+    else:
+        config = MirrorConfig(0.0, 1.0, aperture_radius=10.0, surface=face)
+        scene.add_mirror("M", cs, config)
+    return scene
+
+
+@pytest.mark.parametrize("kind", ["mirror", "lens", "doublet"])
+@pytest.mark.parametrize("projection", ["YZ", "XZ"])
+def test_2d_view_draws_the_freeform_face(set_test_backend, kind, projection):
+    """The profile is 0.05 y in the YZ plane and 0.01 x**2 in the XZ plane."""
+    import matplotlib.pyplot as plt
+
+    from optiland.nonsequential.visualization import NSQViewer2D
+
+    scene = _freeform_scene(kind, z=20.0)
+    fig, ax = NSQViewer2D(scene).view(num_rays=0, projection=projection)
+    z, height = ax.lines[0].get_data()
+    plt.close(fig)
+    front = z < 20.0 + 3.0  # the other faces are at 26 and 30 mm
+    z, height = z[front], height[front]
+    assert (height.min(), height.max()) == pytest.approx((-10.0, 10.0))
+    expected = 0.05 * height if projection == "YZ" else 0.01 * height**2
+    assert z == pytest.approx(20.0 + expected, abs=1e-5)
+
+
+@pytest.mark.parametrize("kind", ["mirror", "lens", "doublet"])
+def test_3d_view_draws_the_freeform_face(set_test_backend, kind):
+    """Every drawn point of the front face is on it, all around the axis."""
+    vtk = pytest.importorskip("vtk")
+    from vtk.util.numpy_support import vtk_to_numpy
+
+    from optiland.nonsequential.visualization import NSQViewer3D
+
+    renderer = vtk.vtkRenderer()
+    NSQViewer3D(_freeform_scene(kind))._plot_scene(renderer, num_rays=0)
+    mapper = renderer.GetActors().GetLastActor().GetMapper()
+    if kind == "doublet":  # the crown is the first of two actors
+        mapper = renderer.GetActors().GetItemAsObject(0).GetMapper()
+    mapper.Update()
+    x, y, z = vtk_to_numpy(mapper.GetInput().GetPoints().GetData()).T
+    front = z < 3.0
+    x, y, z = x[front], y[front], z[front]
+    assert np.hypot(x, y).max() == pytest.approx(10.0, abs=1e-4)
+    # All eight octants are drawn, out to the rim.
+    rim = np.hypot(x, y) > 9.99
+    octants = np.floor(np.arctan2(y[rim], x[rim]) / (np.pi / 4)).astype(int)
+    assert set(octants) >= set(range(-4, 4))
+    assert z == pytest.approx(0.01 * x**2 + 0.05 * y, abs=1e-5)
+
+
+def test_mirror_is_drawn_with_the_aperture_of_its_surface(set_test_backend):
+    """``surface.aperture_radius`` overrides that of the mirror, as in the trace."""
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.nonsequential import MirrorConfig, NSQScene, SurfaceConfig
+
+    scene = NSQScene()
+    surface = SurfaceConfig(aperture_radius=4.0)
+    config = MirrorConfig(0.0, 1.0, aperture_radius=10.0, surface=surface)
+    scene.add_mirror("M", CoordinateSystem(), config)
+    assert _drawn_bounds_3d(scene) == pytest.approx((-4, 4, -4, 4, 0, 0), abs=1e-3)

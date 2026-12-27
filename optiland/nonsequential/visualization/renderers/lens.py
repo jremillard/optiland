@@ -5,35 +5,44 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import numpy as np
 
+import optiland.backend as be
+from optiland.nonsequential._utils import as_float
 from optiland.nonsequential.visualization.renderers.base import (
     ComponentRenderer2D,
     ComponentRenderer3D,
-    _revolved_actor,
+    Contour,
+    _sweep,
+    _swept_actor,
 )
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
+    from optiland._types import ScalarOrArrayT
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.compound import CompoundComponent
+    from optiland.nonsequential.components.geometry.adapter import (
+        SequentialGeometryAdapter,
+    )
+    from optiland.nonsequential.components.geometry.analytic import ConicGeometry
 
 
 def _project_contour(
-    s: np.ndarray, z: np.ndarray, cs: CoordinateSystem, projection: str
+    contour: Contour, cs: CoordinateSystem, projection: str
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Project a body of revolution, given by its profile, onto a plane.
+    """Project a body, given by its profile, onto a plane.
 
     The body is cut along its own axis, by the plane that shows its full
     diameter. In the XY projection, and in any other that looks along the axis,
     the convex outline of the whole body is returned instead.
 
     Args:
-        s: Signed distances from the local z axis [mm], shape (N,).
-        z: Local z coordinates [mm], shape (N,).
+        contour: Profile of the body.
         cs: Coordinate system of the component.
         projection: Projection plane -- ``'YZ'``, ``'XZ'``, or ``'XY'``.
 
@@ -49,20 +58,90 @@ def _project_contour(
     horizontal, vertical = np.eye(3)[axes]
     # Local direction across the body: normal to its axis and to the line of sight.
     across = np.cross(rot.T @ np.cross(horizontal, vertical), [0.0, 0.0, 1.0])
-    length = np.linalg.norm(across)
-    face_on = length < 1e-9
+    face_on = np.linalg.norm(across) < 1e-9
     if projection.upper() != "XY" and not face_on:
-        local = np.outer(s, across / length) + np.outer(z, [0.0, 0.0, 1.0])
-        return tuple((local @ rot.T + translation)[:, axes].T)
+        local = _sweep(contour, np.arctan2(across[1:2], across[:1]))
+        return tuple((local.reshape(-1, 3) @ rot.T + translation)[:, axes].T)
 
-    angle = np.linspace(0.0, 2.0 * np.pi, 181)
-    around = np.stack([np.cos(angle), np.sin(angle)], axis=1)
-    ring = np.zeros((len(s), len(angle), 3))
-    ring[..., :2] = s[:, None, None] * around
-    ring[..., 2] = z[:, None]
-    points = (ring.reshape(-1, 3) @ rot.T + translation)[:, axes]
+    local = _sweep(contour, np.linspace(0.0, np.pi, 91)).reshape(-1, 3)
+    points = (local @ rot.T + translation)[:, axes]
     # The convex outline runs through the farthest point in each direction.
-    return tuple(points[np.argmax(points @ around.T, axis=0)].T)
+    angle = np.linspace(0.0, 2.0 * np.pi, 181)
+    reach = points @ np.stack([np.cos(angle), np.sin(angle)])
+    return tuple(points[np.argmax(reach, axis=0)].T)
+
+
+def _face_contour(
+    geometry: ConicGeometry | SequentialGeometryAdapter, vertex_z: float = 0.0
+) -> Contour:
+    """Profile of an optical face, from the geometry that the trace uses.
+
+    Args:
+        geometry: Geometry of the face.
+        vertex_z: Local z of its vertex in the component [mm].
+
+    Returns:
+        The profile, from rim to rim.
+    """
+
+    def contour(directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        from optiland.nonsequential.components.geometry.adapter import (  # noqa: PLC0415
+            SequentialGeometryAdapter,
+        )
+
+        radius = as_float(geometry.aperture_radius)
+        s = np.linspace(-radius, radius, 129)
+        if not isinstance(geometry, SequentialGeometryAdapter):
+            z = _sag_array(as_float(geometry.radius), as_float(geometry.conic), s)
+            return s, np.tile(vertex_z + z[:, None], len(directions))
+        x, y = (be.array(np.outer(s, d).ravel()) for d in directions.T)
+        z = np.reshape(be.to_numpy(geometry.geometry.sag(x, y)), (len(s), -1))
+        return s, vertex_z + z
+
+    return contour
+
+
+def _element_contour(front: Contour, back: Contour) -> Contour:
+    """Closed profile of a glass element: two faces, joined at their rims.
+
+    Args:
+        front: Profile of the front face.
+        back: Profile of the back face.
+
+    Returns:
+        The profile: front face, one rim, back face, other rim.
+    """
+
+    def contour(directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        (front_s, front_z), (back_s, back_z) = front(directions), back(directions)
+        rims = _rim_paths(front_s[-1], back_s[-1], front_z, back_z)
+        (top_s, top_z), (bottom_s, bottom_z) = (zip(*rim, strict=True) for rim in rims)
+        return (
+            np.concatenate([front_s, top_s, back_s[::-1], bottom_s]),
+            np.concatenate([front_z, top_z, back_z[::-1], bottom_z]),
+        )
+
+    return contour
+
+
+def _element_contours(
+    component: CompoundComponent, *thicknesses: ScalarOrArrayT
+) -> list[Contour]:
+    """Closed profiles of the glass elements of a lens or doublet.
+
+    Args:
+        component: The compound component; its optical faces come first.
+        *thicknesses: Center thickness of each element [mm].
+
+    Returns:
+        One profile per element.
+    """
+    vertices = np.cumsum([0.0, *(as_float(t) for t in thicknesses)])
+    faces = [
+        _face_contour(surface.geometry, vertex_z)
+        for surface, vertex_z in zip(component.surfaces, vertices, strict=False)
+    ]
+    return [_element_contour(front, back) for front, back in pairwise(faces)]
 
 
 def _rim_paths(
@@ -129,32 +208,9 @@ class LensRenderer2D(ComponentRenderer2D):
         if not isinstance(component, Lens):
             return
 
-        cfg = component._config
-        back_r = cfg.back_aperture_radius or cfg.front_aperture_radius
-        front_r = cfg.front_aperture_radius
-        n_pts = 64
-
-        front_y = np.linspace(-front_r, front_r, n_pts)
-        back_y = np.linspace(-back_r, back_r, n_pts)
-
-        # Sag values in local frame
-        front_z_local = _sag_array(cfg.r1, cfg.conic1, front_y)
-        back_z_local = _sag_array(cfg.r2, cfg.conic2, back_y) + cfg.thickness
-
-        # Determine edge and annulus paths based on which face is wider
-        top_yz, bottom_yz = _rim_paths(front_r, back_r, front_z_local, back_z_local)
-
-        # Contour: front (bottom->top) -> rim top -> back (top->bottom) -> rim bottom
-        contour_s, contour_z = np.concatenate(
-            [
-                np.stack([front_y, front_z_local], axis=1),
-                top_yz,
-                np.stack([back_y, back_z_local], axis=1)[::-1],
-                bottom_yz,
-            ]
-        ).T
+        (contour,) = _element_contours(component, component._config.thickness)
         contour_h, contour_v = _project_contour(
-            contour_s, contour_z, component.coordinate_system, projection
+            contour, component.coordinate_system, projection
         )
 
         face_color = (0.8, 0.8, 0.8, 0.6)
@@ -193,25 +249,9 @@ class DoubletRenderer2D(ComponentRenderer2D):
             return
 
         cfg = component._config
-        r = cfg.aperture_radius
-        n_pts = 64
-        y = np.linspace(-r, r, n_pts)
-
-        # Local sags
-        z1 = _sag_array(cfg.r1, cfg.conic1, y)
-        z2 = _sag_array(cfg.r2, cfg.conic2, y) + cfg.thickness1
-        z3 = _sag_array(cfg.r3, cfg.conic3, y) + cfg.thickness1 + cfg.thickness2
-
-        # Each element: front face -> top edge -> back face -> bottom edge
-        contour_y = np.concatenate([y, [r], y[::-1], [-r]])
         (c1h, c1v), (c2h, c2v) = (
-            _project_contour(
-                contour_y,
-                np.concatenate([front, [back[-1]], back[::-1], [front[0]]]),
-                component.coordinate_system,
-                projection,
-            )
-            for front, back in ((z1, z2), (z2, z3))
+            _project_contour(element, component.coordinate_system, projection)
+            for element in _element_contours(component, cfg.thickness1, cfg.thickness2)
         )
 
         face_color = (0.8, 0.8, 0.8, 0.6)
@@ -251,37 +291,8 @@ class LensRenderer3D(ComponentRenderer3D):
         if not isinstance(component, Lens):
             return
 
-        cfg = component._config
-        back_r = cfg.back_aperture_radius or cfg.front_aperture_radius
-        front_r = cfg.front_aperture_radius
-        n_pts = 64
-
-        r_front = np.linspace(0.0, front_r, n_pts)
-        r_back = np.linspace(0.0, back_r, n_pts)
-
-        z_front = _sag_array(cfg.r1, cfg.conic1, r_front)
-        z_back = _sag_array(cfg.r2, cfg.conic2, r_back) + cfg.thickness
-
-        # Build contour for revolution: r along +y axis, z along optical axis
-        # Contour: front face + rim + back face (reversed) + axis segment
-        wider_r = max(front_r, back_r)
-
-        if front_r > back_r:
-            # Annulus at the back
-            y_edge = [wider_r, wider_r, back_r]
-            z_edge = [z_front[-1], z_back[-1], z_back[-1]]
-        elif back_r > front_r:
-            # Annulus at the front
-            y_edge = [front_r, wider_r, wider_r]
-            z_edge = [z_front[-1], z_front[-1], z_back[-1]]
-        else:
-            y_edge = [wider_r]
-            z_edge = [z_back[-1]]
-
-        y_contour = np.concatenate([r_front, y_edge, r_back[::-1], [0.0]])
-        z_contour = np.concatenate([z_front, z_edge, z_back[::-1], [0.0]])
-
-        actor = _revolved_actor(y_contour, z_contour, component.coordinate_system)
+        (contour,) = _element_contours(component, component._config.thickness)
+        actor = _swept_actor(contour, component.coordinate_system)
 
         # Configure material matching Sequential Lens3D
         color = (0.9, 0.9, 1.0)
@@ -314,26 +325,6 @@ class DoubletRenderer3D(ComponentRenderer3D):
         if not isinstance(component, Doublet):
             return
 
-        cfg = component._config
-        r = cfg.aperture_radius
-        n_pts = 64
-        rs = np.linspace(0.0, r, n_pts)
-
-        z1 = _sag_array(cfg.r1, cfg.conic1, rs)
-        z2 = _sag_array(cfg.r2, cfg.conic2, rs) + cfg.thickness1
-        z3 = _sag_array(cfg.r3, cfg.conic3, rs) + cfg.thickness1 + cfg.thickness2
-
-        # Element 1 contour
-        y_c1 = np.concatenate([rs, [r], rs[::-1], [0.0]])
-        z_c1 = np.concatenate([z1, [z2[-1]], z2[::-1], [0.0]])
-
-        # Element 2 contour
-        y_c2 = np.concatenate([rs, [r], rs[::-1], [0.0]])
-        z_c2 = np.concatenate([z2, [z3[-1]], z3[::-1], [0.0]])
-
-        actor1 = _revolved_actor(y_c1, z_c1, component.coordinate_system)
-        actor2 = _revolved_actor(y_c2, z_c2, component.coordinate_system)
-
         # Style matching Sequential Lens3D
         color = (0.9, 0.9, 1.0)
         if theme is not None:
@@ -342,7 +333,9 @@ class DoubletRenderer3D(ComponentRenderer3D):
             color_hex = theme.parameters.get("lens.color", "#E5E5FF")
             color = to_rgb(color_hex)
 
-        for actor in [actor1, actor2]:
+        cfg = component._config
+        for element in _element_contours(component, cfg.thickness1, cfg.thickness2):
+            actor = _swept_actor(element, component.coordinate_system)
             prop = actor.GetProperty()
             prop.SetOpacity(0.5)
             prop.SetColor(color)

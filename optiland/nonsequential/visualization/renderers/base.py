@@ -6,6 +6,7 @@ Kramer Harrison, 2026
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -15,6 +16,12 @@ if TYPE_CHECKING:
 
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.compound import CompoundComponent
+
+
+# Profile of a body around its local z axis. Takes unit vectors across the axis,
+# shape (M, 2), and returns the signed distances from the axis, shape (N,), and
+# the local z along each vector, shape (N, M) [mm].
+Contour = Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]]
 
 
 class ComponentRenderer2D(ABC):
@@ -61,21 +68,47 @@ class ComponentRenderer3D(ABC):
         """
 
 
-def _revolved_actor(r: np.ndarray, z: np.ndarray, cs: CoordinateSystem):
-    """Revolve a local (r, z) contour about its own axis and place the body.
+def _sweep(contour: Contour, angles: np.ndarray) -> np.ndarray:
+    """Points of a contour in several meridional planes, in local coordinates.
 
     Args:
-        r: Distances from the local z axis [mm], shape (N,).
-        z: Local z coordinates [mm], shape (N,).
+        contour: Profile of the body.
+        angles: Azimuths of the planes [rad], shape (M,). As a profile covers
+            both sides of the axis, half a turn covers the body.
+
+    Returns:
+        Array of shape (N, M, 3) [mm].
+    """
+    directions = np.stack([np.cos(angles), np.sin(angles)], axis=1)
+    s, z = contour(directions)
+    return np.concatenate([s[:, None, None] * directions, z[..., None]], axis=2)
+
+
+def _swept_actor(contour: Contour, cs: CoordinateSystem):
+    """Sweep a contour about its own axis and place the body.
+
+    Args:
+        contour: Profile of the body.
         cs: Coordinate system of the component.
 
     Returns:
         The VTK actor. Its user matrix holds the placement.
     """
-    from optiland.visualization.system.utils import (  # noqa: PLC0415
-        _place_actor,
-        revolve_contour,
-    )
+    from vtkmodules.util.numpy_support import numpy_to_vtk  # noqa: PLC0415
 
-    # revolve_contour turns about z, so the placement has to come after it.
-    return _place_actor(revolve_contour(np.zeros_like(r), r, z), cs)
+    from optiland.visualization import _vtk as vtk  # noqa: PLC0415
+    from optiland.visualization.system.utils import _place_actor  # noqa: PLC0415
+
+    mesh = _sweep(contour, np.linspace(0.0, np.pi, 129))
+    points = vtk.vtkPoints()
+    points.SetData(numpy_to_vtk(mesh.reshape(-1, 3), deep=True))
+    grid = vtk.vtkStructuredGrid()
+    grid.SetDimensions(mesh.shape[1], mesh.shape[0], 1)
+    grid.SetPoints(points)
+    surface = vtk.vtkStructuredGridGeometryFilter()
+    surface.SetInputData(grid)
+    mapper = vtk.vtkPolyDataMapper()
+    mapper.SetInputConnection(surface.GetOutputPort())
+    actor = vtk.vtkActor()
+    actor.SetMapper(mapper)
+    return _place_actor(actor, cs)
