@@ -2872,6 +2872,60 @@ class TestBiconicGeometry:
             geom.max_iter == 100
         )  # Default from NewtonRaphsonGeometry via BiconicGeometry
 
+    @pytest.mark.parametrize(
+        "change",
+        [
+            lambda lens: lens.updater.scale_system(2.0),
+            lambda lens: lens.updater.flip(),
+        ],
+        ids=["scale", "flip"],
+    )
+    def test_scaled_or_flipped_biconic_lens_matches_equal_sphere(
+        self, set_test_backend, change
+    ):
+        """With Rx = Ry the surface is a sphere near the axis, so the paraxial
+        focal length is that of the same lens with a spherical surface."""
+
+        def plano_convex(**front):
+            lens = Optic()
+            lens.surfaces.add(index=0, thickness=be.inf)
+            lens.surfaces.add(
+                index=1, thickness=5, material=IdealMaterial(1.5), is_stop=True, **front
+            )
+            lens.surfaces.add(index=2, thickness=95)
+            lens.surfaces.add(index=3)
+            lens.set_aperture(aperture_type="EPD", value=10)
+            lens.fields.set_type("angle")
+            lens.fields.add(y=0)
+            lens.wavelengths.add(value=0.55, is_primary=True)
+            change(lens)
+            return lens
+
+        biconic = plano_convex(surface_type="biconic", radius_x=50.0, radius_y=50.0)
+        sphere = plano_convex(radius=50.0)
+        assert_allclose(biconic.paraxial.f2(), sphere.paraxial.f2())
+        assert_allclose(biconic.paraxial.F2(), sphere.paraxial.F2())
+
+    def test_radius_follows_radius_x_when_scaled_and_flipped(self, set_test_backend):
+        geom = BiconicGeometry(CoordinateSystem(), radius_x=10.0, radius_y=20.0)
+        geom.scale(3.0)
+        assert_allclose(geom.radius, 30.0)
+        geom.flip()
+        assert_allclose(geom.radius, -30.0)
+
+    @pytest.mark.parametrize("radius", [40.0, -40.0, float("inf")])
+    def test_set_radius_changes_the_x_profile_only(self, set_test_backend, radius):
+        """The radius of a biconic is Rx, so setting it must change the surface."""
+        geom = BiconicGeometry(CoordinateSystem(), radius_x=10.0, radius_y=20.0)
+        geom.set_radius(radius)
+        assert_allclose(geom.radius, radius)
+        assert_allclose(geom.Rx, radius)
+        # sag of a circle: R - sign(R) sqrt(R^2 - r^2)
+        circle_40 = 40.0 - (40.0**2 - 1.0) ** 0.5
+        sag_x = {40.0: circle_40, -40.0: -circle_40}.get(radius, 0.0)
+        assert_allclose(geom.sag(x=1.0, y=0.0), sag_x, atol=1e-12)
+        assert_allclose(geom.sag(x=0.0, y=1.0), 20.0 - (20.0**2 - 1.0) ** 0.5)
+
 
 def forbes_system():
     lens = Optic()
