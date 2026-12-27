@@ -132,7 +132,8 @@ class BaseAngleVsHeightAnalysis(BaseAnalysis, abc.ABC):
     data using the optic's trace_generic method, and abstract methods for
     defining how the tracing coordinates vary. Heights and angles are measured
     in the local coordinate system of the chosen surface: the height along its
-    x or y axis, the angle from its z axis.
+    x or y axis, the angle from its z axis. The angle is that of the ray before
+    the surface refracts or reflects it.
 
     Args:
         optic (Optic): The optic object to analyze.
@@ -209,26 +210,32 @@ class BaseAngleVsHeightAnalysis(BaseAnalysis, abc.ABC):
         """
         pass  # pragma: no cover
 
-    def _localized_rays(self) -> RealRays:
-        """Return the rays of the last trace at the chosen surface.
+    def _incident_rays(self) -> RealRays:
+        """Return the rays of the last trace as they arrive at the chosen surface.
+
+        A surface records the rays after it has refracted or reflected them.
+        So the rays are taken from the surface before and propagated.
 
         Returns:
-            The rays, in the local coordinate system of that surface.
+            The rays, in the local coordinate system of the chosen surface.
         """
-        surfaces = self.optic.surfaces
-        x = surfaces.x[self.surface_idx, :]
-        unused = be.ones_like(x)
+        surface = self.optic.surfaces[self.surface_idx]
+        previous = surface.previous_surface
+        start = surface if previous is None else previous
         rays = RealRays(
-            x=x,
-            y=surfaces.y[self.surface_idx, :],
-            z=surfaces.z[self.surface_idx, :],
-            L=surfaces.L[self.surface_idx, :],
-            M=surfaces.M[self.surface_idx, :],
-            N=surfaces.N[self.surface_idx, :],
-            intensity=unused,
-            wavelength=unused,
+            x=start.x,
+            y=start.y,
+            z=start.z,
+            L=start.L,
+            M=start.M,
+            N=start.N,
+            intensity=start.intensity,
+            wavelength=be.full_like(start.x, self.wavelengths[0].value),
         )
-        surfaces[self.surface_idx].geometry.localize(rays)
+        surface.geometry.localize(rays)
+        if previous is not None:
+            medium = surface.material_pre
+            medium.propagation_model.propagate_to_surface(rays, surface)
         return rays
 
     def _generate_data(self):
@@ -259,7 +266,7 @@ class BaseAngleVsHeightAnalysis(BaseAnalysis, abc.ABC):
             Hx=Hx, Hy=Hy, Px=Px, Py=Py, wavelength=wavelength_value
         )
 
-        rays = self._localized_rays()
+        rays = self._incident_rays()
         if self.axis == 1:  # Y-direction measurement
             incident_dir_cosines = rays.M
             height = rays.y
