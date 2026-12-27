@@ -210,7 +210,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
   - [ ] Optimization-system integration (Variable/operand wiring)
   - [ ] Path Replay Backpropagation (constant-memory gradients)
   - [ ] GUI integration
-  - [ ] Volumetric scattering (beyond the Beer–Lambert absorption already implemented)
+  - [x] Volumetric scattering (Henyey–Greenstein, alongside the Beer–Lambert absorption)
   - [ ] Polarization (Stokes through Fresnel)
   - [x] Dr.Jit GPU/CPU backend, as the separate package [optiland-drjit](https://github.com/optiland/optiland-drjit)
   - [ ] Mitsuba 3 / OptiX backend

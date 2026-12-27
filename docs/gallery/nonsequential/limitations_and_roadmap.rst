@@ -52,8 +52,7 @@ Physics coverage, as of this page:
      - Required, explicit (constant, wavelength-dependent, or coating). No
        implicit perfect-mirror default.
    * - Bulk (Beer-Lambert) absorption
-     - Implemented, differentiable w.r.t. ``k`` and path length. Volumetric
-       *scattering* (not just absorption) is still roadmap item 5.
+     - Implemented, differentiable w.r.t. ``k`` and path length.
    * - Diffuse/scatter BSDFs
      - Lambertian (with a differentiable reflect/transmit split via
        ``transmissive_fraction``), Harvey-Shack, tabulated.
@@ -88,7 +87,9 @@ Physics coverage, as of this page:
      - Self-diagnosing ``SimulationResult.report()``: depth truncation,
        roulette loss, unreached geometry, per-detector undersampling.
    * - Volumetric scattering
-     - Not implemented (roadmap item 5).
+     - Implemented with the Henyey-Greenstein phase function
+       (``VolumeScatter``), differentiable w.r.t. the coefficient, the
+       anisotropy and path length. See Limitations below.
    * - Polarization
      - Not implemented (roadmap item 6).
    * - Visibility gradients
@@ -125,9 +126,9 @@ Limitations
 4. **No polarization.** Stokes tracking is not present yet (roadmap #6), so
    polarization-sensitive coatings (``BaseCoatingPolarized``) raise rather
    than being silently averaged to a scalar.
-5. **No volumetric scattering.** Bulk absorption (Beer-Lambert) is
-   implemented; a photon being scattered *within* a volume, rather than only
-   attenuated, is not (roadmap #5).
+5. **Volumetric scattering is not in path signatures.** A trace with
+   ``paths`` or a detector ``path_filter`` raises when a medium scatters in its
+   bulk. The coefficient and the anisotropy do not depend on wavelength.
 6. **Gradient-mode memory cap.** The ~1 × 10\ :sup:`5`-ray envelope is a hard
    constraint of the naive autograd strategy. Path Replay Backpropagation
    (roadmap #3) lifts this cap. The separate package
@@ -157,8 +158,8 @@ Ordered by priority. Each item names the seam or reference paper.
    via the ``gradient_mode`` seam already present in ``TorchBackend`` (Vicini
    et al. 2021); lifts the ~1 × 10\ :sup:`5`-ray cap.
 4. **GUI integration**: NSQ scene building and visualization in ``optiland_gui``.
-5. **Volumetric scattering**: beyond the Beer-Lambert absorption already
-   implemented, actual in-volume scatter events.
+5. **Volumetric scattering**: done, see the status table. Path signatures and
+   wavelength-dependent coefficients are still open.
 6. **Polarization**: Stokes tracking through Fresnel coatings, done properly.
 7. **Acceleration structure**: a BVH or batched-traversal scheme, sized
    against the ``benchmarks/nonsequential/`` measurements rather than guessed.

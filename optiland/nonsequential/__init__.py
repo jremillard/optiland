@@ -78,7 +78,7 @@ Public API (selected)::
         IrradianceDetectorConfig, FarFieldDetectorConfig,
         SpectralDetectorConfig, RayDatabaseConfig,
         # Materials
-        NSQMaterial, VACUUM,
+        NSQMaterial, VACUUM, VolumeScatter,
         # Conversion from a sequential Optic
         sequential_to_nonsequential, ConversionError,
         # Photometric units
@@ -113,7 +113,9 @@ A mirror's ``reflectance`` is **required** — a constant, a
 implicit perfect-mirror default, so a mirror built without one raises rather
 than silently reflecting 100%. Bulk (Beer-Lambert) absorption through a
 glass path is automatic whenever the material's extinction coefficient
-``k`` is nonzero — no configuration needed.
+``k`` is nonzero — no configuration needed. A medium scatters light in its
+bulk when its ``NSQMaterial`` has a
+:class:`~optiland.nonsequential.materials.VolumeScatter`.
 
 Diagnostics
 -----------
@@ -197,8 +199,8 @@ The biggest limitation is that **visibility gradients are zero** (silhouette,
 vignetting, and which-surface-hit boundaries do not contribute gradients);
 mesh geometry is forward-only, there is no polarisation, and gradient mode is
 capped at ~1e5 rays. These gaps and the full roadmap
-(reparameterization → optimization integration → PRB → GUI → volumetric
-scattering → polarisation → Dr.Jit/Mitsuba) are tracked on the canonical
+(reparameterization → optimization integration → PRB → GUI → polarisation →
+Dr.Jit/Mitsuba) are tracked on the canonical
 **NSQ Limitations & Roadmap** documentation page:
 https://docs.optiland.org/gallery/nonsequential/limitations_and_roadmap.html
 
@@ -283,7 +285,7 @@ from optiland.nonsequential.detectors import (
 )
 
 # Materials
-from optiland.nonsequential.materials import VACUUM, NSQMaterial
+from optiland.nonsequential.materials import VACUUM, NSQMaterial, VolumeScatter
 
 # Optimization
 from optiland.nonsequential.optim import (
@@ -400,6 +402,7 @@ __all__ = [
     # Materials
     "NSQMaterial",
     "VACUUM",
+    "VolumeScatter",
     # Results
     "FarFieldPattern",
     "IrradianceMap",

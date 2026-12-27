@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from optiland.backend.utils import to_numpy
+from optiland.nonsequential.backends._volume_scatter import scene_scatters
 from optiland.nonsequential.ir.path_filter_ir import PathFilterIR
 from optiland.nonsequential.results._variance import (
     relative_error_of_sum,
@@ -785,7 +786,17 @@ def make_tracker(
     Returns:
         A :class:`PathTracker` if ``paths`` is truthy or any detector has a
         path filter, else ``None``.
+
+    Raises:
+        NotImplementedError: If signatures are needed and a medium of the
+            scene scatters in its bulk.
     """
     if not paths and all(s.path_filter is None for s in ir.sensors):
         return None
+    if scene_scatters(scene):
+        raise NotImplementedError(
+            "Path signatures and detector path filters do not cover scattering "
+            "inside a medium yet: they would report scattered light as direct. "
+            "Use record_paths to see where rays scatter."
+        )
     return PathTracker(scene, ir, names, paths, num_rays)

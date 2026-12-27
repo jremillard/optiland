@@ -36,6 +36,7 @@ from optiland.nonsequential.backends._trace_phases import (
     nearest_detector_hits,
     source_batches,
 )
+from optiland.nonsequential.backends._volume_scatter import scatter_in_volume
 from optiland.nonsequential.backends.base import TracerBackend
 from optiland.nonsequential.ir.interpreter import apply_primitive_interactions
 from optiland.nonsequential.rng import NSQRng
@@ -70,6 +71,7 @@ class TorchBackend(TracerBackend):
     """
 
     supports_paths = True
+    supports_volume_scatter = True
 
     def __init__(
         self,
@@ -244,7 +246,7 @@ class TorchBackend(TracerBackend):
             apply_roulette(rays, ctx)
 
     def _find_hits(self, rays: NSQRayBundle, ctx: TraceContext) -> BounceHits:
-        """Intersect components and detectors and pick each ray's nearest hit.
+        """Find each ray's nearest hit, unless its medium scatters it before.
 
         Args:
             rays: Current ray bundle.
@@ -271,19 +273,12 @@ class TorchBackend(TracerBackend):
         det_first_np = any_det_hit_np & (~comp_closer_np | ~any_comp_hit_np)
         comp_first_np = any_comp_hit_np & (~det_first_np)
 
-        # unreached_geometry: cheap running set of
-        # every primitive that was ever the nearest hit.
-        if comp_first_np.any():
-            ctx.stats.hit_component_ids.update(
-                np.unique(comp_idx[comp_first_np]).tolist()
-            )
-
         det_first = be.array(det_first_np)
         # Rays that hit no detector carry t = inf. Zero those before
         # any multiplication: the discarded branch of be.where still
         # backpropagates 0 * inf = NaN into the ray directions.
         det_t_safe = be.where(det_first, det_t_min, be.zeros_like(det_t_min))
-        return BounceHits(
+        hits = BounceHits(
             t_min=t_min,
             normals=hit_normals,
             n_geom=hit_n_geom,
@@ -296,6 +291,15 @@ class TorchBackend(TracerBackend):
             any_det_hit=any_det_hit_np,
             det_first_be=det_first,
         )
+        scatter_in_volume(rays, hits, ctx)
+
+        # unreached_geometry: cheap running set of
+        # every primitive that was ever the nearest hit.
+        if hits.comp_first.any():
+            ctx.stats.hit_component_ids.update(
+                np.unique(comp_idx[hits.comp_first]).tolist()
+            )
+        return hits
 
     def _attenuate_bulk(
         self, rays: NSQRayBundle, hits: BounceHits, stats: TraceStats

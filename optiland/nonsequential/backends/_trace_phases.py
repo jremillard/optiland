@@ -24,6 +24,10 @@ from optiland.nonsequential._utils import (
     get_detector_names,
 )
 from optiland.nonsequential.backends._intersect import SceneIntersector
+from optiland.nonsequential.backends._volume_scatter import (
+    scene_scatters,
+    start_in_medium,
+)
 from optiland.nonsequential.detectors.dispatch import (
     detector_absorb_mask,
     intersect_detectors,
@@ -147,6 +151,7 @@ class TraceContext:
             components, with transforms and parameters cached for this trace.
         path_tracker: Path-signature state, or ``None`` when neither
             ``paths`` nor any detector path filter asks for signatures.
+        scatters: Whether any medium scatters in its bulk.
     """
 
     scene: NSQScene
@@ -162,6 +167,7 @@ class TraceContext:
     t_start: float
     intersector: SceneIntersector
     path_tracker: PathTracker | None = None
+    scatters: bool = False
     stats: TraceStats = field(default_factory=TraceStats)
     ids: RayIdCounter = field(default_factory=RayIdCounter)
     _bounding_scale: float | None = None
@@ -228,6 +234,7 @@ def begin_trace(
         LedgerBooking,
     )
 
+    scatters = scene_scatters(scene)
     for det in scene.detectors:
         det.reset()
     for comp in scene.surfaces:
@@ -265,6 +272,7 @@ def begin_trace(
         path_tracker=make_tracker(
             scene, ir, get_detector_names(scene), paths, num_rays_total
         ),
+        scatters=scatters,
     )
 
 
@@ -297,6 +305,8 @@ def source_batches(ctx: TraceContext) -> Iterator[tuple[NSQRayBundle, str]]:
                 rays.flux = rays.flux * (batch / source_num_rays)
             if ctx.path_tracker is not None:
                 ctx.path_tracker.start(rays)
+            if ctx.scatters:
+                start_in_medium(rays, source)
             yield rays, source_name
             source_remaining -= batch
 

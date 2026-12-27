@@ -84,6 +84,9 @@ class EventSlot(IntEnum):
     RR = 9
     BSDF_LOBE_BRANCH = 10
     PATH_SAMPLE = 11
+    VOLUME_DISTANCE = 12
+    VOLUME_COSINE = 13
+    VOLUME_AZIMUTH = 14
 
 
 def _splitmix64(z: np.ndarray) -> np.ndarray:
