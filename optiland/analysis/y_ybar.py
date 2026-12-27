@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
+    from optiland._types import BEArray
+
 
 class YYbar(BaseAnalysis):
     """Performs and visualizes a Y Y-bar analysis of an optical system.
@@ -34,7 +36,9 @@ class YYbar(BaseAnalysis):
         optic (Optic): The optic object to analyze.
         wavelength (str | float | int, optional): Specific wavelength in µm or
             the string "primary" to use the optic's primary wavelength.
-            Defaults to "primary". Primarily used for display in the plot title.
+            Defaults to "primary". At another wavelength the rays enter the
+            optic as at the primary wavelength, which defines the pupils, and
+            are refracted with the indices of the given wavelength.
 
     Methods:
         view(fig_to_plot_on=None, figsize=(7, 5.5)):
@@ -62,12 +66,30 @@ class YYbar(BaseAnalysis):
                 "yb" (chief ray heights), or None if generation fails.
         """
         try:
-            ya, _ = self.optic.paraxial.marginal_ray()
-            yb, _ = self.optic.paraxial.chief_ray()
+            ya = self._heights(*self.optic.paraxial.marginal_ray())
+            yb = self._heights(*self.optic.paraxial.chief_ray())
             return {"ya": ya.flatten(), "yb": yb.flatten()}
         except Exception as err:
             print(f"Error generating YYbar data: {err}")
             return None
+
+    def _heights(self, y: BEArray, u: BEArray) -> BEArray:
+        """Return the heights of a ray at the wavelength of the analysis.
+
+        Args:
+            y: The heights of the ray at the primary wavelength.
+            u: Its slopes after each surface at the primary wavelength.
+
+        Returns:
+            The heights at each surface of the ray that arrives at the first
+            surface in the same way.
+        """
+        wavelength = self.wavelengths[0].value
+        if wavelength == self.optic.primary_wavelength:
+            return y
+        z = self.optic.surfaces.positions[1]
+        traced, _ = self.optic.paraxial.trace_generic(y[1], u[0], z, wavelength)
+        return be.concatenate([y[:1], traced[1:]])
 
     def view(
         self,
