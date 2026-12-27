@@ -313,15 +313,25 @@ class OpticUpdater:
     def set_material(self, material: BaseMaterial, surface_number: int) -> None:
         """Set the material of a surface.
 
+        A mirror reflects the light back into the medium in front of it. When the
+        next surface is a mirror, its *post-material* therefore changes too, and so
+        on through consecutive mirrors.
+
         Args:
-            value (BaseMaterial): The new material.
+            material (BaseMaterial): The new material.
             surface_number (int): The material of the surface whose *post-material*
                 (material after the surface) will be updated. This also updates
                 the *pre-material* of the subsequent surface.
 
         """
-        surface = self.optic.surfaces[surface_number]
-        surface.material_post = material
+        surfaces = self.optic.surfaces
+        surfaces[surface_number].material_post = material
+        if surface_number < 0:
+            surface_number += len(surfaces)
+        for surface in surfaces[surface_number + 1 :]:
+            if not surface.interaction_model.is_reflective:
+                break
+            surface.material_post = material
 
     def set_norm_radius(self, value, surface_number, is_fixed=True):
         """Set the normalization radius on a surface.
