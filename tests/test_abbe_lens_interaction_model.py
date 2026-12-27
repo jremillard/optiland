@@ -1000,3 +1000,25 @@ def test_paraxial_focus_matches_real_ray(rx: float, mirror: bool, set_test_backe
     assert be.allclose(u[-1, 0], rays.M[0] / rays.N[0], rtol=1e-6)
     matrix = system.paraxial.ray_transfer_matrix(1, 3)
     assert be.allclose(matrix[0, 0], be.array(0.0), atol=1e-9)
+
+
+def test_scaled_system_keeps_its_focus(set_test_backend):
+    """The focal length is a length, so it scales like the distance to the focus."""
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, surface_type="abbe_lens", f=20.0, thickness=20.0, is_stop=True
+    )
+    lens.surfaces.add(index=2)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0.0)
+    lens.wavelengths.add(0.55, is_primary=True)
+
+    lens.updater.scale_system(3.0)
+
+    assert be.allclose(lens.paraxial.f2(), be.array(60.0))
+    rays = lens.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)
+    assert be.allclose(rays.y, be.zeros_like(rays.y), atol=1e-9)
+    # Abbe sine condition: sin = height / f, with a height of 3 * 5 mm
+    assert be.allclose(be.abs(rays.M), be.array([15.0 / 60.0]))

@@ -407,6 +407,7 @@ class OpticUpdater:
         for surf_idx in range(num_surfaces):
             surface = self.optic.surfaces[surf_idx]
             surface.geometry.scale(scale_factor)
+            surface.interaction_model.scale(scale_factor)
             if surface.mirror_thickness is not None:
                 surface.mirror_thickness *= scale_factor
 

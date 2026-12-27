@@ -95,6 +95,16 @@ class BaseInteractionModel(ABC):
         """Flip the interaction model."""
         pass  # pragma: no cover
 
+    def scale(self, scale_factor: float) -> None:  # noqa: B027
+        """Scale the lengths that the interaction model stores.
+
+        The default does nothing. Override it in a model that has a length of its
+        own, for example a focal length.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+
     def to_dict(self):
         """Returns a dictionary representation of the interaction model."""
         return {

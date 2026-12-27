@@ -642,3 +642,30 @@ class TestRefractedPath:
         )
         vergence = second.interaction_model._incident_vergence(WAVELENGTH)
         assert_allclose(vergence, -1 / 15.0)
+
+
+def test_scaled_system_keeps_its_focus(set_test_backend):
+    """The focal length is a length, so it scales like the distance to the focus."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, surface_type="paraxial", f=40.0, thickness=40.0, is_stop=True
+    )
+    lens.surfaces.add(index=2)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(WAVELENGTH, is_primary=True)
+
+    lens.updater.scale_system(2.5)
+
+    assert_allclose(lens.paraxial.f2(), 100.0)
+    assert_allclose(lens.trace_generic(0.0, 0.0, 0.0, 1.0, WAVELENGTH).y, 0.0)
+
+
+@pytest.mark.parametrize("f", [-40.0, float("inf")])
+def test_scale_of_a_diverging_and_a_powerless_lens(set_test_backend, f):
+    model = ThinLensInteractionModel(None, f, False)
+    model.scale(2.5)
+    assert float(model.f) == 2.5 * f
+    assert model.to_dict()["focal_length"] == 2.5 * f

@@ -143,6 +143,10 @@ element with a non-standard diffraction law).
            # flip the interaction model when the surface orientation reverses
            ...
 
+       def scale(self, scale_factor):
+           # only needed if the model stores a length, such as a focal length
+           ...
+
 **Step 3:** Register in ``optiland/interactions/__init__.py``.
 
 **Step 4:** Add tests in ``tests/test_interactions/test_my_interaction.py``.
