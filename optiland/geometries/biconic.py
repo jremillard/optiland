@@ -157,6 +157,18 @@ class BiconicGeometry(NewtonRaphsonGeometry):
 
         return nx, ny, nz
 
+    def set_radius(self, value: float) -> None:
+        """Set the primary radius of curvature, which is the x radius Rx.
+
+        Updates the curvature cx accordingly. The y radius remains unchanged.
+
+        Args:
+            value: The new radius of curvature in x.
+        """
+        self.Rx = be.array(value)
+        self.radius = self.Rx
+        self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
+
     def flip(self):
         """Flip the geometry.
 
@@ -164,11 +176,10 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         Updates the curvature attributes cx and cy accordingly.
         The conic constants kx and ky remain unchanged.
         """
-        self.Rx = -self.Rx
+        self.set_radius(-self.Rx)
         self.Ry = -self.Ry
 
-        # Update curvatures, handling potential division by zero if radius is zero
-        self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
+        # Update curvature, handling potential division by zero if radius is zero
         self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
 
     def __str__(self) -> str:
@@ -181,11 +192,10 @@ class BiconicGeometry(NewtonRaphsonGeometry):
             scale_factor (float): The factor by which to scale the geometry.
         """
         # Scale radii
-        self.Rx = self.Rx * scale_factor
+        self.set_radius(self.Rx * scale_factor)
         self.Ry = self.Ry * scale_factor
 
-        # Update curvatures
-        self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
+        # Update curvature
         self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
 
     def to_dict(self) -> dict:
