@@ -32,6 +32,7 @@ from optiland.surfaces._detached_copy import seed_detached_copies
 from optiland.surfaces._renumbering import insertion_map, removal_map, renumber_links
 from optiland.surfaces._trace_paths import FULL_TRACE, trace_along
 from optiland.surfaces._trace_plan import FinalPropagation
+from optiland.surfaces._turned_sequences import turn_sequences
 from optiland.surfaces.factories.surface_factory import SurfaceFactory
 from optiland.surfaces.standard_surface import Surface
 
@@ -1038,8 +1039,7 @@ class SurfaceGroup:
         segment_to_reverse.reverse()
         self._surfaces[start_index:actual_slice_end_index] = segment_to_reverse
 
-        # Ignore thickness attribute, determine new thickness based on z-coordinate of
-        # surfaces.
+        # The new thicknesses follow from the positions, not from the attribute.
         new_thickness = be.flip(
             be.diff(z_positions, prepend=be.array([z_positions[0]]))
         )
@@ -1058,9 +1058,8 @@ class SurfaceGroup:
             surf.geometry.cs.z = z
             # Mirror the orientation in z as well. With M = diag(1, 1, -1) and
             # R = Rz(rz) Ry(ry) Rx(rx), the mirrored rotation is
-            # M R M = Rz(rz) Ry(-ry) Rx(-rx): rx and ry change sign, rz does
-            # not, and the rotation order is unchanged. The sag sign
-            # (surf.flip()) and the z position are already handled.
+            # M R M = Rz(rz) Ry(-ry) Rx(-rx): rx and ry change sign, rz and the
+            # order do not. The sag sign and the z position are already handled.
             surf.geometry.cs.rx = -surf.geometry.cs.rx
             surf.geometry.cs.ry = -surf.geometry.cs.ry
             surf.thickness = thickness
@@ -1074,3 +1073,4 @@ class SurfaceGroup:
             )
         self._update_surface_links()
         self.reset()
+        turn_sequences(self, start_index, actual_slice_end_index)

@@ -48,8 +48,23 @@ class SequencedOptic:
     def __init__(self, base_optic: Optic, name: str, steps: list[RawStep]):
         self.base_optic = base_optic
         self.name = name
+        self.set_steps(steps)
+
+    def set_steps(self, steps: list[RawStep]) -> None:
+        """Let the sequence take another path.
+
+        The views of the old path are replaced, with all that was recorded or set
+        on them.
+
+        Args:
+            steps: The raw step list, as for the constructor.
+
+        Raises:
+            ValueError: As for the constructor. The old path is then kept.
+        """
+        surfaces = SequencedSurfaceGroup(self.base_optic.surfaces.surfaces, steps)
+        self.surfaces = surfaces
         self.raw_steps = steps
-        self.surfaces = SequencedSurfaceGroup(base_optic.surfaces.surfaces, steps)
 
     # -- Delegated to the base optic ---------------------------------------
 
