@@ -641,8 +641,12 @@ def _serialize_detector_params(name: str, detector: Any) -> dict:
         Dict describing the detector type and parameters.
 
     Raises:
-        TypeError: If the detector type is not supported.
+        TypeError: If the detector type, or the geometry of a ray database, is
+            not supported.
     """
+    from optiland.nonsequential.components.geometry.analytic.plane import (  # noqa: PLC0415
+        FinitePlaneGeometry,
+    )
     from optiland.nonsequential.detectors.far_field import (  # noqa: PLC0415
         FarFieldDetector,
     )
@@ -682,6 +686,9 @@ def _serialize_detector_params(name: str, detector: Any) -> dict:
             "height": _to_float(detector.height),
             "num_pixels_x": int(detector.num_pixels_x),
             "num_pixels_y": int(detector.num_pixels_y),
+            # The edges can be uneven. Versions that do not read them use the
+            # limits and the number of bins.
+            "wavelength_bins": wl_bins.tolist(),
             "wl_min": float(wl_bins[0]),
             "wl_max": float(wl_bins[-1]),
             "num_bins": int(len(wl_bins) - 1),
@@ -695,20 +702,36 @@ def _serialize_detector_params(name: str, detector: Any) -> dict:
             "type": "far_field",
             "name": name,
             "cs": cs_d,
+            "theta_max_deg": detector.theta_max_deg,
+            "aperture_radius": _to_float(detector.geometry.aperture_radius),
             "num_bins_theta": int(detector.num_bins_theta),
             "num_bins_phi": int(detector.num_bins_phi),
             "absorb": bool(detector.absorb),
         }
 
     if isinstance(detector, RayDatabaseDetector):
-        # RayDatabaseDetector holds a geometry object; extract width/height.
+        # RayDatabaseDetector holds a geometry object; extract its extent.
         geom = detector.geometry
+        if type(geom) is not FinitePlaneGeometry:
+            raise TypeError(
+                f"Cannot serialize detector '{name}': its geometry is a "
+                f"{type(geom).__name__}. Only FinitePlaneGeometry is supported."
+            )
         return {
             "type": "ray_database",
             "name": name,
             "cs": cs_d,
-            "width": float(getattr(geom, "width", 10.0)),
-            "height": float(getattr(geom, "height", 10.0)),
+            "width": _to_float(geom.width),
+            "height": _to_float(geom.height),
+            "aperture_radius": (
+                _to_float(geom.aperture_radius)
+                if geom.aperture_radius is not None
+                else None
+            ),
+            "store_rays": bool(detector.store_rays),
+            "max_rays": (
+                int(detector.max_rays) if detector.max_rays is not None else None
+            ),
             "absorb": bool(detector.absorb),
         }
 
@@ -729,11 +752,20 @@ def _deserialize_detector(d: dict, scene: NSQScene) -> None:
     Raises:
         ValueError: If the detector type is unknown.
     """
+    from optiland.nonsequential.components.geometry.analytic.plane import (  # noqa: PLC0415
+        FinitePlaneGeometry,
+    )
     from optiland.nonsequential.detectors.configs import (  # noqa: PLC0415
-        FarFieldDetectorConfig,
         IrradianceDetectorConfig,
-        RayDatabaseConfig,
-        SpectralDetectorConfig,
+    )
+    from optiland.nonsequential.detectors.far_field import (  # noqa: PLC0415
+        FarFieldDetector,
+    )
+    from optiland.nonsequential.detectors.ray_database import (  # noqa: PLC0415
+        RayDatabaseDetector,
+    )
+    from optiland.nonsequential.detectors.spectral import (  # noqa: PLC0415
+        SpectralDetector,
     )
 
     dtype = d["type"]
@@ -753,35 +785,48 @@ def _deserialize_detector(d: dict, scene: NSQScene) -> None:
         scene.add_detector(name, cs, config)
 
     elif dtype == "spectral":
-        config = SpectralDetectorConfig(
+        wl_bins = d.get("wavelength_bins")
+        if wl_bins is None:
+            wl_bins = np.linspace(
+                d.get("wl_min", 0.4), d.get("wl_max", 0.7), d.get("num_bins", 100) + 1
+            )
+        detector = SpectralDetector(
+            cs=cs,
             width=d["width"],
             height=d["height"],
             num_pixels_x=d.get("num_pixels_x", 256),
             num_pixels_y=d.get("num_pixels_y", 256),
-            wl_min=d.get("wl_min", 0.4),
-            wl_max=d.get("wl_max", 0.7),
-            num_bins=d.get("num_bins", 100),
+            wavelength_bins=wl_bins,
             splat=d.get("splat", "bilinear"),
             splat_sigma=d.get("splat_sigma", 0.5),
             absorb=d.get("absorb", True),
         )
-        scene.add_detector(name, cs, config)
+        scene.detector_registry.add(name, detector)
 
     elif dtype == "far_field":
-        config = FarFieldDetectorConfig(
-            num_theta=d.get("num_bins_theta", 90),
-            num_phi=d.get("num_bins_phi", 360),
+        detector = FarFieldDetector(
+            cs=cs,
+            theta_max_deg=d.get("theta_max_deg", 90.0),
+            num_bins_theta=d.get("num_bins_theta", 90),
+            num_bins_phi=d.get("num_bins_phi", 360),
+            aperture_radius=d.get("aperture_radius", 1e6),
             absorb=d.get("absorb", True),
         )
-        scene.add_detector(name, cs, config)
+        scene.detector_registry.add(name, detector)
 
     elif dtype == "ray_database":
-        config = RayDatabaseConfig(
-            width=d["width"],
-            height=d["height"],
+        detector = RayDatabaseDetector(
+            cs=cs,
+            geometry=FinitePlaneGeometry(
+                width=d["width"],
+                height=d["height"],
+                aperture_radius=d.get("aperture_radius"),
+            ),
+            store_rays=d.get("store_rays", True),
+            max_rays=d.get("max_rays"),
             absorb=d.get("absorb", True),
         )
-        scene.add_detector(name, cs, config)
+        scene.detector_registry.add(name, detector)
 
     else:
         raise ValueError(

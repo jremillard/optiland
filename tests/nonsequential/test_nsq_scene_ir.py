@@ -36,6 +36,7 @@ from optiland.nonsequential.bsdf.lambertian import LambertianBSDF
 from optiland.nonsequential.components.geometry.analytic.plane import (
     FinitePlaneGeometry,
 )
+from optiland.nonsequential.detectors.far_field import FarFieldDetector
 from optiland.nonsequential.ir import lower, scene_ir_from_dict, scene_ir_to_dict
 from optiland.nonsequential.ir.lower import (
     _component_kind,
@@ -154,6 +155,14 @@ class TestLowerCorrectness:
             "far_field",
             "ray_database",
         }
+
+    def test_far_field_sensor_holds_its_polar_limit(self):
+        scene = NSQScene()
+        scene.detector_registry.add(
+            "D", FarFieldDetector(CoordinateSystem(), 30.0, 15, 8)
+        )
+        (sensor,) = lower(scene).sensors
+        assert sensor.params["theta_max_deg"] == 30.0
 
     def test_materials_are_deduplicated(self):
         scene = NSQScene()
