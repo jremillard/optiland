@@ -11,7 +11,8 @@ Geometry model:
     glass before it, else the mount. Solid thicknesses follow the same rule. A
     gap is held at its edges by the mount, so its *edge* thickness expands by
     the mount's CTE; its centre thickness then follows from the new sags at
-    the contact heights.
+    the contact heights. Decenters expand with the mount, and a decenter
+    between two surfaces of one solid expands with that solid.
 
 Variables:
     Every solid in the copy is wrapped in :class:`MaterialAtConditions`, which
@@ -345,6 +346,44 @@ def _thermal_scale_factors(
     return geometry_factors, new_thicknesses
 
 
+def _expand_decenters(
+    surfaces: list[Surface],
+    delta_t: float,
+    *,
+    wavelength: float,
+    mount_cte: float,
+    medium_cte: dict[int, float] | None,
+) -> None:
+    """Expand the x and y positions of the surfaces in place.
+
+    The mount holds the first surface after each gap, so its distance from the
+    axis expands with the mount. The next surfaces of the same solid keep to
+    that surface: the offset between them expands with the solid.
+
+    Args:
+        surfaces: The surface sequence, with the nominal materials.
+        delta_t: The temperature change from the reference, in K.
+        wavelength: The wavelength, in micrometers, at which a medium is
+            classified as a gap or a solid.
+        mount_cte: The CTE of the mount, in 1/K.
+        medium_cte: Explicit CTE overrides, keyed by surface index.
+    """
+    solid_ctes = _medium_ctes(
+        surfaces, wavelength=wavelength, mount_cte=mount_cte, medium_cte=medium_cte
+    )
+    nominal = [(surface.geometry.cs.x, surface.geometry.cs.y) for surface in surfaces]
+    mount_factor = 1.0 + mount_cte * delta_t
+    for index, surface in enumerate(surfaces):
+        cs, (x, y) = surface.geometry.cs, nominal[index]
+        if index == 0 or _is_gap(surfaces[index - 1].material_post, wavelength):
+            cs.x, cs.y = x * mount_factor, y * mount_factor
+            continue
+        factor = 1.0 + solid_ctes[index - 1] * delta_t
+        front, (x_front, y_front) = surfaces[index - 1].geometry.cs, nominal[index - 1]
+        cs.x = front.x + (x - x_front) * factor
+        cs.y = front.y + (y - y_front) * factor
+
+
 def _copy_optic(optic: Optic) -> Optic:
     """Return an independent copy of ``optic``.
 
@@ -419,6 +458,9 @@ def optic_at_temperature(
       thickness scales by ``1 + mount_cte dT`` and its centre thickness follows
       from the new sags. The centre gap therefore changes even with
       ``mount_cte = 0`` when the radii change.
+    - The decenter of the first surface after a gap scales by
+      ``1 + mount_cte dT``. The offset from there to the next surface of the
+      same solid scales with the CTE of that solid. Tilts stay the same.
     - Every solid is wrapped in :class:`MaterialAtConditions`, so it is
       evaluated at ``temperature`` and ``pressure``. Gaps keep their index of
       one.
@@ -441,8 +483,9 @@ def optic_at_temperature(
         reference_temperature: The temperature the nominal optic is designed
             at, in degrees Celsius. The change is
             ``temperature - reference_temperature``.
-        mount_cte: The CTE of the mount, in 1/K, used for every air space and
-            for any material without a more specific CTE.
+        mount_cte: The CTE of the mount, in 1/K, used for every air space,
+            for the decenters of the elements and for any material without a more
+            specific CTE.
         medium_cte: CTE overrides for the medium after a surface, keyed by
             surface index, in 1/K.
         surface_cte: CTE overrides for a surface's geometry, keyed by surface
@@ -495,6 +538,14 @@ def optic_at_temperature(
             surface.mirror_thickness *= geometry_factors[index]
         if surface.aperture is not None:
             surface.aperture.scale(geometry_factors[index])
+
+    _expand_decenters(
+        surfaces,
+        delta_t,
+        wavelength=float(thermal.primary_wavelength),
+        mount_cte=mount_cte,
+        medium_cte=medium_cte,
+    )
 
     for index, thickness in enumerate(new_thicknesses):
         if thickness is None or math.isinf(thickness):
