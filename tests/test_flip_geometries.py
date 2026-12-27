@@ -23,6 +23,7 @@ from optiland.geometries import (
     ToroidalGeometry,
     ZernikePolynomialGeometry,
 )
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.rays import RealRays
 from tests.utils import assert_allclose
@@ -656,3 +657,71 @@ def test_optic_flip_ray_reversal(set_test_backend):
         rtol=0,
         atol=1e-10,
     )
+
+
+def _lens_between_media(n_object, n_image, radii=(20.0, -30.0)):
+    """Lens of n = 1.5 and thickness 4 between an object and an image medium."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf, material=IdealMaterial(n_object))
+    lens.surfaces.add(
+        index=1, radius=radii[0], thickness=4, material=IdealMaterial(1.5), is_stop=True
+    )
+    lens.surfaces.add(
+        index=2, radius=radii[1], thickness=30, material=IdealMaterial(n_image)
+    )
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 2.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0.0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def _rear_focal_length(n_object, n_image, r_front, r_back):
+    """n' / power of the lens above, from the thick-lens formula."""
+    front, back = (1.5 - n_object) / r_front, (n_image - 1.5) / r_back
+    return n_image / (front + back - front * back * 4.0 / 1.5)
+
+
+def _traced_rear_focal_length(lens):
+    """Height over slope of a ray in image space (after surface 2)."""
+    height = 1e-4  # the pupil radius is 1
+    lens.trace_generic(0, 0, 0, height, 0.55)
+    return -height * lens.surfaces.N[2] / lens.surfaces.M[2]
+
+
+@pytest.mark.parametrize("n_object, n_image", [(1.0, 1.336), (1.336, 1.0), (1.0, 1.0)])
+def test_optic_flip_swaps_object_and_image_space(set_test_backend, n_object, n_image):
+    """A lens with water on one side has the water on the other side."""
+    lens = _lens_between_media(n_object, n_image)
+    original = _rear_focal_length(n_object, n_image, 20.0, -30.0)
+    assert_allclose(_traced_rear_focal_length(lens), original, rtol=1e-6)
+
+    lens.updater.flip()
+
+    assert_allclose(lens.surfaces.n(0.55)[:-1], [n_image, 1.5, n_object])
+    flipped = _rear_focal_length(n_image, n_object, 30.0, -20.0)
+    assert_allclose(_traced_rear_focal_length(lens), flipped, rtol=1e-6)
+
+    lens.updater.flip()
+
+    assert_allclose(lens.surfaces.n(0.55)[:-1], [n_object, 1.5, n_image])
+    assert_allclose(_traced_rear_focal_length(lens), original, rtol=1e-6)
+
+
+def test_optic_flip_gives_front_coating_the_new_object_medium(set_test_backend):
+    lens = _lens_between_media(1.0, 1.336)
+    lens.surfaces.set_fresnel_coatings()
+
+    lens.updater.flip()
+
+    for index, (before, after) in {1: (1.336, 1.5), 2: (1.5, 1.0)}.items():
+        coating = lens.surfaces[index].interaction_model.coating
+        assert_allclose(coating.material_pre.n(0.55), before)
+        assert_allclose(coating.material_post.n(0.55), after)
+
+
+def test_flip_of_a_subgroup_keeps_object_and_image_space(set_test_backend):
+    lens = _lens_between_media(1.0, 1.336)
+    lens.surfaces.flip(1, 3)
+    assert_allclose(lens.surfaces[0].material_post.n(0.55), 1.0)
