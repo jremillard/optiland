@@ -583,30 +583,32 @@ def _iso10110_11_defaults(element_size: float) -> dict:
             ISO 10110-11 §4.1: "The default tolerances are determined by the
             largest dimension of the element."
     """
-    diagonal = element_size  # backward-compat alias inside the function
-    if diagonal <= 10:
+    if element_size <= 10:
         return dict(
             diameter=0.1,
             thickness=0.1,
             form_error="3/ 5",
             centration="4/ 3\u2032",
             imperfections="5/ 2\u00d70.04",
+            chamfer="0.1-0.3",
         )
-    if diagonal <= 30:
+    if element_size <= 30:
         return dict(
             diameter=0.1,
             thickness=0.15,
             form_error="3/ 5",
             centration="4/ 3\u2032",
             imperfections="5/ 2\u00d70.063",
+            chamfer="0.3-0.5",
         )
-    if diagonal <= 100:
+    if element_size <= 100:
         return dict(
             diameter=0.2,
             thickness=0.2,
             form_error="3/ 5",
             centration="4/ 5\u2032",
             imperfections="5/ 3\u00d70.10",
+            chamfer="0.3-0.8",
         )
     return dict(
         diameter=0.5,
@@ -614,6 +616,7 @@ def _iso10110_11_defaults(element_size: float) -> dict:
         form_error="3/ 10",
         centration="4/ 5\u2032",
         imperfections="5/ 5\u00d70.16",
+        chamfer="0.8-1.6",
     )
 
 

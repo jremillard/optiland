@@ -3,11 +3,18 @@
 from __future__ import annotations
 
 import warnings
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 
+from optiland.fileio.step._chamfer import (
+    Chamfer,
+    default_chamfer_width,
+    fit_chamfer,
+    outline,
+)
 from optiland.fileio.step._profile import (
     Profile,
     build_profile,
@@ -19,7 +26,7 @@ from optiland.iso10110.elements import identify_elements
 from optiland.physical_apertures import RadialAperture
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
     from numpy.typing import NDArray
 
@@ -38,9 +45,12 @@ class Face:
     Attributes:
         profile: Shape of the optical surface.
         vertex: z of the surface vertex in the body frame.
-        edge: Semi-diameter of the optical surface. If it is less than the
-            semi-diameter of the body, a flat ring fills the rest.
+        edge: Semi-diameter of the optical surface.
         rim: z where the optical surface ends, in the body frame.
+        ring: Outer radius of the face. If it is more than *edge*, a flat ring
+            fills the rest. If it is less than the semi-diameter of the body, a
+            chamfer joins it to the cylinder.
+        side: z where the cylinder starts, in the body frame.
         name: Name of the surface, such as ``surface_3``.
     """
 
@@ -48,6 +58,8 @@ class Face:
     vertex: float
     edge: float
     rim: float
+    ring: float
+    side: float
     name: str
 
 
@@ -61,6 +73,7 @@ class _SizedElement:
         vertices: Vertex of each surface along the axis of the first one.
         edges: Semi-diameter up to which each surface keeps its optical shape.
         rim: Mechanical semi-diameter.
+        chamfers: Chamfer of each surface, or None where its edge stays sharp.
     """
 
     element: LensElement
@@ -68,6 +81,7 @@ class _SizedElement:
     vertices: list[float]
     edges: list[float]
     rim: float
+    chamfers: list[Chamfer | None]
 
 
 @dataclass(frozen=True)
@@ -162,23 +176,22 @@ def _warn_about_outline(element: LensElement) -> None:
             )
 
 
-def _outline(
-    surface: Surface, edge: float, r: NDArray[np.floating]
-) -> NDArray[np.floating]:
-    """Return the sag of a face that turns into a flat ring beyond *edge*."""
-    return sag_at(surface.geometry, np.minimum(r, edge))
-
-
 def _gaps(
-    element: LensElement, vertices: Sequence[float], edges: Sequence[float], rim: float
+    element: LensElement,
+    vertices: Sequence[float],
+    edges: Sequence[float],
+    rim: float,
+    chamfers: Sequence[Chamfer | None],
 ) -> NDArray[np.floating]:
     """Return the thickness of each piece over the semi-diameter, NaN if undefined."""
     r = np.linspace(0.0, rim, 257)
+    starts = [chamfer.radius for chamfer in chamfers if chamfer]
+    r = np.sort(np.concatenate([r, starts]))
     z = np.array(
         [
-            vertex + _outline(surface, edge, r)
-            for surface, vertex, edge in zip(
-                element.surfaces, vertices, edges, strict=True
+            vertex + outline(surface, edge, r, chamfer)
+            for surface, vertex, edge, chamfer in zip(
+                element.surfaces, vertices, edges, chamfers, strict=True
             )
         ]
     )
@@ -194,8 +207,9 @@ def _optical_edges(
     at its own clear aperture, and a flat ring joins it to the rim.
     """
     own = [min(size, rim) for size in clear]
+    sharp = [None] * len(own)
     for edges in ([rim] * len(own), own):
-        gaps = _gaps(element, vertices, edges, rim)
+        gaps = _gaps(element, vertices, edges, rim, sharp)
         if np.all(gaps > 0):  # False for NaN too
             return edges
     solid = np.all(gaps > 0, axis=0)
@@ -208,8 +222,65 @@ def _optical_edges(
     )
 
 
+def _chamfers(
+    element: LensElement,
+    vertices: Sequence[float],
+    edges: Sequence[float],
+    rim: float,
+    widths: Mapping[int, float],
+) -> list[Chamfer | None]:
+    """Return the chamfer of each surface. Cement interfaces have none.
+
+    Args:
+        element: The lens element.
+        vertices: Vertex of each surface along the axis.
+        edges: Semi-diameter up to which each surface keeps its optical shape.
+        rim: Mechanical semi-diameter.
+        widths: Requested width in mm by surface index. The other outer surfaces
+            get the default width, or stay sharp if there is no room for it.
+    """
+    default = default_chamfer_width(2.0 * rim)
+    last = len(vertices) - 1
+    inward = np.sign(vertices[-1] - vertices[0])
+
+    def fit(use_default: bool) -> list[Chamfer | None] | None:
+        chamfers: list[Chamfer | None] = [None] * len(vertices)
+        for local, into in ((0, inward), (last, -inward)):
+            index = element.surface_indices[local]
+            width = widths.get(index, default if use_default else 0.0)
+            if width == 0:
+                continue
+            surface = element.surfaces[local]
+            chamfers[local] = fit_chamfer(surface, edges[local], rim, into, width)
+            if chamfers[local] is None:
+                return None
+        gaps = _gaps(element, vertices, edges, rim, chamfers)
+        return chamfers if np.all(gaps > 0) else None
+
+    chamfers = fit(use_default=True)
+    if chamfers is not None:
+        return chamfers
+    chamfers = fit(use_default=False)
+    ends = f"surfaces {element.surface_indices[0]} and {element.surface_indices[-1]}"
+    if chamfers is None:
+        raise ValueError(
+            f"The lens between {ends} has no room for the requested chamfers. Pass a "
+            "smaller width, or 0 for a sharp edge."
+        )
+    warnings.warn(
+        f"The lens between {ends} has no room for the default chamfer of "
+        f"{default:g} mm, so its edges stay sharp in the STEP model.",
+        stacklevel=5,
+    )
+    return chamfers
+
+
 def _size_element(
-    optic: Optic, element: LensElement, position: int, diameter: float | None
+    optic: Optic,
+    element: LensElement,
+    position: int,
+    diameter: float | None,
+    widths: Mapping[int, float],
 ) -> _SizedElement:
     """Settle the size of an element, by default the largest clear diameter."""
     vertices = _axial_positions(element)
@@ -226,7 +297,8 @@ def _size_element(
                 f"Surface {index} ({surface.geometry}) is not rotationally "
                 "symmetric. STEP export does not support freeform surfaces yet."
             )
-    return _SizedElement(element, position, vertices, edges, rim)
+    chamfers = _chamfers(element, vertices, edges, rim, widths)
+    return _SizedElement(element, position, vertices, edges, rim, chamfers)
 
 
 def _warn_about_collision(first: _SizedElement, second: _SizedElement) -> None:
@@ -245,8 +317,8 @@ def _warn_about_collision(first: _SizedElement, second: _SizedElement) -> None:
     distance = float(offset @ axis)
     gap = (
         distance
-        + _outline(front, second.edges[0], r)
-        - _outline(rear, first.edges[-1], r)
+        + outline(front, second.edges[0], r, second.chamfers[0])
+        - outline(rear, first.edges[-1], r, first.chamfers[-1])
     )
     if np.min(gap * np.sign(distance)) < -_ALIGNMENT:
         warnings.warn(
@@ -262,29 +334,34 @@ def _material_name(material: BaseMaterial) -> str:
     return f"n={name}" if name[:1].isdigit() else name
 
 
-def _build_bodies(sized: _SizedElement, tolerance: float) -> list[Body]:
+def _build_bodies(sized: _SizedElement) -> list[Body]:
     """Return the glass pieces of one element, one per cemented component."""
-    element, vertices, edges = sized.element, sized.vertices, sized.edges
+    element, vertices = sized.element, sized.vertices
+    rings = [c.radius if c else sized.rim for c in sized.chamfers]
+    # A wide chamfer can take away the whole flat ring and some of the surface.
+    edges = [min(pair) for pair in zip(sized.edges, rings, strict=True)]
     profiles = [
-        build_profile(surface.geometry, edge, tolerance)
+        build_profile(surface.geometry, edge)
         for surface, edge in zip(element.surfaces, edges, strict=True)
     ]
+
+    def face(j: int, origin: float) -> Face:
+        vertex, chamfer = vertices[j] - origin, sized.chamfers[j]
+        sag = float(sag_at(element.surfaces[j].geometry, np.array([edges[j]]))[0])
+        return Face(
+            profile=profiles[j],
+            vertex=vertex,
+            edge=edges[j],
+            rim=vertex + sag,
+            ring=rings[j],
+            side=vertex + (chamfer.side if chamfer else sag),
+            name=f"surface_{element.surface_indices[j]}",
+        )
+
     bodies = []
     for i in range(element.num_components):
         # After a mirror, light runs toward -z and the second surface is lower.
         low, high = sorted((i, i + 1), key=lambda j: vertices[j])
-        front, rear = (
-            Face(
-                profile=profiles[j],
-                vertex=vertices[j] - vertices[low],
-                name=f"surface_{element.surface_indices[j]}",
-                edge=edges[j],
-                rim=vertices[j]
-                - vertices[low]
-                + float(sag_at(element.surfaces[j].geometry, np.array([edges[j]]))[0]),
-            )
-            for j in (low, high)
-        )
         position, rotation = surface_placement(element.surfaces[low])
         suffix = f"_{i}" if element.is_cemented else ""
         glass = element.glass_materials[i]
@@ -294,8 +371,8 @@ def _build_bodies(sized: _SizedElement, tolerance: float) -> list[Body]:
                 material=_material_name(glass),
                 density=glass.density,
                 semi_diameter=sized.rim,
-                front=front,
-                rear=rear,
+                front=face(low, vertices[low]),
+                rear=face(high, vertices[low]),
                 position=position,
                 rotation=rotation,
             )
@@ -303,11 +380,34 @@ def _build_bodies(sized: _SizedElement, tolerance: float) -> list[Body]:
     return bodies
 
 
+def _chamfer_widths(
+    found: Sequence[LensElement], chamfers: Mapping[int, float] | float | None
+) -> dict[int, float]:
+    """Return the requested chamfer widths by surface index."""
+    outer = {e.surface_indices[k] for e in found for k in (0, -1)}
+    if chamfers is None:
+        return {}
+    widths = (
+        dict(chamfers)
+        if isinstance(chamfers, Mapping)
+        else dict.fromkeys(outer, chamfers)
+    )
+    for index, width in widths.items():
+        if index not in outer:
+            raise ValueError(
+                f"Surface {index} is not an outer surface of a lens, so it cannot "
+                "have a chamfer."
+            )
+        if not 0 <= width < np.inf:
+            raise ValueError("A chamfer width must be 0 or a positive number.")
+    return widths
+
+
 def optic_bodies(
     optic: Optic,
     elements: Sequence[int] | None,
     diameters: Mapping[int, float] | None,
-    tolerance: float,
+    chamfers: Mapping[int, float] | float | None,
 ) -> list[Body]:
     """Return the glass bodies of *optic*.
 
@@ -315,7 +415,8 @@ def optic_bodies(
         optic: The optic.
         elements: Zero-based lens elements to include, or None for all.
         diameters: Mechanical diameter in mm by element index.
-        tolerance: Largest deviation of fitted surfaces, in mm.
+        chamfers: Chamfer width in mm by surface index, one width for all outer
+            surfaces, or None for the default.
     """
     found = identify_elements(optic)
     if not found:
@@ -331,11 +432,12 @@ def optic_bodies(
     for index, diameter in diameters.items():
         if not diameter > 0:
             raise ValueError(f"The diameter of element {index} must be positive.")
+    widths = _chamfer_widths(found, chamfers)
     sized = [
-        _size_element(optic, found[index], index, diameters.get(index))
+        _size_element(optic, found[index], index, diameters.get(index), widths)
         for index in chosen
     ]
     for first, second in zip(sized, sized[1:], strict=False):
         if second.index == first.index + 1:
             _warn_about_collision(first, second)
-    return [body for item in sized for body in _build_bodies(item, tolerance)]
+    return [body for item in sized for body in _build_bodies(item)]

@@ -123,7 +123,7 @@ def conic_sag(r, radius, conic=0.0):
 
 
 def test_singlet_dimensions(set_test_backend, tmp_path):
-    step = export(make_singlet(), tmp_path)
+    step = export(make_singlet(), tmp_path, chamfers=0)
 
     spheres = [
         (step.origin(step.refs(i)[0])[2], step.numbers(i)[-1])
@@ -170,7 +170,7 @@ def test_conic_is_exact(set_test_backend, tmp_path, radius, conic):
     lens = make_singlet(
         front={"radius": radius, "conic": conic}, rear={"radius": np.inf}
     )
-    step = export(lens, tmp_path)
+    step = export(lens, tmp_path, chamfers=0)
 
     (surface,) = step.ids("SURFACE_OF_REVOLUTION")
     r, z = step.profile(step.refs(surface)[0]).T
@@ -186,9 +186,8 @@ def test_conic_is_exact(set_test_backend, tmp_path, radius, conic):
         ("odd_asphere", [1e-2, 0.0, -1e-4], [1, 2, 3]),
     ],
 )
-@pytest.mark.parametrize("tolerance", [1e-4, 1e-6])
 def test_asphere_is_within_tolerance(
-    set_test_backend, tmp_path, surface_type, coefficients, powers, tolerance
+    set_test_backend, tmp_path, surface_type, coefficients, powers
 ):
     front = {
         "radius": 30.0,
@@ -196,14 +195,14 @@ def test_asphere_is_within_tolerance(
         "surface_type": surface_type,
         "coefficients": coefficients,
     }
-    step = export(make_singlet(front=front), tmp_path, tolerance=tolerance)
+    step = export(make_singlet(front=front), tmp_path)
 
     (surface,) = step.ids("SURFACE_OF_REVOLUTION")
     r, z = step.profile(step.refs(surface)[0]).T
     expected = conic_sag(r, 30.0, -0.5)
     for coefficient, power in zip(coefficients, powers, strict=True):
         expected = expected + coefficient * r**power
-    assert np.max(np.abs(z - expected)) <= tolerance * 1.01
+    assert np.max(np.abs(z - expected)) <= 1.01e-6
 
 
 def test_cemented_pieces_share_their_interface(tmp_path):
@@ -260,6 +259,80 @@ def test_surface_that_cannot_reach_the_rim_gets_a_flat_ring(tmp_path):
     height = 3.0 + conic_sag(10.0, 11.0)
     assert_allclose(step.origin(step.refs(ring)[0])[2], height)
     assert len(step.ids("FACE_BOUND")) == 1
+
+
+def cones(step):
+    """Rows of (radius, z, half-angle, direction) for each chamfer."""
+    rows = []
+    for i in step.ids("CONICAL_SURFACE"):
+        placement = step.refs(i)[0]
+        z = step.origin(placement)[2]
+        direction = step.numbers(step.refs(placement)[1])[2]
+        rows.append((step.numbers(i)[-2], z, step.numbers(i)[-1], direction))
+    return sorted(rows, key=lambda row: row[1])
+
+
+@pytest.mark.parametrize("radius", [25.0, -25.0, np.inf])
+@pytest.mark.parametrize("chamfers, width", [(None, 0.4), (0.25, 0.25)])
+def test_chamfer_is_equally_inclined(
+    set_test_backend, tmp_path, radius, chamfers, width
+):
+    lens = make_singlet(front={"radius": radius}, rear={"radius": -radius})
+    step = export(lens, tmp_path, chamfers=chamfers)
+    (cylinder,) = step.ids("CYLINDRICAL_SURFACE")
+    assert_allclose(step.numbers(cylinder), [10.0])
+
+    front, rear = cones(step)
+    for (r, z, angle, direction), vertex, sign in ((front, 0, 1), (rear, 8, -1)):
+        assert direction == sign
+        assert_allclose(z, vertex + sign * conic_sag(r, radius), atol=1e-12)
+        assert_allclose((10.0 - r) / math.sin(angle), width)
+        # Both ends are equally far from the sharp corner.
+        corner = vertex + sign * conic_sag(10.0, radius)
+        side = z + sign * (10.0 - r) / math.tan(angle)
+        assert_allclose(abs(side - corner), math.hypot(10.0 - r, z - corner))
+
+
+def test_chamfer_width_by_surface(tmp_path):
+    step = export(make_singlet(), tmp_path, chamfers={1: 0.0, 2: 0.3})
+    ((r, _, angle, direction),) = cones(step)
+    assert direction == -1
+    assert_allclose((10.0 - r) / math.sin(angle), 0.3)
+
+
+def test_cement_interface_has_no_chamfer(tmp_path):
+    lens = DoubleGauss()
+    step = export(lens, tmp_path)
+    assert len(step.ids("CONICAL_SURFACE")) == 2 * 4  # four elements, six pieces
+    with pytest.raises(ValueError, match="Surface 4 is not an outer surface"):
+        export(lens, tmp_path, chamfers={4: 0.2})
+
+
+@pytest.mark.parametrize("width, rings", [(0.4, 1), (3.0, 0)])
+def test_chamfer_on_a_flat_ring(tmp_path, width, rings):
+    """On a flat ring the chamfer is at 45 degrees, unless it takes the whole ring."""
+    lens = make_lens(
+        {"radius": 200.0, "thickness": 5.0, "material": "N-BK7", "aperture": 23.0},
+        {"radius": 11.0, "thickness": 40.0, "aperture": 20.0},
+    )
+    step = export(lens, tmp_path, chamfers={1: 0, 2: width})
+    ((r, z, angle, _),) = cones(step)
+    assert len(step.ids("PLANE")) == rings
+    if rings:
+        assert_allclose(angle, math.pi / 4)
+        assert_allclose(r, 11.5 - width / math.sqrt(2))
+    else:
+        assert r < 10.0
+        assert_allclose(z, 5.0 + conic_sag(r, 11.0))
+
+
+def test_no_room_for_a_chamfer(tmp_path):
+    thin = make_singlet(thickness=2.2)  # leaves 0.18 mm at the edge
+    with pytest.warns(UserWarning, match="no room for the default chamfer of 0.4"):
+        step = export(thin, tmp_path)
+    assert not step.ids("CONICAL_SURFACE")
+    with pytest.raises(ValueError, match="no room for the requested chamfers"):
+        export(thin, tmp_path, chamfers=0.4)
 
 
 def test_default_diameter_follows_the_traced_beam(tmp_path):
@@ -384,7 +457,8 @@ def test_freeform_surface_is_rejected(tmp_path):
         ({"elements": [3]}, "no lens element 3"),
         ({"diameters": {-1: 10.0}}, "no lens element -1"),
         ({"diameters": {0: 0.0}}, "must be positive"),
-        ({"tolerance": 0.0}, "tolerance must be positive"),
+        ({"chamfers": {0: 0.1}}, "Surface 0 is not an outer surface"),
+        ({"chamfers": -0.1}, "must be 0 or a positive number"),
     ],
 )
 def test_invalid_arguments(tmp_path, kwargs, message):

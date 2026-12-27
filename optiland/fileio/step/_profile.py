@@ -2,7 +2,7 @@
 
 A profile is the curve that generates a surface when it turns about the optical
 axis. Planes, spheres and conics have an exact CAD form. Every other symmetric
-shape becomes a cubic spline that follows the sag to a requested tolerance. The
+shape becomes a cubic spline that follows the sag to 1 nm. The
 choice is made from the sag itself, so a new geometry type needs no entry here.
 """
 
@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 # Sag differences below this (mm) are rounding noise, far under any optical effect.
 _EXACT = 1e-9
+# Largest deviation of a fitted spline from the sag (mm).
+_TOLERANCE = 1e-6
 _SAMPLES = 65
 _MAX_INTERVALS = 4096
 # Irregular azimuths, so that no low-order angular term vanishes on all of them.
@@ -115,10 +117,8 @@ def _end_slope(geometry: BaseGeometry, start: float, step: float) -> float:
     return float(np.dot([-25.0, 48.0, -36.0, 16.0, -3.0], sag) / (12.0 * step))
 
 
-def _fitted_profile(
-    geometry: BaseGeometry, edge: float, tolerance: float
-) -> SplineProfile:
-    """Return a cubic spline that stays within *tolerance* of the sag."""
+def _fitted_profile(geometry: BaseGeometry, edge: float) -> SplineProfile:
+    """Return a cubic spline that stays within 1 nm of the sag."""
     slopes = (
         _end_slope(geometry, 0.0, edge / 1e3),
         _end_slope(geometry, edge, -edge / 1e3),
@@ -136,7 +136,7 @@ def _fitted_profile(
             bc_type=([(1, slopes[0])], [(1, slopes[1])]),
         )
         check = np.linspace(0.0, edge, 8 * intervals + 1)
-        if np.max(np.abs(spline(check) - sag_at(geometry, check))) <= tolerance:
+        if np.max(np.abs(spline(check) - sag_at(geometry, check))) <= _TOLERANCE:
             # A spline in z(r) is a curve whose r coordinates are the knot averages.
             heights = [np.mean(spline.t[i + 1 : i + 4]) for i in range(len(spline.c))]
             return SplineProfile(
@@ -147,18 +147,17 @@ def _fitted_profile(
             )
         intervals *= 2
     raise ValueError(
-        f"The surface cannot be fitted to {tolerance:g} mm out to a semi-diameter "
-        f"of {edge:g} mm. Use a smaller diameter or a larger tolerance."
+        f"The surface cannot be fitted to {_TOLERANCE:g} mm out to a semi-diameter "
+        f"of {edge:g} mm. Use a smaller diameter."
     )
 
 
-def build_profile(geometry: BaseGeometry, edge: float, tolerance: float) -> Profile:
+def build_profile(geometry: BaseGeometry, edge: float) -> Profile:
     """Return the CAD form of a rotationally symmetric surface.
 
     Args:
         geometry: The surface shape. Its sag must be finite out to *edge*.
         edge: Semi-diameter of the surface, in mm.
-        tolerance: Largest allowed deviation of a fitted profile, in mm.
 
     Returns:
         The exact form where there is one, otherwise a fitted spline.
@@ -178,4 +177,4 @@ def build_profile(geometry: BaseGeometry, edge: float, tolerance: float) -> Prof
                 if conic == 0.0:
                     return SphereProfile(radius)
                 return _conic_profile(radius, conic, edge)
-    return _fitted_profile(geometry, edge, tolerance)
+    return _fitted_profile(geometry, edge)

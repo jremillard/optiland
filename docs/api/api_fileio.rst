@@ -31,13 +31,21 @@ The file is an assembly with one part per piece of glass. ``lens_0`` is element 
 density as STEP material properties.
 
 Planes, spheres and conics are exact, and other rotationally symmetric surfaces are
-splines within 1 nm of the sag by default. Lens diameters come from the apertures on the surfaces. Without one,
-the lens is just wide enough for the traced beam, with no mounting margin, so set
-apertures or pass ``diameters`` for parts that will be made.
+splines within 1 nm of the sag. Lens diameters come from the apertures on the surfaces.
+Without one, the lens is just wide enough for the traced beam, with no mounting margin,
+so set apertures or pass ``diameters`` for parts that will be made.
 
-Mirrors are left out of the file, and edges have no chamfers. A lens with a freeform
-or cylindrical surface, or with surfaces tilted relative to each other, raises an
-error.
+Both outer edges of a lens have a protective chamfer, by default as wide as the middle
+of the ISO 10110-11 range for its diameter. The chamfer is cut from the lens diameter, so
+leave a margin if the beam must not touch it. Pass ``chamfers=0`` for sharp edges, or set
+the width in mm by surface index:
+
+.. code-block:: python
+
+   save_step_file(lens, "lens.step", chamfers={1: 0.3, 2: 0})
+
+Mirrors are left out of the file. A lens with a freeform or cylindrical surface, or with
+surfaces tilted relative to each other, raises an error.
 
 .. autosummary::
    :toctree: generated

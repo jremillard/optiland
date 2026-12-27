@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import math
+from typing import TYPE_CHECKING, NamedTuple
 
 from optiland.fileio.step._part21 import (
     DERIVED,
@@ -28,6 +29,15 @@ _Z = (0.0, 0.0, 1.0)
 _X = (1.0, 0.0, 0.0)
 
 
+class _Rim(NamedTuple):
+    """A circle about the z axis, with the vertex where it starts."""
+
+    edge: Ref
+    vertex: Ref
+    radius: float
+    z: float
+
+
 class _Solid:
     """Boundary representation of one body of revolution about z.
 
@@ -37,12 +47,15 @@ class _Solid:
     def __init__(self, file: Part21File, body: Body) -> None:
         self._file = file
         self._radius = body.semi_diameter
-        front_rim = self._circle_edge(self._radius, body.front.rim)
-        rear_rim = self._circle_edge(self._radius, body.rear.rim)
+        front_side = self._circle_edge(self._radius, body.front.side)
+        rear_side = self._circle_edge(self._radius, body.rear.side)
+        cylinder = file.add(
+            "CYLINDRICAL_SURFACE", "", self._frame(body.front.side), self._radius
+        )
         faces = [
-            *self._optical_face(body.front, front_rim, is_rear=False),
-            *self._optical_face(body.rear, rear_rim, is_rear=True),
-            self._cylinder(body, front_rim, rear_rim),
+            *self._end(body.front, front_side, is_rear=False),
+            *self._end(body.rear, rear_side, is_rear=True),
+            self._band(cylinder, front_side, rear_side),
         ]
         shell = file.add("CLOSED_SHELL", "", faces)
         self.ref = file.add("MANIFOLD_SOLID_BREP", body.name, shell)
@@ -55,10 +68,13 @@ class _Solid:
     def _frame(self, z: float) -> Ref:
         return add_frame(self._file, (0.0, 0.0, z), _Z, _X)
 
-    def _line(self, x: float, z: float) -> Ref:
-        direction = self._file.add("DIRECTION", "", _Z)
+    def _line(self, start: tuple[float, float], end: tuple[float, float]) -> Ref:
+        """Return the line through two points given as (x, z)."""
+        dx, dz = float(end[0] - start[0]), float(end[1] - start[1])
+        length = math.hypot(dx, dz)
+        direction = self._file.add("DIRECTION", "", (dx / length, 0.0, dz / length))
         vector = self._file.add("VECTOR", "", direction, 1.0)
-        return self._file.add("LINE", "", self._point(x, z), vector)
+        return self._file.add("LINE", "", self._point(*start), vector)
 
     def _spline(self, profile: SplineProfile, vertex: float) -> Ref:
         points = [self._point(r, vertex + z) for r, z in profile.points]
@@ -87,11 +103,12 @@ class _Solid:
     def _vertex(self, x: float, z: float) -> Ref:
         return self._file.add("VERTEX_POINT", "", self._point(x, z))
 
-    def _circle_edge(self, radius: float, z: float) -> tuple[Ref, Ref]:
-        """Return a full circle about the axis and its seam vertex."""
+    def _circle_edge(self, radius: float, z: float) -> _Rim:
+        """Return a full circle about the axis with its seam vertex."""
         vertex = self._vertex(radius, z)
         circle = self._file.add("CIRCLE", "", self._frame(z), radius)
-        return self._file.add("EDGE_CURVE", "", vertex, vertex, circle, TRUE), vertex
+        edge = self._file.add("EDGE_CURVE", "", vertex, vertex, circle, TRUE)
+        return _Rim(edge, vertex, radius, z)
 
     def _loop(self, *edges: tuple[Ref, bool]) -> Ref:
         oriented = [
@@ -110,32 +127,46 @@ class _Solid:
         ]
         return self._file.add("ADVANCED_FACE", name, bounds, surface, same_sense)
 
-    def _optical_face(
-        self, face: Face, rim: tuple[Ref, Ref], is_rear: bool
-    ) -> list[Ref]:
-        """Return the optical surface and, if it ends early, the flat ring."""
-        file = self._file
-        if face.edge >= self._radius:
-            return [self._cap(face, rim, is_rear)]
-        inner = self._circle_edge(face.edge, face.rim)
-        ring = self._face(
-            file.add("PLANE", "", self._frame(face.rim)),
-            is_rear,
-            self._loop((rim[0], is_rear)),
-            self._loop((inner[0], not is_rear)),
-        )
-        return [self._cap(face, inner, is_rear), ring]
+    def _end(self, face: Face, side: _Rim, is_rear: bool) -> list[Ref]:
+        """Return the faces from the axis out to *side*, the end of the cylinder.
 
-    def _cap(self, face: Face, rim: tuple[Ref, Ref], is_rear: bool) -> Ref:
+        They are the optical surface, a flat ring if it ends early, and a chamfer.
+        """
+        faces = []
+        rim = side
+        if face.ring < self._radius:
+            rim = self._circle_edge(face.ring, face.rim)
+            faces.append(self._chamfer(rim, side, is_rear))
+        if face.edge < face.ring:
+            inner = self._circle_edge(face.edge, face.rim)
+            ring = self._face(
+                self._file.add("PLANE", "", self._frame(face.rim)),
+                is_rear,
+                self._loop((rim.edge, is_rear)),
+                self._loop((inner.edge, not is_rear)),
+            )
+            faces.append(ring)
+            rim = inner
+        return [self._cap(face, rim, is_rear), *faces]
+
+    def _chamfer(self, rim: _Rim, side: _Rim, is_rear: bool) -> Ref:
+        """Return the cone from the end face at *rim* to the cylinder at *side*."""
+        # The axis must point the way the cone gets wider.
+        axis = (0.0, 0.0, -1.0) if is_rear else _Z
+        angle = math.atan2(side.radius - rim.radius, abs(side.z - rim.z))
+        frame = add_frame(self._file, (0.0, 0.0, rim.z), axis, _X)
+        cone = self._file.add("CONICAL_SURFACE", "", frame, float(rim.radius), angle)
+        return self._band(cone, *((side, rim) if is_rear else (rim, side)))
+
+    def _cap(self, face: Face, rim: _Rim, is_rear: bool) -> Ref:
         """Return the optical surface inside *rim*.
 
         The outward normal is +z on the rear face and -z on the front face.
         """
         file = self._file
-        edge, rim_vertex = rim
         if isinstance(face.profile, PlaneProfile):
             surface = file.add("PLANE", "", self._frame(face.rim))
-            loop = self._loop((edge, is_rear))
+            loop = self._loop((rim.edge, is_rear))
             return self._face(surface, is_rear, loop, name=face.name)
 
         if isinstance(face.profile, SphereProfile):
@@ -166,21 +197,16 @@ class _Solid:
             # Turning a profile that leaves the axis gives a normal toward -z.
             same_sense = not is_rear
         apex = self._vertex(0.0, face.vertex)
-        seam = file.add("EDGE_CURVE", "", apex, rim_vertex, seam_curve, TRUE)
-        loop = self._loop((edge, is_rear), (seam, False), (seam, True))
+        seam = file.add("EDGE_CURVE", "", apex, rim.vertex, seam_curve, TRUE)
+        loop = self._loop((rim.edge, is_rear), (seam, False), (seam, True))
         return self._face(surface, same_sense, loop, name=face.name)
 
-    def _cylinder(
-        self, body: Body, front: tuple[Ref, Ref], rear: tuple[Ref, Ref]
-    ) -> Ref:
-        file = self._file
-        surface = file.add(
-            "CYLINDRICAL_SURFACE", "", self._frame(body.front.rim), self._radius
-        )
-        line = self._line(self._radius, body.front.rim)
-        seam = file.add("EDGE_CURVE", "", front[1], rear[1], line, TRUE)
+    def _band(self, surface: Ref, lower: _Rim, upper: _Rim) -> Ref:
+        """Return the part of a cylinder or cone between two circles."""
+        line = self._line((lower.radius, lower.z), (upper.radius, upper.z))
+        seam = self._file.add("EDGE_CURVE", "", lower.vertex, upper.vertex, line, TRUE)
         loop = self._loop(
-            (front[0], True), (seam, True), (rear[0], False), (seam, False)
+            (lower.edge, True), (seam, True), (upper.edge, False), (seam, False)
         )
         return self._face(surface, True, loop)
 

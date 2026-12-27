@@ -24,7 +24,7 @@ def save_step_file(
     *,
     elements: Sequence[int] | None = None,
     diameters: Mapping[int, float] | None = None,
-    tolerance: float = 1e-6,
+    chamfers: Mapping[int, float] | float | None = None,
 ) -> None:
     """Export the lenses of an Optic as solid bodies to a STEP file.
 
@@ -39,10 +39,14 @@ def save_step_file(
     density if the glass has one.
 
     Planes, spheres and conics are exact. Other rotationally symmetric surfaces
-    are splines that follow the sag to *tolerance*. Every element is a plain
-    cylinder at its edge, as wide as its largest surface. Smaller surfaces are
-    continued to that edge, or joined to it by a flat ring where continuing them
-    would leave no glass.
+    are splines that follow the sag to 1 nm. Every element is a cylinder at
+    its edge, as wide as its largest surface. Smaller surfaces are continued to that
+    edge, or joined to it by a flat ring where continuing them would leave no glass.
+
+    Both outer edges of a lens have a protective chamfer, equally inclined to the
+    surface and the cylinder. It is cut from the diameter, so it takes a little of
+    the outermost clear aperture unless the lens is made wider. Edges at a cement
+    interface stay sharp.
 
     Mirrors, stops and image surfaces have no thickness and are left out.
 
@@ -52,18 +56,21 @@ def save_step_file(
         elements: Zero-based lens elements to export. Defaults to all.
         diameters: Mechanical diameter in mm for each zero-based lens element
             that should not use the default.
-        tolerance: Largest allowed deviation of fitted surfaces, in mm. The
-            default is 1 nm.
+        chamfers: Width of the chamfer in mm, measured across its face. Pass one
+            width for all lenses, or a mapping from surface index to width for the
+            surfaces that should not use the default. 0 keeps an edge sharp. The
+            default is the middle of the ISO 10110-11 range for the lens diameter,
+            such as 0.4 mm for 10 mm to 30 mm. A lens with no room for the default
+            stays sharp, with a warning.
 
     Raises:
         NotImplementedError: If a lens has a freeform surface, or surfaces that
             are tilted or decentered relative to each other.
-        ValueError: If the optic has no lenses, an index or diameter is invalid,
-            or the surfaces of a lens meet inside its diameter.
+        ValueError: If the optic has no lenses, an index, diameter or
+            chamfer width is invalid, a lens has no room for a requested chamfer, or
+            the surfaces of a lens meet inside its diameter.
     """
-    if not tolerance > 0:
-        raise ValueError("The tolerance must be positive.")
-    bodies = optic_bodies(optic, elements, diameters, tolerance)
+    bodies = optic_bodies(optic, elements, diameters, chamfers)
     path = Path(filepath)
     text = StepModel(_assembly_name(optic) or path.stem, bodies).text()
     path.write_text(text, encoding="ascii", newline="\n")
