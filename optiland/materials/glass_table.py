@@ -24,7 +24,8 @@ Definitions:
     (546.0740 nm) with F' and C'. ``pgf = (ng - nF) / (nF - nC)``. ``dpgf`` is
     the deviation of ``pgf`` from the standard normal line through K7 and F2,
     ``dpgf = pgf - (0.6438 - 0.001682 * vd)`` (Schott TIE-29, "Relative partial
-    dispersion and Abbe diagram"); catalog values use the same convention.
+    dispersion and Abbe diagram"). A catalog value is used if it agrees with this
+    definition within 0.003, and replaced by the derived one otherwise.
     ``dn_dt`` is the absolute dn/dT at 20 C and the d line in 1/K, from the
     Schott thermal-dispersion formula (Schott TIE-19); ``density`` is in g/cm3;
     ``lambda_min``/``lambda_max`` are in um.

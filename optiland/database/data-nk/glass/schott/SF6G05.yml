@@ -37,7 +37,7 @@ SPECS:
     thermal_expansion:
       - temperature_range: -30 70 °C
         coefficient: 7.8e-06 K<sup>-1</sup>
-    dPgF: 0.108
+    dPgF: 0.0108
     climatic_resistance: 4.0
     stain_resistance: 3.0
     acid_resistance: 51.3
