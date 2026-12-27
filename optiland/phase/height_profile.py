@@ -105,6 +105,20 @@ class HeightProfile(BasePhaseProfile):
             be.array(self.height_map) * factor,
         )
 
+    def get_paraxial_curvature(self, wavelength: be.Array) -> be.Array:
+        """Calculates the second derivative d2_phi/dy2 at the vertex.
+
+        Args:
+            wavelength: The wavelength in µm.
+
+        Returns:
+            The phase curvature at the vertex, in rad/mm^2.
+        """
+        n_pre = self.parent_surface.material_pre.n(wavelength)
+        n_post = self.parent_surface.material_post.n(wavelength)
+        factor = 2 * be.pi / (wavelength * 1e-3) * (n_post - n_pre)
+        return factor * self._interp.vertex_curvature_y()
+
     def to_dict(self) -> dict:
         data = super().to_dict()
         data["x_coords"] = be.to_numpy(self.x_coords).tolist()

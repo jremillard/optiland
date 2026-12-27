@@ -66,6 +66,17 @@ class GridPhaseProfile(BasePhaseProfile):
             self.phase_grid,
         )
 
+    def get_paraxial_curvature(self, wavelength: be.Array = None) -> be.Array:
+        """Calculates the second derivative d2_phi/dy2 at the vertex.
+
+        Args:
+            wavelength: Unused; the phase values hold at every wavelength.
+
+        Returns:
+            The phase curvature at the vertex, in rad/mm^2.
+        """
+        return self._interp.vertex_curvature_y()
+
     def to_dict(self) -> dict:
         data = super().to_dict()
         data["x_coords"] = be.to_numpy(self.x_coords).tolist()

@@ -8,8 +8,9 @@ import abc
 import typing
 import warnings
 
+from optiland import backend as be
+
 if typing.TYPE_CHECKING:
-    from optiland import backend as be
     from optiland.surfaces.standard_surface import Surface
 
 
@@ -115,6 +116,26 @@ class BasePhaseProfile(abc.ABC):
             stacklevel=2,
         )
         return self
+
+    def get_paraxial_curvature(self, wavelength: be.Array) -> be.Array:
+        """Calculates the second derivative d2_phi/dy2 at the vertex (x=y=0).
+
+        This part of the phase has first-order power. A constant gradient (a
+        linear grating) only deflects the axis.
+
+        The default is a central difference of ``get_paraxial_gradient`` over
+        2 µm. Override it for a closed form, or if the gradient is not smooth.
+
+        Args:
+            wavelength: The wavelength in µm.
+
+        Returns:
+            The phase curvature at the vertex, in rad/mm^2.
+        """
+        step = 1e-3
+        points = be.array([-step, step])
+        gradient = self.get_paraxial_gradient(points, wavelength)
+        return (gradient[1] - gradient[0]) / (2 * step)
 
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.

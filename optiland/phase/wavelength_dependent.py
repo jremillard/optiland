@@ -212,6 +212,22 @@ class WavelengthDependentPhaseProfile(BasePhaseProfile):
         for profile in {id(p): p for p in self._profiles.values()}.values():
             profile.flip()
 
+    def get_paraxial_curvature(self, wavelength: be.Array) -> be.Array:
+        """Calculates the phase curvature of the matching child at the vertex.
+
+        Args:
+            wavelength: The wavelength in µm.
+
+        Returns:
+            The second derivative d2_phi/dy2 at the vertex, in rad/mm^2.
+
+        Raises:
+            ValueError: If the wavelength has no child profile.
+        """
+        return self._dispatch(
+            wavelength, lambda profile: profile.get_paraxial_curvature(wavelength)
+        )
+
     def _dispatch(
         self,
         wavelength: be.Array,

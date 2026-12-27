@@ -39,7 +39,7 @@ The `DiffractiveModel` is used for surfaces with diffraction gratings. It calcul
 PhaseInteractionModel
 ---------------------
 
-The `PhaseInteractionModel` adds an arbitrary phase profile to a surface, which makes it the model for diffractive optical elements (DOEs) and metasurfaces. The phase itself comes from a `BasePhaseProfile` object. To define your own profile, subclass `BasePhaseProfile` and implement the `get_phase` and `get_gradient` methods.
+The `PhaseInteractionModel` adds an arbitrary phase profile to a surface, which makes it the model for diffractive optical elements (DOEs) and metasurfaces. The phase itself comes from a `BasePhaseProfile` object. To define your own profile, subclass `BasePhaseProfile` and implement the `get_phase`, `get_gradient` and `get_paraxial_gradient` methods. The focal length, the pupils and the other first-order quantities use the second derivative of the phase at the vertex (`get_paraxial_curvature`), which by default comes from `get_paraxial_gradient`.
 
 To create a surface with a phase profile, you need to create a `BasePhaseProfile` object and pass it to the `SurfaceFactory` using the `phase_profile` argument. The `interaction_type` will be automatically set to `phase`.
 
