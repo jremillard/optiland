@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from optiland.iso10110._base_renderer import _BaseRenderer
 from optiland.iso10110._geometry import _LAMBDA_R, _tol_plain
+
+if TYPE_CHECKING:
+    from optiland.iso10110._dimension import _LinearDimension
 
 # DXF layers
 L_BORDER = "BORDER"
@@ -13,47 +18,28 @@ L_CEMENT = "CEMENT"
 L_DIMS = "DIMS"
 L_CALLOUT = "CALLOUT"
 L_TABLE = "TABLE"
+L_VIEWPORT = "VIEWPORT"
 
 
-def _dxf_arrowhead(
-    msp,
-    tip: tuple[float, float],
-    toward: tuple[float, float],
-    layer: str,
-    arr_len: float = 2.5,
-    arr_w: float = 0.8,
-) -> None:
-    """Draw a filled DXF arrowhead (SOLID triangle) at *tip*, pointing away
-    from *toward*.
+# Name of the paper-space tab that prints the sheet at its stated scale
+SHEET_LAYOUT = "Sheet"
 
-    The arrow tip is at *tip*; the base is placed ``arr_len`` mm behind it in the
-    direction toward → tip.  The base is ``2 × arr_w`` mm wide.
-
-    Args:
-        msp:     ezdxf modelspace.
-        tip:     Tip of the arrowhead (x, y).
-        toward:  Reference point on the dimension line body side (the vector
-                 ``toward → tip`` gives the arrow direction).
-        layer:   DXF layer for the SOLID entity.
-        arr_len: Length of the arrowhead in mm (default 2.5).
-        arr_w:   Half-width of the arrowhead base in mm (default 0.8).
-    """
-    import math as _m
-
-    dx, dy = tip[0] - toward[0], tip[1] - toward[1]
-    dist = _m.hypot(dx, dy)
-    if dist < 1e-9:
-        return
-    ux, uy = dx / dist, dy / dist  # unit vector: toward → tip
-    px, py = -uy, ux  # perpendicular unit vector
-    # Base centre: arr_len behind the tip
-    bx = tip[0] - arr_len * ux
-    by = tip[1] - arr_len * uy
-    p1 = (bx + arr_w * px, by + arr_w * py)
-    p2 = (bx - arr_w * px, by - arr_w * py)
-    # DXF SOLID: 4 vertices; p2 repeated so the quad degenerates to a triangle.
-    # ezdxf vertex order for SOLID is 1, 2, 4, 3 → pass [tip, p1, p2, p2].
-    msp.add_solid([tip, p1, p2, p2], dxfattribs={"layer": layer})
+_DIMSTYLE = "ISO10110"
+_DIMSTYLE_VALUES = {
+    "dimtxt": 2.5,
+    "dimasz": 2.5,
+    "dimexo": 0.0,  # the extension lines start where the layout puts them
+    "dimexe": 1.5,
+    "dimgap": 0.5,
+    "dimdec": 2,
+    "dimzin": 0,  # keep trailing zeros
+    "dimdsep": ord("."),
+    "dimtih": 0,
+    "dimtoh": 0,
+    "dimtmove": 2,  # text may be placed freely, without a leader
+}
+# Average character width relative to the text height
+_CHAR_WIDTH = 0.8
 
 
 class _DxfRenderer(_BaseRenderer):
@@ -70,35 +56,50 @@ class _DxfRenderer(_BaseRenderer):
     _msp = None
 
     def render(self, doc) -> None:
-        """Populate *doc* (an ezdxf Drawing) with the element drawing."""
+        """Populate *doc* (an ezdxf Drawing) with the element drawing.
+
+        Model space holds the whole sheet with the lens at its true size, so
+        lengths measured in CAD are the real ones; the frame, tables and text
+        are scaled to match. The ``Sheet`` layout shows it on the paper size
+        at the scale stated in the title block.
+        """
         self._setup_layers(doc)
         msp = doc.modelspace()
         self._msp = msp
+        self._dimensions: list[_LinearDimension] = []
         self._draw_borders()
         self._draw_reference_annotation()
         self._draw_efl_annotation()
-        espec = self.spec.get_element_spec(self.element_index)
-        phys_d = (
-            espec.diameter if espec.diameter is not None else 2.0 * self._geo.sa_max
-        )
-        self._draw_title_block(phys_d)
-        self._draw_spec_table()
-        self._draw_axes()
-        self._dxf_lens(msp)
         n = len(self.element.surfaces)
         sa_e = self._geo.sa_max
         top_f = self._geo.rim_at(0, +1, sa_e)
         top_r = self._geo.rim_at(n - 1, +1, sa_e)
-        # Pre-existing DXF-specific quirk (predates this refactor, preserved
-        # exactly): the OD dimension's bottom witness line is anchored to the
-        # *front* surface's rim here, unlike the matplotlib renderer which
-        # uses the rear surface for both top and bottom.
-        bot_r = self._geo.rim_at(0, -1, sa_e)
-        bot_f = self._geo.rim_at(0, -1, sa_e)
-        self._draw_dimension_lines(sa_e, top_f, top_r, bot_r, bot_f)
+        bot_r = self._geo.rim_at(n - 1, -1, sa_e)
+        phys_d = self._draw_dimension_lines(sa_e, top_f, top_r, bot_r)
+        self._draw_title_block(phys_d)
+        self._draw_spec_table()
+        self._draw_axes()
         self._draw_aperture_brackets()
         self._draw_surface_finish_callouts(sa_e)
         self._draw_sharp_edge_symbols()
+
+        for entity in msp:
+            entity.scale_uniform(self.model_per_sheet)
+        self._dxf_lens(msp)
+        self._setup_dimstyle(doc)
+        for dim in self._dimensions:
+            self._add_dimension(dim)
+        self._setup_sheet_layout(doc)
+
+    @property
+    def model_per_sheet(self) -> float:
+        """Model-space length (true mm) of one sheet mm."""
+        return 1.0 / self._geo.scale
+
+    def _to_model(self, point) -> tuple[float, float]:
+        """Convert a point from sheet mm to model space."""
+        k = self.model_per_sheet
+        return float(point[0]) * k, float(point[1]) * k
 
     # ── primitives ──────────────────────────────────────────────────────────
 
@@ -239,17 +240,6 @@ class _DxfRenderer(_BaseRenderer):
             pos = (pos[0], pos[1] - _LAMBDA_R)
             va = "center"
 
-        # Dimension-line labels sit further from their dimension line in DXF
-        # than in matplotlib (larger absolute text height needs more
-        # clearance) — per-format offsets tuned independently, not shared
-        # layout, applied on top of the shared anchor position.
-        if role == "dim_ct":
-            pos = (pos[0], pos[1] - 2.5)
-        elif role == "dim_od":
-            pos = (pos[0] + 0.5, pos[1])
-        elif role == "dim_et":
-            pos = (pos[0], pos[1] + 0.5)
-
         halign = self._HALIGN[ha]
         valign = self._VALIGN[va]
         dxfattribs = {
@@ -258,12 +248,10 @@ class _DxfRenderer(_BaseRenderer):
             "insert": pos,
             "halign": halign,
             "valign": valign,
+            # Mandatory for every alignment but left/baseline, which no text
+            # here uses: CAD programs place the text at this point.
+            "align_point": pos,
         }
-        # ezdxf requires align_point for non-left alignment; the aperture
-        # bracket label always carries one in the original code even for its
-        # left-aligned case (a pre-existing inconsistency, preserved as-is).
-        if halign != 0 or role == "aperture_bracket_label":
-            dxfattribs["align_point"] = pos
         self._msp.add_text(s, dxfattribs=dxfattribs)
 
     def _prim_circle(self, center: tuple[float, float], r: float, *, role: str) -> None:
@@ -286,17 +274,81 @@ class _DxfRenderer(_BaseRenderer):
     def _axis_margin_mm(self) -> float:
         return 17.0
 
-    def _prim_dim_arrow(
-        self, p1: tuple[float, float], p2: tuple[float, float], *, role: str
-    ) -> None:
-        self._msp.add_line(p1, p2, dxfattribs={"layer": L_DIMS})
-        _dxf_arrowhead(self._msp, p1, p2, L_DIMS)
-        _dxf_arrowhead(self._msp, p2, p1, L_DIMS)
+    def _draw_dimension(self, dim: _LinearDimension) -> None:
+        # DIMENSION entities carry their own scale factor, so they are created
+        # in model units by _add_dimension() instead of being scaled with the
+        # rest of the sheet.
+        self._dimensions.append(dim)
+
+    # ── model units, dimensions and paper space ─────────────────────────────
+
+    def _setup_dimstyle(self, doc) -> None:
+        """Create the dimension style; its sizes are in sheet mm.
+
+        The values are repeated as header variables because some programs,
+        such as LibreCAD, redraw dimensions from those and ignore the style.
+        """
+        style = doc.dimstyles.new(_DIMSTYLE)
+        for name, value in _DIMSTYLE_VALUES.items():
+            style.set_dxf_attrib(name, value)
+            doc.header[f"${name.upper()}"] = value
+        style.dxf.dimscale = doc.header["$DIMSCALE"] = self.model_per_sheet
+        doc.header["$DIMSTYLE"] = _DIMSTYLE
+
+    def _add_dimension(self, dim: _LinearDimension) -> None:
+        """Add *dim* as a DIMENSION entity that measures the lens outline."""
+        p1, p2 = (self._to_model(p) for (p, _) in dim.witness)
+        # "<>" is the live measurement, so the label follows later edits
+        text = f"{dim.prefix}<>{dim.tolerance}{dim.suffix}"
+
+        height = self._text_height_mm(dim.text_role)
+        # DIMENSION text is positioned by its centre
+        x, y = dim.label_pos
+        if dim.ha == "left":
+            shown = text.replace("<>", f"{dim.value:.2f}")
+            x += len(shown) * height * _CHAR_WIDTH / 2
+        y += {"top": -height / 2, "center": 0.0, "bottom": height / 2}[dim.va]
+
+        self._msp.add_linear_dim(
+            base=self._to_model(dim.line[0]),
+            p1=p1,
+            p2=p2,
+            location=self._to_model((x, y)),
+            text=text,
+            angle=90 if dim.is_vertical else 0,
+            text_rotation=0,
+            dimstyle=_DIMSTYLE,
+            override={"dimtxt": height},
+            dxfattribs={"layer": L_DIMS},
+        ).render()
+
+    def _setup_sheet_layout(self, doc) -> None:
+        """Set up the views: model space, and the to-scale paper layout."""
+        k = self.model_per_sheet
+        center = (self.pw / 2, self.ph / 2)
+        # Linetype patterns are defined in sheet mm and live in model space
+        doc.header["$LTSCALE"] = k
+        doc.header["$PSLTSCALE"] = 0
+        doc.set_modelspace_vport(self.ph * k * 1.05, self._to_model(center))
+
+        doc.layouts.rename("Layout1", SHEET_LAYOUT)
+        sheet = doc.layout(SHEET_LAYOUT)
+        sheet.page_setup(size=(self.pw, self.ph), margins=(0, 0, 0, 0), units="mm")
+        sheet.dxf.layout_flags &= ~1  # PSLTSCALE off, see above
+        sheet.add_viewport(
+            center=center,
+            size=(self.pw, self.ph),
+            view_center_point=self._to_model(center),
+            view_height=self.ph * k,
+            dxfattribs={"layer": L_VIEWPORT},
+        )
 
     # ── layers ──────────────────────────────────────────────────────────────
 
     def _setup_layers(self, doc):
         lays = doc.layers
+        # The default CAD line font has no Greek letters, primes or dashes
+        doc.styles.get("Standard").dxf.font = "arial.ttf"
 
         def _a(name, color, lw):
             if name not in lays:
@@ -309,6 +361,8 @@ class _DxfRenderer(_BaseRenderer):
         _a(L_DIMS, 7, 13)
         _a(L_CALLOUT, 7, 13)
         _a(L_TABLE, 7, 13)
+        _a(L_VIEWPORT, 8, 13)
+        lays.get(L_VIEWPORT).dxf.plot = 0  # the viewport frame is not printed
 
         # Optical axis: ISO 128-20 dash-double-dot linetype matching mpl renderer.
         # "OPTICAL" is a private name to avoid conflict with the standard AutoCAD
@@ -329,12 +383,12 @@ class _DxfRenderer(_BaseRenderer):
         sa_e = geo.sa_max
 
         def _dxf_curve_sa(si, sa_val):
-            return geo.curve_at(si, sa_val).tolist()
+            return [self._to_model(p) for p in geo.curve_at(si, sa_val)]
 
         front = _dxf_curve_sa(0, sa_e)
         rear = _dxf_curve_sa(n - 1, sa_e)
-        top_r = geo.rim_at(n - 1, +1, sa_e)
-        bot_f = geo.rim_at(0, -1, sa_e)
+        top_r = self._to_model(geo.rim_at(n - 1, +1, sa_e))
+        bot_f = self._to_model(geo.rim_at(0, -1, sa_e))
         outline = front + [top_r] + list(reversed(rear)) + [bot_f]
         msp.add_lwpolyline(
             outline, close=True, dxfattribs={"layer": L_OUTLINE, "lineweight": 50}
@@ -353,12 +407,12 @@ class _DxfRenderer(_BaseRenderer):
             for _k in range(n_comps):
                 _cf = _dxf_curve_sa(_k, sa_e)
                 _cr = _dxf_curve_sa(_k + 1, sa_e)
-                _tr = geo.rim_at(_k + 1, +1, sa_e)
-                _bl = geo.rim_at(_k, -1, sa_e)
+                _tr = self._to_model(geo.rim_at(_k + 1, +1, sa_e))
+                _bl = self._to_model(geo.rim_at(_k, -1, sa_e))
                 _comp_outline = _cf + [_tr] + list(reversed(_cr)) + [_bl]
                 _h = msp.add_hatch(color=150, dxfattribs={"layer": L_OUTLINE})
                 _angle = 0 if _k % 2 == 0 else 90  # 45° or 135° (ANSI31 base is 45°)
-                _h.set_pattern_fill("ANSI31", scale=1.0, angle=_angle)
+                _h.set_pattern_fill("ANSI31", scale=self.model_per_sheet, angle=_angle)
                 _h.paths.add_polyline_path(_comp_outline, is_closed=True)
         except Exception:
             pass

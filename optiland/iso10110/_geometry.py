@@ -462,6 +462,8 @@ def _tol_plain(tol) -> str:
     hi, lo = _parse_tol(tol)
     if not hi:
         return ""
+    if not lo:  # a tolerance class such as "h7"
+        return f" {hi}"
     lo = lo.replace("\u2212", "-")
     return f" {hi}/{lo}"
 

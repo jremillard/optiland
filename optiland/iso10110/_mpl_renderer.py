@@ -323,12 +323,12 @@ class _MatplotlibRenderer(_BaseRenderer):
         self._ax = ax
 
         self._draw_borders()
-        sa_e, top_f, top_r, bot_r, bot_f = self._draw_lens_outline(ax)
+        sa_e, top_f, top_r, bot_r = self._draw_lens_outline(ax)
         self._draw_axes()
         self._draw_sharp_edge_symbols()
         self._draw_aperture_brackets()
         self._draw_surface_finish_callouts(sa_e)
-        phys_d = self._draw_dimension_lines(sa_e, top_f, top_r, bot_r, bot_f)
+        phys_d = self._draw_dimension_lines(sa_e, top_f, top_r, bot_r)
         self._draw_spec_table()
         self._draw_reference_annotation()
         self._draw_efl_annotation()
@@ -340,7 +340,7 @@ class _MatplotlibRenderer(_BaseRenderer):
 
     def _draw_lens_outline(
         self, ax
-    ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    ) -> tuple[float, np.ndarray, np.ndarray, np.ndarray]:
         geo = self._geo
         n = len(self.element.surfaces)
 
@@ -397,4 +397,4 @@ class _MatplotlibRenderer(_BaseRenderer):
             cp = geo.curve_at(i, sa_e)
             ax.plot(cp[:, 0], cp[:, 1], "k-", lw=0.8, zorder=5)
 
-        return sa_e, top_f, top_r, bot_r, bot_f
+        return sa_e, top_f, top_r, bot_r
