@@ -16,7 +16,8 @@ the real ones, and the dimensions are native dimension objects. Print from the
 ``Sheet`` layout to get the paper size and scale stated in the title block.
 
 The lens is drawn at the ``diameter`` of its element specification. Without one, the
-largest surface aperture is used, and without apertures the paraxial full-field beam.
+largest surface aperture is used, and without apertures the traced
+beam of all fields, with no mounting margin.
 
 .. note::
 

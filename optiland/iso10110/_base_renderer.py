@@ -779,7 +779,7 @@ class _BaseRenderer:
     def _axis_margin_mm(self) -> float:
         """How far the optical/rotational axis line extends past the lens
         outline, in optical mm — a pre-existing per-format tuning difference
-        (10mm matplotlib, 15mm DXF), not a shared layout decision."""
+        (10mm matplotlib, 17mm DXF), not a shared layout decision."""
         raise NotImplementedError
 
     def _draw_reference_annotation(self) -> None:

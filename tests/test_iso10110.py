@@ -3485,8 +3485,9 @@ class TestDrawnDiameter:
         )._geo
 
     def test_no_aperture_covers_the_full_field(self, set_test_backend):
-        """Without apertures the off-axis beam must fit, as after
-        update_paraxial(), and drawing must not modify the optic."""
+        """Without apertures the off-axis beam must fit, whether or not
+        update_paraxial() ran, and drawing must not resize the optic."""
+        import optiland.backend as be
         from optiland.iso10110 import DrawingSpec
 
         lens = _make_triplet()
@@ -3496,7 +3497,14 @@ class TestDrawnDiameter:
         updated = _make_triplet()
         updated.updater.update_paraxial()
         assert drawn == pytest.approx(self._geo(DrawingSpec(updated)).sa_max)
-        assert drawn > 8.4  # half of the real-ray full-field footprint
+
+        height = 0.0
+        for field in lens.fields.get_field_coords():
+            for wavelength in lens.wavelengths.get_wavelengths():
+                lens.trace(*field, wavelength, num_rays=65, distribution="line_y")
+                y = be.to_numpy(lens.surfaces.y)[[1, 2]]
+                height = max(height, float(np.max(np.abs(y))))
+        assert drawn == pytest.approx(height)
 
     def test_specified_diameter_is_drawn(self):
         from optiland.iso10110 import DrawingSpec

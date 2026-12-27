@@ -272,7 +272,7 @@ class _DxfRenderer(_BaseRenderer):
         return f"{value}{tol_m}"
 
     def _axis_margin_mm(self) -> float:
-        return 15.0
+        return 17.0
 
     def _draw_dimension(self, dim: _LinearDimension) -> None:
         # DIMENSION entities carry their own scale factor, so they are created
