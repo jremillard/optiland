@@ -8,6 +8,8 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import math
+import warnings
 from typing import Any
 
 import optiland.backend as be
@@ -23,6 +25,40 @@ _APERTURE_KEY_MAP: dict[str, str] = {
     "FNO": "imageFNO",
     "NAO": "objectNA",
 }
+
+
+def _object_na_of_fno(optic: Optic, fno: float) -> float:
+    """Return the object-space NA whose image cone has a given F-number.
+
+    The F-number is that of the paraxial marginal ray in image space, with the
+    slope ``1 / (2 * fno)``. That slope is proportional to the slope of the ray
+    at the axial object point, so one ray gives the ratio.
+
+    Args:
+        optic: A lens with a finite object, its surfaces and its wavelengths.
+        fno: The F-number at the used conjugates.
+
+    Returns:
+        The numerical aperture in object space.
+
+    Raises:
+        ValueError: If no cone from the object has this F-number, as when the
+            image is at infinity.
+    """
+    wavelength = optic.primary_wavelength
+    path = optic.surfaces.build_paraxial_path()
+    z_object = path.axial_positions.reshape(-1, 1)[0]
+    _, u = optic.paraxial.trace_generic(0.0, 1.0, z_object, wavelength, path=path)
+    slope_ratio = float(be.to_numpy(u).ravel()[-1])
+    index = float(be.to_numpy(optic.object_surface.material_post.n(wavelength)).item())
+    # The sine of the angle with the slope 1 / (2 * fno * slope_ratio).
+    na = index / math.hypot(1.0, 2.0 * fno * slope_ratio)
+    if not na < index:
+        raise ValueError(
+            f"FNO {fno:g}: this lens has no image cone with such an F-number; "
+            "its image is at infinity, or the F-number is 0."
+        )
+    return na
 
 
 class CodeVToOpticConverter(BaseOpticReader):
@@ -76,9 +112,9 @@ class CodeVToOpticConverter(BaseOpticReader):
         """
         self.optic = Optic(self.data.get("name"))
         self._configure_surfaces()
+        self._configure_wavelengths()
         self._configure_aperture()
         self._configure_fields()
-        self._configure_wavelengths()
         return self.optic
 
     # ------------------------------------------------------------------
@@ -208,7 +244,12 @@ class CodeVToOpticConverter(BaseOpticReader):
         return params
 
     def _configure_aperture(self) -> None:
-        """Configure the system aperture on the optic."""
+        """Configure the system aperture on the optic.
+
+        ``FNO`` is the F-number at the used conjugates. ``imageFNO`` is
+        ``|f2| / EPD``, which equals it only for an object at infinity. For a
+        finite object the aperture is the object-space NA of the same cone.
+        """
         aperture_data = self.data.get("aperture", {})
         if not aperture_data:
             return
@@ -218,6 +259,18 @@ class CodeVToOpticConverter(BaseOpticReader):
                 "CODE V image-space numerical aperture (NA) is not yet "
                 "supported in Optiland."
             )
+
+        if "FNO" in aperture_data and not self.optic.object_surface.is_infinite:
+            fno = float(aperture_data["FNO"])
+            na = _object_na_of_fno(self.optic, fno)
+            self.optic.set_aperture(aperture_type="objectNA", value=na)
+            warnings.warn(
+                f"FNO {fno:g} with an object at a finite distance is read as the "
+                f"fixed object-space NA {na:.6g} that gives this F-number; a "
+                "later change of the lens can change the F-number.",
+                stacklevel=2,
+            )
+            return
 
         for cv_key, optiland_key in _APERTURE_KEY_MAP.items():
             if cv_key in aperture_data:
