@@ -207,6 +207,11 @@ class WavelengthDependentPhaseProfile(BasePhaseProfile):
             lambda profile: profile.get_paraxial_gradient(y, wavelength),
         )
 
+    def flip(self) -> None:
+        """Turns every child profile around, each one once."""
+        for profile in {id(p): p for p in self._profiles.values()}.values():
+            profile.flip()
+
     def _dispatch(
         self,
         wavelength: be.Array,
