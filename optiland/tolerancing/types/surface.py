@@ -51,6 +51,49 @@ def default_semi_aperture(optic: Optic, surface_number: int) -> float:
     return abs(_scalar(be.ravel(ya)[k])) + abs(_scalar(be.ravel(yb)[k]))
 
 
+class _DeviatedVariable:
+    """An optimization variable that several tolerances may deviate at once.
+
+    Args:
+        optic: The optic the variable belongs to.
+        variable_type: The optimization variable type.
+        surface_number: The surface index.
+        **kwargs: Extra arguments for the variable, such as ``axis``.
+
+    Attributes:
+        variable: The optimization variable, without scaling.
+        nominal: The value at creation, restored by ``reset``.
+    """
+
+    def __init__(
+        self, optic: Optic, variable_type: str, surface_number: int, **kwargs
+    ) -> None:
+        self.variable = Variable(
+            optic,
+            variable_type,
+            scaler=IdentityScaler(),
+            surface_number=surface_number,
+            **kwargs,
+        )
+        self.nominal = _scalar(self.variable.value)
+        self._start: float | None = None
+
+    def start(self) -> float:
+        """Return the value found by the first call since the last ``reset``.
+
+        It differs from ``nominal`` when another tolerance has already changed
+        the variable in this trial; adding to it keeps that change.
+        """
+        if self._start is None:
+            self._start = _scalar(self.variable.value)
+        return self._start
+
+    def reset(self) -> None:
+        """Restore the nominal value."""
+        self.variable.update(self.nominal)
+        self._start = None
+
+
 class VariableTolerance(ToleranceType):
     """Tolerance that adds a scaled deviation to an optimization variable.
 
@@ -74,14 +117,11 @@ class VariableTolerance(ToleranceType):
     def __init__(self, optic: Optic, surface_number: int, **kwargs) -> None:
         super().__init__(optic)
         self.surface_number = surface_number
-        self.variable = Variable(
-            optic,
-            self.variable_type,
-            scaler=IdentityScaler(),
-            surface_number=surface_number,
-            **kwargs,
+        self._deviated = _DeviatedVariable(
+            optic, self.variable_type, surface_number, **kwargs
         )
-        self.nominal = _scalar(self.variable.value)
+        self.variable = self._deviated.variable
+        self.nominal = self._deviated.nominal
 
     @property
     def label(self) -> str:
@@ -95,12 +135,12 @@ class VariableTolerance(ToleranceType):
         return [(self.surface_number, self.pickup_attr)]
 
     def apply(self, delta: float) -> None:
-        """Set the variable to nominal plus the scaled deviation."""
-        self.variable.update(self.nominal + self.scale * delta)
+        """Add the scaled deviation to the value from before this tolerance."""
+        self.variable.update(self._deviated.start() + self.scale * delta)
 
     def reset(self) -> None:
         """Restore the nominal value."""
-        self.variable.update(self.nominal)
+        self._deviated.reset()
 
 
 class RadiusTolerance(VariableTolerance):
@@ -204,17 +244,10 @@ class ThicknessTolerance(ToleranceType):
             raise ValueError("adjust must differ from surface_number.")
         self.surface_number = surface_number
         self.adjust = adjust
-        self._thickness = self._variable(surface_number)
-        self._adjust = None if adjust is None else self._variable(adjust)
-
-    def _variable(self, surface_number: int) -> tuple[Variable, float]:
-        variable = Variable(
-            self.optic,
-            "thickness",
-            scaler=IdentityScaler(),
-            surface_number=surface_number,
+        self._thickness = _DeviatedVariable(optic, "thickness", surface_number)
+        self._adjust = (
+            None if adjust is None else _DeviatedVariable(optic, "thickness", adjust)
         )
-        return variable, _scalar(variable.value)
 
     @property
     def label(self) -> str:
@@ -231,15 +264,15 @@ class ThicknessTolerance(ToleranceType):
     def apply(self, delta: float) -> None:
         """Change the thickness, and the adjust thickness by the opposite
         amount."""
-        variable, nominal = self._thickness
-        variable.update(nominal + delta)
+        self._thickness.variable.update(self._thickness.start() + delta)
         if self._adjust is not None:
-            variable, nominal = self._adjust
-            variable.update(nominal - delta)
+            self._adjust.variable.update(self._adjust.start() - delta)
 
     def reset(self) -> None:
         """Restore both thicknesses."""
-        self.apply(0.0)
+        self._thickness.reset()
+        if self._adjust is not None:
+            self._adjust.reset()
 
     def path_change(self, path: RayPath) -> BEArray:
         """Return the path change of the shift of the later surfaces."""
@@ -287,10 +320,9 @@ class FringesTolerance(ToleranceType):
         super().__init__(optic)
         self.surface_number = surface_number
         self.test_wavelength = test_wavelength
-        self.variable = Variable(
-            optic, "radius", scaler=IdentityScaler(), surface_number=surface_number
-        )
-        self.nominal = _scalar(self.variable.value)
+        self._deviated = _DeviatedVariable(optic, "radius", surface_number)
+        self.variable = self._deviated.variable
+        self.nominal = self._deviated.nominal
         self.semi_aperture = (
             self._default_semi_aperture() if semi_aperture is None else semi_aperture
         )
@@ -303,7 +335,7 @@ class FringesTolerance(ToleranceType):
         return default_semi_aperture(self.optic, self.surface_number)
 
     def radius_for(self, fringes: float) -> float:
-        """Return the radius that corresponds to a power deviation.
+        """Return the radius that corresponds to a power deviation from nominal.
 
         Args:
             fringes: The signed deviation in fringes.
@@ -311,9 +343,13 @@ class FringesTolerance(ToleranceType):
         Returns:
             The perturbed radius, ``inf`` for a flat surface.
         """
+        return self._deviated_radius(self.nominal, fringes)
+
+    def _deviated_radius(self, radius: float, fringes: float) -> float:
+        """Return ``radius`` after a power deviation in fringes."""
         h = self.semi_aperture
         k = self.conic
-        c = 0.0 if math.isinf(self.nominal) else 1.0 / self.nominal
+        c = 0.0 if math.isinf(radius) else 1.0 / radius
         arg = 1.0 - (1.0 + k) * c**2 * h**2
         if arg < 0:
             raise ValueError(
@@ -337,12 +373,12 @@ class FringesTolerance(ToleranceType):
         return [(self.surface_number, "radius")]
 
     def apply(self, delta: float) -> None:
-        """Set the radius for a power deviation of ``delta`` fringes."""
-        self.variable.update(self.radius_for(delta))
+        """Change the radius by a power deviation of ``delta`` fringes."""
+        self.variable.update(self._deviated_radius(self._deviated.start(), delta))
 
     def reset(self) -> None:
         """Restore the nominal radius."""
-        self.variable.update(self.nominal)
+        self._deviated.reset()
 
     def path_change(self, path: RayPath) -> BEArray:
         """Return the path change of the power deviation."""

@@ -85,6 +85,10 @@ class ToleranceType(ABC):
     def apply(self, delta: float) -> None:
         """Apply a deviation from nominal.
 
+        Keep the changes that other tolerances have already made: add the
+        deviation to the state found by the first call after a ``reset``.
+        Later calls replace the deviation, they do not accumulate.
+
         Args:
             delta: The signed deviation, in ``units``.
         """

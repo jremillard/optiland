@@ -497,3 +497,92 @@ def test_legacy_perturbation_is_base_perturbation():
     assert isinstance(perturbation, BasePerturbation)
     assert perturbation.label == str(perturbation.variable)
     assert perturbation.phase is Phase.STRUCTURE
+
+
+def _deviate(tolerancing, tolerances, reverse):
+    """Add tolerances, in either order, and apply the limit of each one."""
+    for name, limit, kwargs in reversed(tolerances) if reverse else tolerances:
+        tolerancing.add_tolerance(name, limit, **kwargs)
+    for perturbation in tolerancing.ordered_perturbations():
+        perturbation.apply_value(perturbation.plus)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_radius_and_fringes_on_one_surface_add_up(tolerancing, reverse):
+    optic = tolerancing.optic
+    nominal_state = _state(optic)
+    r0 = _f(optic.surfaces[1].geometry.radius)
+    h = 5.0
+    _deviate(
+        tolerancing,
+        [
+            ("radius", 0.1, {"surface_number": 1}),
+            ("fringes", 2, {"surface_number": 1, "semi_aperture": h}),
+        ],
+        reverse,
+    )
+    # two fringes are one wave of edge sag, to first order dR = -2 R**2 ds / h**2
+    expected = r0 + 0.1 - 2 * r0**2 * 0.6328e-3 / h**2
+    assert_allclose(_f(optic.surfaces[1].geometry.radius), expected, rtol=1e-4)
+    tolerancing.reset()
+    assert_allclose(np.array(_state(optic)), np.array(nominal_state))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_gap_that_absorbs_a_thickness_keeps_its_own_deviation(tolerancing, reverse):
+    optic = tolerancing.optic
+    nominal_state = _state(optic)
+    z = [_f(s.geometry.cs.z) for s in optic.surfaces]
+    _deviate(
+        tolerancing,
+        [
+            ("thickness", 0.05, {"surface_number": 1, "adjust": 2}),
+            ("thickness", 0.02, {"surface_number": 2}),
+        ],
+        reverse,
+    )
+    shifts = [_f(s.geometry.cs.z) - z0 for s, z0 in zip(optic.surfaces, z, strict=True)]
+    assert_allclose(shifts[2:], [0.05] + [0.02] * (len(z) - 3), atol=1e-9)
+    tolerancing.reset()
+    assert_allclose(np.array(_state(optic)), np.array(nominal_state))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize(
+    "kind, attribute, scale", [("decenter", "x", 1.0), ("tilt", "rx", math.pi / 180)]
+)
+def test_surface_moves_on_top_of_its_element(
+    tolerancing, kind, attribute, scale, reverse
+):
+    optic = tolerancing.optic
+    nominal_state = _state(optic)
+    _deviate(
+        tolerancing,
+        [
+            (f"element_{kind}", 0.1, {"first": 1, "last": 2, "axis": "x"}),
+            (f"surface_{kind}", 0.02, {"surface_number": 1, "axis": "x"}),
+        ],
+        reverse,
+    )
+    moves = [_f(getattr(optic.surfaces[i].geometry.cs, attribute)) for i in (1, 2, 3)]
+    assert_allclose(moves, [0.12 * scale, 0.1 * scale, 0.0], atol=1e-9)
+    tolerancing.reset()
+    assert_allclose(np.array(_state(optic)), np.array(nominal_state), atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "name, kwargs",
+    [
+        ("radius", {"surface_number": 1}),
+        ("fringes", {"surface_number": 1}),
+        ("thickness", {"surface_number": 1, "adjust": 2}),
+    ],
+)
+def test_repeated_deviations_replace_each_other(tolerancing, name, kwargs):
+    optic = tolerancing.optic
+    tol = tolerancing.add_tolerance(name, 0.1, **kwargs)
+    tol.apply_value(0.1)
+    once = _state(optic)
+    tol.apply_value(-0.05)
+    tol.apply_value(0.1)
+    assert_allclose(np.array(_state(optic)), np.array(once))

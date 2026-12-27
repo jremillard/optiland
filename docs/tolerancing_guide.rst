@@ -116,7 +116,8 @@ shop states them:
 ``limit`` gives the symmetric range ``[-limit, +limit]``; ``minus`` and
 ``plus`` give an asymmetric one. The deviation is always added to the nominal
 value, so a tolerance does not need to know the design values, and the same
-tolerance works on every design. Each call returns the
+tolerance works on every design. Tolerances on the same quantity, such as a
+radius and a fringes tolerance on one surface, add up. Each call returns the
 :class:`~tolerancing.tolerance.Tolerance`, whose ``minus``, ``plus`` and
 ``distribution`` can be changed later.
 
