@@ -229,6 +229,8 @@ class OpticToZemaxConverter:
         geom_str = str(surface.geometry)
         if surface.interaction_model.interaction_type == "thin_lens":
             optiland_type = "paraxial"
+        elif surface.interaction_model.interaction_type == "phase":
+            optiland_type = "phase"
         else:
             optiland_type = _GEOM_STR_TO_TYPE.get(geom_str)
         if optiland_type is None:
