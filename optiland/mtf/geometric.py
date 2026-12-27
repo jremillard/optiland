@@ -16,6 +16,7 @@ import optiland.backend as be
 from optiland.analysis import SpotDiagram
 from optiland.analysis.base import BaseAnalysis
 from optiland.psf._polychromatic import resolve_spectrum
+from optiland.utils import get_working_FNO
 
 from ._polychromatic import (
     combine_otfs,
@@ -65,8 +66,10 @@ class GeometricMTF(SpotDiagram):
     Attributes:
         num_points (int): The number of points to sample in the MTF curve.
         scale (bool): Whether to scale the MTF curve.
-        cutoff_freq (float): The diffraction cutoff frequency, the highest one if
-            there are several wavelengths.
+        cutoff_freq (float): The diffraction cutoff frequency on axis, the highest
+            one if there are several wavelengths. It is ``1 / (wavelength * F/#)``
+            with the paraxial image-space F-number for an object at infinity, and
+            with the working F-number for an object at a finite distance.
         max_freq (float): The maximum frequency to consider in the MTF curve.
         freq (be.ndarray): The frequency values for the MTF curve.
         mtf (list): The MTF data for each field point. Each element is a list
@@ -106,7 +109,7 @@ class GeometricMTF(SpotDiagram):
         spectrum = resolve_spectrum(optic, wavelength)
         values = [point.value for point in spectrum]
         # wavelength must be converted to mm for frequency units cycles/mm
-        self._cutoffs = [1 / (v * 1e-3 * optic.paraxial.FNO()) for v in values]
+        self._cutoffs = [1 / (v * 1e-3 * self._image_fno(optic, v)) for v in values]
         self.cutoff_freq = max(self._cutoffs)
         if max_freq == "cutoff":
             self.max_freq = self.cutoff_freq
@@ -119,6 +122,24 @@ class GeometricMTF(SpotDiagram):
 
         self.freq = be.linspace(0, self.max_freq, num_points)
         self.mtf, self.diff_limited_mtf = self._generate_mtf_data()
+
+    @staticmethod
+    def _image_fno(optic: Optic, wavelength: float) -> ScalarOrArray:
+        """Returns the F-number of the light cone that forms the on-axis image.
+
+        ``FNO()`` is ``f / EPD``, which describes that cone only if the object is
+        at infinity. At finite conjugates the cone depends on the magnification.
+
+        Args:
+            optic (Optic): The optical system.
+            wavelength (float): The wavelength in µm.
+
+        Returns:
+            float: The F-number.
+        """
+        if optic.object_surface is None or optic.object_surface.is_infinite:
+            return optic.paraxial.FNO()
+        return get_working_FNO(optic, (0, 0), wavelength)
 
     def view(
         self,
