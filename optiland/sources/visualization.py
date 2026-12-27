@@ -107,6 +107,10 @@ class SourceViewer(BaseViewer):
             w_spatial = self.source.sigma_spatial_mm * 2  # 1/e² radius in mm
             w_angular = self.source.sigma_angular_rad * 2  # 1/e² half-angle
 
+            # The profile is centred on the source and its axis, but the rays are
+            # global. The plotted coordinates above were read before this.
+            self.source.cs.localize(rays)
+
             term_x = -2.0 * (rays.x / w_spatial) ** 2
             term_y = -2.0 * (rays.y / w_spatial) ** 2
             term_L = -2.0 * (rays.L / w_angular) ** 2
