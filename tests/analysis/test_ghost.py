@@ -82,6 +82,31 @@ def test_singlet_irradiance_from_spot_radius(set_test_backend):
     )
 
 
+@pytest.mark.parametrize("medium", [1.0, 1.4])
+def test_airy_radius_limits_the_irradiance_of_a_small_ghost(set_test_backend, medium):
+    """The spot is at least ``0.61 wavelength / NA``, with ``NA = n sin(u)``."""
+    epd = 0.05
+    lens = singlet(epd)
+    material = IdealMaterial(n=medium)
+    lens.updater.set_material(material, 2)
+    lens.updater.set_material(material, 3)
+    ghost = GhostAnalysis(lens, num_rings=4)
+
+    # y-nu trace of the edge ray: n sin(u) is the reduced slope behind the lens.
+    y = epd / 2
+    nu = -y * (INDEX - 1) / R1
+    y = y + nu / INDEX * THICKNESS
+    nu = nu - y * (medium - INDEX) / R2
+    airy_radius = 0.61 * 0.55e-3 / abs(nu)
+
+    assert np.all(be.to_numpy(ghost.data["rms_radius"]) < airy_radius)
+    assert_allclose(
+        ghost.data["irradiance"],
+        ghost.data["energy_fraction"] / (np.pi * airy_radius**2),
+        rtol=1e-6,
+    )
+
+
 def test_cooke_triplet_enumerates_every_pair(set_test_backend):
     ghost = GhostAnalysis(CookeTriplet(), num_rings=4)
 

@@ -11,6 +11,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 
 import optiland.backend as be
+from optiland.materials import IdealMaterial
 from optiland.mtf import FFTMTF, GeometricMTF
 from optiland.optic import Optic
 from optiland.samples.objectives import CookeTriplet
@@ -127,6 +128,47 @@ class TestGeometricMTF:
         # Rays of a perfect lens meet in a point, so only diffraction is left.
         for mtf in m.mtf[0]:
             np.testing.assert_allclose(be.to_numpy(mtf), expected, atol=2e-3)
+
+    @pytest.mark.parametrize("wavelength", [0.5, [0.5, 0.6]])
+    @pytest.mark.parametrize("image_in_glass", [False, True])
+    def test_cutoff_and_mtf_of_perfect_lens_with_image_in_glass(
+        self, set_test_backend, image_in_glass, wavelength
+    ):
+        """An ellipsoid images an axial point at infinity perfectly inside the
+        glass. Its cutoff is ``2 n sin(u) / wavelength``, whether or not the image
+        surface is given the material of image space too."""
+        n, radius, epd = 1.5, 20.0, 3.0
+        focal_length = n * radius / (n - 1)
+        glass = IdealMaterial(n)
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1,
+            radius=radius,
+            conic=-1 / n**2,
+            thickness=focal_length,
+            material=glass,
+            is_stop=True,
+        )
+        if image_in_glass:
+            lens.surfaces.add(index=2, material=glass)
+        else:
+            lens.surfaces.add(index=2)
+        lens.set_aperture(aperture_type="EPD", value=epd)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.5, is_primary=True)
+        lens.wavelengths.add(value=0.6)
+
+        m = GeometricMTF(lens, wavelength=wavelength, num_rays=20, num_points=33)
+
+        cutoff = 2 * n * (epd / 2 / focal_length) / 0.5e-3
+        assert be.to_numpy(m.cutoff_freq) == pytest.approx(cutoff, rel=1e-5)
+        if wavelength == 0.5:
+            u = np.linspace(0, 1, 33)
+            expected = 2 / np.pi * (np.arccos(u) - u * np.sqrt(1 - u**2))
+            for mtf in m.mtf[0]:
+                np.testing.assert_allclose(be.to_numpy(mtf), expected, atol=2e-3)
 
 
 class TestFFTMTF:

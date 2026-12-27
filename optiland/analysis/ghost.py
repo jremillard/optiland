@@ -222,7 +222,10 @@ class GhostAnalysis(BaseAnalysis):
 
         wavelength = self.wavelengths[0].value
         reflectance = self._surface_reflectance(wavelength)
-        airy_radius = 1.22 * wavelength * 1e-3 * be.abs(self.optic.paraxial.FNO())
+        index = self.optic.image_surface.material_post.n(self.optic.primary_wavelength)
+        # FNO is f / EPD, and f is measured in the medium of the image.
+        fno = self.optic.paraxial.FNO() / be.abs(be.atleast_1d(index)[0])
+        airy_radius = 1.22 * wavelength * 1e-3 * be.abs(fno)
 
         candidates = sorted(index for index, value in reflectance.items() if value > 0)
         rows = []

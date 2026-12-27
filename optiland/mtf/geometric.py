@@ -68,8 +68,9 @@ class GeometricMTF(SpotDiagram):
         scale (bool): Whether to scale the MTF curve.
         cutoff_freq (float): The diffraction cutoff frequency on axis, the highest
             one if there are several wavelengths. It is ``1 / (wavelength * F/#)``
-            with the paraxial image-space F-number for an object at infinity, and
-            with the working F-number for an object at a finite distance.
+            with the paraxial image-space F-number, divided by the refractive
+            index of image space, for an object at infinity, and with the working
+            F-number for an object at a finite distance.
         max_freq (float): The maximum frequency to consider in the MTF curve.
         freq (be.ndarray): The frequency values for the MTF curve.
         mtf (list): The MTF data for each field point. Each element is a list
@@ -129,6 +130,7 @@ class GeometricMTF(SpotDiagram):
 
         ``FNO()`` is ``f / EPD``, which describes that cone only if the object is
         at infinity. At finite conjugates the cone depends on the magnification.
+        ``f`` is measured in the medium of the image, so its index is divided out.
 
         Args:
             optic (Optic): The optical system.
@@ -138,7 +140,8 @@ class GeometricMTF(SpotDiagram):
             float: The F-number.
         """
         if optic.object_surface is None or optic.object_surface.is_infinite:
-            return optic.paraxial.FNO()
+            index = optic.image_surface.material_post.n(optic.primary_wavelength)
+            return optic.paraxial.FNO() / be.abs(be.atleast_1d(index)[0])
         return get_working_FNO(optic, (0, 0), wavelength)
 
     def view(
