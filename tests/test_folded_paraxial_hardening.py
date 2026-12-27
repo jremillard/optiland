@@ -16,6 +16,7 @@ from __future__ import annotations
 import math
 import warnings
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
@@ -601,6 +602,71 @@ class TestPoweredSurfaceAuthoring:
         assert_allclose(
             signs["along"] * radii["along"], signs["against"] * radii["against"]
         )
+
+
+class TestTraceByFieldAndPupil:
+    """``paraxial.trace(Hy, Py, wavelength)`` follows the folds of a system."""
+
+    @staticmethod
+    def _trace(optic, field=10.0):
+        """Trace three pupil points of one field; heights and slopes per surface."""
+        optic.fields.add(y=field)
+        optic.paraxial.trace(1.0, be.array([-1.0, 0.0, 1.0]), 0.55)
+        return be.to_numpy(optic.surfaces.y), be.to_numpy(optic.surfaces.u)
+
+    def test_ray_keeps_climbing_after_a_flat_fold_mirror(self, set_test_backend):
+        optic = Optic()
+        optic.surfaces.add(index=0, z=-be.inf)
+        optic.surfaces.add(index=1, z=0.0, is_stop=True)
+        optic.surfaces.add(index=2, z=30.0, rx=math.pi / 4, material="mirror")
+        optic.surfaces.add(index=3, y=20.0, z=30.0, rx=-math.pi / 2)
+        _finish(optic)
+        y, _ = self._trace(optic)
+        # No power: the height grows with the path length, 30 mm and then 20 mm.
+        path = np.array([[0.0], [30.0], [50.0]])
+        expected = np.array([-5.0, 0.0, 5.0]) + path * math.tan(math.radians(10))
+        assert_allclose(y[1:], expected)
+
+    @pytest.mark.parametrize(
+        "folded, unfolded",
+        [
+            (stop_after_fold, stop_after_mirror_straight),
+            (lambda: folded_powered_mirror("along"), trombone_mirror),
+            (lambda: folded_powered_mirror("against"), trombone_mirror),
+            (lambda: folded_powered_lens("along"), trombone_lens),
+            (lambda: folded_powered_lens("against"), trombone_lens),
+        ],
+    )
+    def test_matches_the_unfolded_system(self, folded, unfolded, set_test_backend):
+        y, u = self._trace(folded())
+        y_ref, u_ref = self._trace(unfolded())
+        assert_allclose(y[1:], y_ref[1:])
+        assert_allclose(u[1:], u_ref[1:])
+
+    def test_two_folds_match_the_straight_system(self, set_test_backend):
+        y, _ = self._trace(stop_between_folds())
+        y_ref, _ = self._trace(stop_mid_straight())
+        assert_allclose(y[[1, 2, 4, 6]], y_ref[1:])
+
+    def test_unsupported_geometry_warns(self, set_test_backend):
+        with pytest.warns(ParaxialDomainWarning, match="does not follow the folds"):
+            self._trace(folded_steering_plate())
+
+    def test_grating_before_a_fold_still_deflects(self, set_test_backend):
+        optic = Optic()
+        optic.surfaces.add(index=0, z=-be.inf)
+        optic.surfaces.add(index=1, z=0.0, is_stop=True)
+        optic.surfaces.add(
+            index=2, z=10.0, surface_type="grating", grating_order=-1,
+            grating_period=5.0, groove_orientation_angle=0.0,
+        )
+        optic.surfaces.add(index=3, z=30.0, rx=math.pi / 4, material="mirror")
+        optic.surfaces.add(index=4, y=20.0, z=30.0, rx=-math.pi / 2)
+        _finish(optic)
+        with pytest.warns(ParaxialDomainWarning, match="grating"):
+            y, _ = self._trace(optic, field=0.0)
+        # The first-order angle 0.55 / 5 acts over the 20 mm to the mirror.
+        assert_allclose(y[3], [-5.0 + 2.2, 2.2, 5.0 + 2.2])
 
 
 # ---------------------------------------------------------------------------
