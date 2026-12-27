@@ -93,6 +93,7 @@ class OpticToZemaxConverter:
         self._convert_apodization(model)
         self._convert_fields(model)
         self._convert_wavelengths(model)
+        self._convert_ray_aiming(model)
         self._warn_pickups_solves()
         self._convert_surfaces(model)
         return model
@@ -184,6 +185,19 @@ class OpticToZemaxConverter:
             "num_wavelengths": len(data),
             "primary_index": primary_index,
         }
+
+    # ------------------------------------------------------------------
+    # Ray aiming
+    # ------------------------------------------------------------------
+
+    def _convert_ray_aiming(self, model: ZemaxDataModel) -> None:
+        """Ask for real ray aiming if the lens aims its rays at the real stop.
+
+        The "paraxial" mode of Optiland aims at the paraxial entrance pupil,
+        which is Zemax without ray aiming. The other modes aim real rays.
+        """
+        mode = self._optic.ray_tracer.ray_aiming_config["mode"]
+        model.ray_aiming = "off" if mode == "paraxial" else "real"
 
     # ------------------------------------------------------------------
     # Pickups / Solves warning

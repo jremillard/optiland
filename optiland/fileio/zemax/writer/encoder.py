@@ -46,6 +46,9 @@ _FIELD_TYPE_TO_FTYP: dict[str, int] = {
 }
 
 
+_RAY_AIMING_TO_RAIM: dict[str, int] = {"off": 0, "paraxial": 1, "real": 2}
+
+
 def _fmt(value: float) -> str:
     """Format a float in Zemax scientific notation.
 
@@ -175,6 +178,11 @@ class ZemaxFileEncoder:
         apodization = self._model.apodization
         if apodization is not None:
             lines.append(f"GFAC {_fmt(apodization['factor'])} {apodization['type']}")
+
+        # Ray aiming
+        if self._model.ray_aiming is not None:
+            mode = _RAY_AIMING_TO_RAIM[self._model.ray_aiming]
+            lines.append(f"RAIM 0 {mode} 1 1 0 0 0 0 0")
 
         # Fields header
         self._encode_fields_header(lines)
