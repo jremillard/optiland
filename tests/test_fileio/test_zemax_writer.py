@@ -44,6 +44,11 @@ def _round_trip(filename: str, tmp_path) -> tuple[Optic, Optic]:
     return original, reloaded
 
 
+def _records(lines: list[list[str]], operand: str) -> list[list[str]]:
+    """The split lines of a file that start with an operand."""
+    return [line for line in lines if line and line[0] == operand]
+
+
 def _surfaces_match(orig: Optic, reloaded: Optic, rtol: float = 1e-5) -> None:
     """Assert that surface radii and thicknesses match within rtol."""
     assert orig.surfaces.num_surfaces == reloaded.surfaces.num_surfaces
@@ -854,3 +859,62 @@ class TestConstantIndex:
         glass = AbbeMaterial(1.7, 30.0, model="buchdahl")
         _, v_d = compute_abbe_number(glass, WL_D)
         assert_allclose(v_d, 30.0, atol=0.02)
+
+
+# ---------------------------------------------------------------------------
+# Index and Abbe number of a MODEL glass
+# ---------------------------------------------------------------------------
+
+
+class TestModelGlassIndex:
+    """GLAS MODEL holds nd (587.6 nm) and vd, whatever the primary wavelength."""
+
+    @staticmethod
+    def _optic(glass, wavelength: float) -> Optic:
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1, radius=50, thickness=5, material=glass, is_stop=True
+        )
+        optic.surfaces.add(index=2, thickness=90)
+        optic.surfaces.add(index=3)
+        optic.set_aperture("EPD", 5)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0)
+        optic.wavelengths.add(wavelength, is_primary=True)
+        return optic
+
+    @pytest.mark.filterwarnings("ignore:Surface 1. glass")
+    @pytest.mark.parametrize("wavelength", [0.4861, 0.5876, 0.78, 1.064])
+    @pytest.mark.parametrize("n_d, v_d", [(1.51633, 64.1), (1.7, 30.0)])
+    def test_model_glass_does_not_depend_on_primary_wavelength(
+        self, n_d, v_d, wavelength, tmp_path, set_test_backend
+    ):
+        from optiland.materials import AbbeMaterial
+
+        glass = AbbeMaterial(n_d, v_d, model="buchdahl")
+        optic = self._optic(glass, wavelength)
+        path = str(tmp_path / "model.zmx")
+        save_zemax_file(optic, path)
+
+        with open(path, encoding="utf-16") as fh:
+            glas = _records([line.split() for line in fh], "GLAS")[0]
+        assert glas[1] == "MODEL"
+        assert_allclose(float(glas[4]), n_d, atol=1e-5)
+        assert_allclose(float(glas[5]), v_d, rtol=3e-3)
+
+        reloaded = load_zemax_file(path)
+        n = be.ravel(reloaded.surfaces[1].material_post.n(wavelength))[0]
+        assert_allclose(n, be.ravel(glass.n(wavelength))[0], atol=3e-5)
+        # Plano-convex lens: f = R / (n - 1).
+        assert_allclose(reloaded.paraxial.f2(), 50 / (n - 1), rtol=1e-6)
+
+    def test_glass_without_visible_index_is_refused(self, tmp_path, set_test_backend):
+        from optiland.materials import Material, MaterialAtConditions
+
+        # Tabulated from 2.5 um up: there is no nd or vd to write.
+        germanium = MaterialAtConditions(Material("Ge", reference="Icenogle"), 20.0)
+        path = tmp_path / "infrared.zmx"
+        with pytest.raises(NotImplementedError, match="Surface 1: .*d, F and C"):
+            save_zemax_file(self._optic(germanium, 10.6), str(path))
+        assert not path.exists()
