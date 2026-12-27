@@ -4746,6 +4746,31 @@ optiland.wavefront.TelecentricSphericalReference: class(SphericalReference)
 optiland.wavefront.Wavefront: class()
 optiland.wavefront.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center]
 optiland.wavefront.ZernikeOPD: class(ZernikeFit, OPD)
+optiland.wavefront.interferogram.Interferogram: class()
+optiland.wavefront.interferogram.ZygoData: class() dataclass(frozen=True) [height, intensity, pixel_size, wavelength, scale_factor]
+optiland.wavefront.interferogram.interferogram.Interferogram: class()
+optiland.wavefront.interferogram.interferogram.Interferogram.__init__: (self, height, pixel_size=None, wavelength=0.6328)
+optiland.wavefront.interferogram.interferogram.Interferogram.from_phase: classmethod (cls, phase, pixel_size=None, wavelength=0.6328, waves_per_fringe=0.5)
+optiland.wavefront.interferogram.interferogram.Interferogram.from_zygo_dat: classmethod (cls, path)
+optiland.wavefront.interferogram.interferogram.Interferogram.pv: (self, unit='waves')
+optiland.wavefront.interferogram.interferogram.Interferogram.radius: property (self)
+optiland.wavefront.interferogram.interferogram.Interferogram.remove: (self, num_terms=4)
+optiland.wavefront.interferogram.interferogram.Interferogram.rms: (self, unit='waves')
+optiland.wavefront.interferogram.interferogram.Interferogram.sag_error: (self, base, seen_from, num_terms=37, norm_radius=None)
+optiland.wavefront.interferogram.interferogram.Interferogram.view: (self, unit='waves', figsize=(7, 5.5), *, show=True)
+optiland.wavefront.interferogram.interferogram.Interferogram.zernike_fit: (self, zernike_type='fringe', num_terms=37, unit='waves')
+optiland.wavefront.interferogram.phase_from_frames: (frames, shifts)
+optiland.wavefront.interferogram.phase_shifting.phase_from_frames: (frames, shifts)
+optiland.wavefront.interferogram.read_zygo_dat: (path)
+optiland.wavefront.interferogram.unwrap_phase: (phase)
+optiland.wavefront.interferogram.unwrapping.unwrap_phase: (phase)
+optiland.wavefront.interferogram.zygo.ZygoData: class() dataclass(frozen=True) [height, intensity, pixel_size, wavelength, scale_factor]
+optiland.wavefront.interferogram.zygo.ZygoData.height: field
+optiland.wavefront.interferogram.zygo.ZygoData.intensity: field
+optiland.wavefront.interferogram.zygo.ZygoData.pixel_size: field
+optiland.wavefront.interferogram.zygo.ZygoData.scale_factor: field
+optiland.wavefront.interferogram.zygo.ZygoData.wavelength: field
+optiland.wavefront.interferogram.zygo.read_zygo_dat: (path)
 optiland.wavefront.opd.OPD: class(Wavefront)
 optiland.wavefront.opd.OPD.__init__: (self, optic, field, wavelength, num_rays=15, distribution='hexapolar', strategy='chief_ray', remove_tilt=False, **kwargs)
 optiland.wavefront.opd.OPD.generate_opd_map: (self, num_points=256)

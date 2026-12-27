@@ -20,6 +20,33 @@ These modules handle optical path difference (OPD) calculations and wavefront an
    optiland.wavefront.wavefront
    optiland.wavefront.zernike_opd
 
+Interferograms
+--------------
+
+These modules import measured phase maps. ``Interferogram`` reads a binary Zygo
+MetroPro file (``.dat``) or takes a wrapped phase map, for example from
+``phase_from_frames``. It gives the PV and RMS height and the Zernike
+coefficients, and can put the measured form error on a surface of a lens::
+
+    from optiland.wavefront.interferogram import Interferogram
+
+    measured = Interferogram.from_zygo_dat("mirror.dat").remove(4)
+    print(measured.rms("nm"), measured.zernike_fit().coeffs)
+
+    surface = lens.surfaces[1]
+    surface.geometry = measured.sag_error(surface.geometry, seen_from="-z")
+
+``remove(4)`` takes out piston, tilt and power, which depend on how the part was
+placed in the interferometer.
+
+.. autosummary::
+   :toctree: wavefront/
+
+   optiland.wavefront.interferogram.interferogram
+   optiland.wavefront.interferogram.phase_shifting
+   optiland.wavefront.interferogram.unwrapping
+   optiland.wavefront.interferogram.zygo
+
 Point Spread Function (PSF)
 ---------------------------
 
