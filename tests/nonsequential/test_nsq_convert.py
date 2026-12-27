@@ -5,13 +5,17 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
+import optiland.backend as be
 from optiland.nonsequential.convert import (
     ConversionError,
     ConversionReport,
     sequential_to_nonsequential,
 )
+from optiland.nonsequential.rng import NSQRng
+from optiland.samples.objectives import CookeTriplet
 
 # ---------------------------------------------------------------------------
 # Helpers — build sequential optics
@@ -157,6 +161,72 @@ def test_height_field_creates_point_source():
         scene = sequential_to_nonsequential(optic)
 
     assert isinstance(scene.sources[0], PointSource)
+
+
+def _beam_in_plane(source, z):
+    """Trace a source's rays to the plane ``z``: positions and slopes in x, y."""
+    rays = source.generate(np.arange(4000), NSQRng(1))
+    slopes = np.stack([rays.L / rays.N, rays.M / rays.N])
+    return np.stack([rays.x, rays.y]) + (z - rays.z) * slopes, slopes, rays.z
+
+
+@pytest.mark.parametrize("angle", [(0.0, 0.0), (0.0, 20.0), (14.0, 0.0), (15.0, -10.0)])
+def test_beam_of_angle_field_fills_the_entrance_pupil(set_test_backend, angle):
+    """The beam is centred on the pupil and travels along the chief ray."""
+    optic = CookeTriplet()  # entrance pupil 11.51 mm behind the first surface
+    optic.fields.fields.clear()
+    optic.add_field(x=angle[0], y=angle[1])
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(optic)
+
+    pupil_z = be.to_numpy(optic.paraxial.EPL()).item()
+    assert pupil_z == pytest.approx(11.512, abs=1e-2)
+    at_pupil, slopes, launch_z = _beam_in_plane(scene.sources[0], pupil_z)
+    slope = np.tan(np.radians(angle))
+    assert slopes.mean(axis=1) == pytest.approx(slope, abs=1e-9)
+    # Pupil radius 5 mm: the centroid of 4000 rays is good to about 0.04 mm.
+    assert at_pupil.mean(axis=1) == pytest.approx([0.0, 0.0], abs=0.15)
+
+    at_vertex, _, _ = _beam_in_plane(scene.sources[0], 0.0)
+    assert at_vertex.mean(axis=1) == pytest.approx(-pupil_z * slope, abs=0.15)
+    assert launch_z.max() < 0.0  # in front of the lens
+
+
+def test_beam_starts_in_front_of_a_shifted_first_surface():
+    """The launch plane follows the first surface; the origin means nothing."""
+    from optiland.optic import Optic
+
+    optic = Optic()
+    optic.add_surface(index=0, z=-float("inf"))
+    optic.add_surface(index=1, z=-70.0, radius=50.0, material="N-BK7", is_stop=True)
+    optic.add_surface(index=2, z=-65.0, radius=-50.0)
+    optic.add_surface(index=3, z=-20.0)
+    optic.set_aperture(aperture_type="EPD", value=10.0)
+    optic.set_field_type(field_type="angle")
+    optic.add_field(y=0.0)
+    optic.add_wavelength(value=0.55, is_primary=True)
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(optic)
+    assert float(scene.sources[0].cs.z) == pytest.approx(-80.0)
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+def test_system_outside_the_paraxial_domain_still_converts():
+    """A tilted powered mirror before the stop has only an approximate pupil."""
+    from optiland.optic import Optic
+
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=float("inf"))
+    optic.surfaces.add(index=1, z=20.0, rx=-0.5, radius=-400.0, material="mirror")
+    optic.surfaces.add(index=2, z=-5.0, y=-40.0, material="mirror", is_stop=True)
+    optic.surfaces.add(index=3, z=60.0, y=-80.0)
+    optic.set_aperture("EPD", 10.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    scene = sequential_to_nonsequential(optic)
+    source = scene.sources[0].cs
+    assert [float(v) for v in (source.x, source.y, source.rx)] == [0.0] * 3
 
 
 def test_beam_diameter_override():
