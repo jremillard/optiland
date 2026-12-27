@@ -1285,3 +1285,14 @@ def test_absolute_z_thicknesses_keep_all_gradients(set_test_backend):
     assert_allclose(image_z, 58.0)
     for gap in gaps.values():
         assert_allclose(gap.grad, 1.0)
+
+
+def test_set_thickness_of_a_lens_built_under_numpy(set_test_backend):
+    backend = be.get_backend()
+    be.set_backend("numpy")
+    lens = _lens_placed_by_absolute_z(z=(5, 15, 25, 65), object_z=-95)
+    be.set_backend(backend)
+    lens.updater.set_thickness(be.array(12.0), 2)
+    assert_allclose(_vertex_z(lens), [5, 15, 27, 67])
+    lens.updater.set_thickness(be.array(80.0), 0)
+    assert_allclose(lens.surfaces[0].geometry.cs.z, -75.0)
