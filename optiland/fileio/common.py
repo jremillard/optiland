@@ -57,13 +57,24 @@ def reject_unsupported_ideal_absorption(material: Any) -> None:
         )
 
 
-def reject_unsupported_propagation(material: Any) -> None:
-    """Reject propagation these homogeneous-only writers cannot represent.
+def reject_unsupported_propagation(
+    material: Any, supported: tuple[type[BaseMaterial], ...] = ()
+) -> None:
+    """Reject propagation that a writer cannot represent.
+
+    All writers represent homogeneous media.
 
     A subclass can change the physics, so inheriting HomogeneousPropagation
     is insufficient. Legacy string specifications have no propagation object.
     This does not establish support for an unknown material's optical law.
+
+    Args:
+        material: The material to check.
+        supported: Material classes with another propagation that the writer
+            represents. Subclasses are not included.
     """
+    if type(material) in supported:
+        return
     if (
         isinstance(material, BaseMaterial)
         and type(material.propagation_model) is not HomogeneousPropagation
@@ -73,11 +84,18 @@ def reject_unsupported_propagation(material: Any) -> None:
         )
 
 
-def validate_material_propagation(optic: Optic) -> None:
-    """Check both sides before any air, catalog, model-glass or mirror shortcut."""
+def validate_material_propagation(
+    optic: Optic, supported: tuple[type[BaseMaterial], ...] = ()
+) -> None:
+    """Check both sides before any air, catalog, model-glass or mirror shortcut.
+
+    Args:
+        optic: The optic to export.
+        supported: See :func:`reject_unsupported_propagation`.
+    """
     for surface in optic.surfaces:
-        reject_unsupported_propagation(surface.material_pre)
-        reject_unsupported_propagation(surface.material_post)
+        reject_unsupported_propagation(surface.material_pre, supported)
+        reject_unsupported_propagation(surface.material_post, supported)
 
 
 def field_type_string(optic: Optic) -> str:

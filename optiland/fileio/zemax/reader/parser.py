@@ -718,6 +718,8 @@ class ZemaxDataParser:
         # its semi-diameter. A mirror leaves the medium unchanged.
         material = surf.get("material", "air")
         medium_before = self._medium
+        if surf["type"] == "grinsur3":
+            material = "gradient"  # in the parameters, not in a GLAS line
         if material != "mirror":
             self._medium = material
         bounds_solid = material == "mirror" or not (
