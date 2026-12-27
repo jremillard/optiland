@@ -54,6 +54,11 @@ TABLE_COLUMNS = (
     *(f"provenance_{f}" for f in PROVENANCE_FIELDS),
 )
 
+#: Largest accepted difference between a catalog's dPgF and its definition. The
+#: catalogs round, and some draw a slightly different normal line; a larger
+#: difference is a typing error or a different convention.
+DPGF_TOLERANCE = 0.003
+
 _NUMBER_RE = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 
 
@@ -210,7 +215,8 @@ def build_row(
     are absent are evaluated from the material's dispersion formula at the
     standard lines (``derived``); values that cannot be evaluated are NaN
     (``missing``). With ``user=True`` every available value is labelled
-    ``user`` instead.
+    ``user`` instead. A ``dPgF`` that differs from its definition by more than
+    :data:`DPGF_TOLERANCE` is not used but calculated.
 
     Args:
         path: Path of the material YAML file.
@@ -259,12 +265,14 @@ def build_row(
         pgf = (n_g[0] - n_g[1]) / (n_g[1] - n_g[2])
     put("pgf", pgf, "derived")
 
-    if spec["dpgf"] is not None:
-        put("dpgf", spec["dpgf"], "catalog")
-    elif pgf is not None and isfinite(vals["vd"]):
-        put("dpgf", pgf - normal_line_pgf(vals["vd"]), "derived")
+    dpgf = None
+    if pgf is not None and isfinite(vals["vd"]):
+        dpgf = pgf - normal_line_pgf(vals["vd"])
+    stated = spec["dpgf"]
+    if stated is not None and (dpgf is None or abs(stated - dpgf) <= DPGF_TOLERANCE):
+        put("dpgf", stated, "catalog")
     else:
-        put("dpgf", None, "derived")
+        put("dpgf", dpgf, "derived")
 
     put("dn_dt", spec["dn_dt"], "derived")
     put("density", spec["density"], "catalog")

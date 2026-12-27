@@ -5,8 +5,15 @@ import sys
 
 import numpy as np
 import pytest
+import yaml
 
-from optiland.materials import GlassTable, MaterialRegistry, OptilandMaterialWarning
+import optiland.backend as be
+from optiland.materials import (
+    GlassTable,
+    Material,
+    MaterialRegistry,
+    OptilandMaterialWarning,
+)
 from optiland.materials import _glass_spec_parser as parser
 from optiland.materials.glass_table import _read_builtin_frame
 
@@ -103,6 +110,50 @@ def test_catalog_dpgf_close_to_derived_definition(table):
     )
     diff = cat["dpgf"] - (cat["pgf"] - (0.6438 - 0.001682 * cat["vd"]))
     assert np.nanmedian(np.abs(diff)) < 5e-3
+
+
+def test_no_dpgf_contradicts_the_dispersion_of_its_glass(table):
+    # A typing error in the source data gave Q-LASFH59S a dpgf of -81.
+    frame = table.frame.dropna(subset=["pgf", "vd", "dpgf"])
+    expected = frame["pgf"] - (0.6438 - 0.001682 * frame["vd"])
+    difference = np.abs(frame["dpgf"] - expected)
+    worst = frame.loc[difference.idxmax(), "name"]
+    assert difference.max() <= 0.003, worst
+
+
+@pytest.mark.parametrize(
+    "name, catalog, provenance",
+    [
+        ("Q-LASFH59S", "hikari", "derived"),  # the source says -81.0
+        ("L-BAL43", "ohara", "derived"),  # the source has P_gF here, 0.5415
+        ("SF6G05", "schott", "catalog"),  # the source said 0.108
+        ("FCD100", "hoya", "derived"),  # Hoya draws another normal line
+        ("N-SF6", "schott", "catalog"),
+    ],
+)
+def test_dpgf_agrees_with_the_refractive_index(table, name, catalog, provenance):
+    glass = Material(name, catalog=catalog)
+    n_d, n_f, n_c, n_g = (
+        be.to_numpy(glass.n(w)).item()
+        for w in (0.5875618, 0.4861327, 0.6562725, 0.4358343)
+    )
+    abbe = (n_d - 1) / (n_f - n_c)
+    expected = (n_g - n_f) / (n_f - n_c) - (0.6438 - 0.001682 * abbe)
+    row = table.lookup(name, catalog)
+    assert row["dpgf"] == pytest.approx(expected, abs=2e-4)
+    assert row["provenance_dpgf"] == provenance
+
+
+@pytest.mark.parametrize("stated, used", [(-0.0009, True), (0.5349, False)])
+def test_build_row_checks_the_stated_dpgf(tmp_path, stated, used):
+    # N-BK7: P_gF = 0.5349, 0.0009 below the normal line.
+    data = _bk7_like()
+    data["SPECS"]["dPgF"] = stated
+    path = tmp_path / "glass.yml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    row = parser.build_row(path, "glass", "test", 0.3, 2.5)
+    assert row["dpgf"] == pytest.approx(-0.0009, abs=1e-4)
+    assert row["provenance_dpgf"] == ("catalog" if used else "derived")
 
 
 def test_lookup_case_insensitive_catalog_and_errors(table):
