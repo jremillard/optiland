@@ -259,6 +259,19 @@ class FieldGroup:
         """
         self.fields.pop(field_number)
 
+    def scale(self, scale_factor: float) -> None:
+        """Scale the field values if they are heights; angles do not change.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        """
+        if self.field_definition is None or not self.field_definition.is_scalable:
+            return
+        for field in self.fields:
+            field.x = field.x * scale_factor
+            field.y = field.y * scale_factor
+
     def set_telecentric(self, is_telecentric: bool) -> None:
         """Set the object-space telecentric state stored by this group.
 

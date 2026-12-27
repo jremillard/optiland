@@ -145,6 +145,8 @@ class RealImageHeightField(BaseFieldDefinition):
           solver's own tolerance and the ray aiming tolerance.
     """
 
+    is_scalable = True
+
     def __init__(self, max_iter: int = 20) -> None:
         """Initialize the field definition.
 

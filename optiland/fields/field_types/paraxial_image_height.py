@@ -17,6 +17,8 @@ from .base import BaseFieldDefinition
 class ParaxialImageHeightField(BaseFieldDefinition):
     """Defines fields by the chief ray's paraxial height at the image plane."""
 
+    is_scalable = True
+
     def get_ray_origins(self, optic, Hx, Hy, Px, Py, vx, vy):
         """Calculate the initial positions for rays originating at the object.
 

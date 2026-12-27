@@ -379,7 +379,8 @@ class OpticUpdater:
 
         Args:
             scale_factor (float): The factor by which to scale all relevant
-                system dimensions (radii, thicknesses, EPD, physical apertures).
+                system dimensions (radii, thicknesses, EPD, physical apertures,
+                field heights). Field angles do not change.
 
         Raises:
             UnsupportedParaxialGeometryError: If the beam path is folded off
@@ -416,6 +417,8 @@ class OpticUpdater:
         # Scale aperture if the aperture type supports scaling
         if self.optic.aperture and self.optic.aperture.is_scalable:
             self.optic.aperture = self.optic.aperture.scale(scale_factor)
+
+        self.optic.fields.scale(scale_factor)
 
         # Scale physical apertures
         for surface in self.optic.surfaces:
