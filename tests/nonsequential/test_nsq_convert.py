@@ -297,6 +297,114 @@ def test_system_outside_the_paraxial_domain_still_converts():
     assert [float(v) for v in (source.x, source.y, source.rx)] == [0.0] * 3
 
 
+def _system(*surfaces):
+    """Optic with an on-axis collimated beam; the last surface is the image."""
+    from optiland.optic import Optic
+
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=float("inf"))
+    for i, surface in enumerate(surfaces, start=1):
+        optic.surfaces.add(index=i, is_stop=i == 1, **surface)
+    optic.set_aperture("EPD", 10.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def _on_axis(rx, distance, y=0.0, z=0.0):
+    """Pose ``distance`` along an axis through (0, y, z) tilted by ``rx``."""
+    return {"y": y - distance * np.sin(rx), "z": z + distance * np.cos(rx), "rx": rx}
+
+
+def _landing_point(scene):
+    """Median x, y of the light on the detector (ghosts do not move it)."""
+    image = scene.trace(num_rays=4000, seed=1).detectors["D1"]
+    point = []
+    for coords, axis in ((image.x_coords, 0), (image.y_coords, 1)):
+        share = np.cumsum(image.irradiance.sum(axis=axis))
+        point.append(coords[np.searchsorted(share, 0.5 * share[-1])])
+    return point
+
+
+_FRONT = {"radius": 50.0, "material": "N-BK7"}
+_MOVED_SYSTEMS = {
+    "lens moved in x and y": (
+        {**_FRONT, "x": 2.0, "y": 3.0, "z": 0.0},
+        {"x": 2.0, "y": 3.0, "z": 5.0},
+        {"z": 85.0},
+    ),
+    "lens tilted as a whole": (
+        {**_FRONT, **_on_axis(0.3, 0.0)},
+        {**_on_axis(0.3, 5.0)},
+        {"z": 60.0},
+    ),
+    "second lens moved": (
+        {**_FRONT, "z": 0.0},
+        {"z": 5.0},
+        {**_FRONT, "y": 2.0, "z": 20.0},
+        {"y": 2.0, "z": 25.0},
+        {"z": 45.0},
+    ),
+    "doublet tilted as a whole": (
+        {**_FRONT, **_on_axis(-0.2, 0.0)},
+        {"radius": -50.0, "material": "SF5", **_on_axis(-0.2, 6.0)},
+        {"radius": 400.0, **_on_axis(-0.2, 8.0)},
+        {"z": 70.0},
+    ),
+    "tilted image plane": (
+        {**_FRONT, "x": 2.0, "z": 0.0},
+        {"x": 2.0, "z": 5.0},
+        {"z": 60.0, "ry": 0.5},
+    ),
+    "fold mirror": (
+        {"z": 20.0, "rx": -np.pi / 4, "material": "mirror"},
+        {"y": -30.0, "z": 18.0, "rx": np.pi / 2},
+    ),
+}
+
+
+@pytest.mark.filterwarnings("ignore::UserWarning")
+@pytest.mark.parametrize("name", _MOVED_SYSTEMS)
+def test_decenter_and_tilt_are_kept(set_test_backend, name):
+    """The beam lands where the sequential trace puts it."""
+    optic = _system(*_MOVED_SYSTEMS[name])
+    rays = optic.trace(0, 0, 0.55, num_rays=8, distribution="hexapolar")
+    x, y, z = (be.to_numpy(v) for v in (rays.x, rays.y, rays.z))
+    pose = optic.image_surface.geometry.cs
+    origin, axes = (be.to_numpy(v) for v in pose.get_effective_transform())
+    expected = np.median((np.stack([x, y, z], axis=1) - origin) @ axes, axis=0)
+
+    scene = sequential_to_nonsequential(
+        optic, detector_width=16.0, detector_pixels=(161, 161)
+    )
+    assert _landing_point(scene) == pytest.approx(expected[:2], abs=0.2)
+
+
+def test_untilted_elements_stay_on_the_axis():
+    """A centered system keeps its vertex positions and thickness exactly."""
+    scene = sequential_to_nonsequential(_singlet_optic())
+    lens = scene.component_registry.get("L1")
+    cs = lens.coordinate_system
+    assert [float(v) for v in (cs.x, cs.y, cs.z, cs.rx, cs.ry, cs.rz)] == [0.0] * 6
+    assert lens._config.thickness == 5.0
+
+
+@pytest.mark.parametrize("back", [{"rx": 0.05}, {"y": 0.5}, {"x": -0.5}])
+def test_faces_without_a_common_axis_are_refused(back):
+    """One Lens cannot hold a wedge or a relative decenter: say so."""
+    optic = _system({**_FRONT, "z": 0.0}, {"z": 5.0, **back}, {"z": 85.0})
+    with pytest.raises(ConversionError, match="Surface 2 is tilted or decentered"):
+        sequential_to_nonsequential(optic)
+
+
+def test_roll_of_a_round_face_is_accepted():
+    """Turning a rotationally symmetric face about its axis changes nothing."""
+    optic = _system({**_FRONT, "z": 0.0}, {"z": 5.0, "rz": 0.7}, {"z": 85.0})
+    scene = sequential_to_nonsequential(optic)
+    assert scene.component_registry.get("L1")._config.thickness == 5.0
+
+
 def test_beam_diameter_override():
     """Passing beam_diameter=5.0 must set aperture_radius = 2.5 on CollimatedSource."""
     optic = _singlet_optic()

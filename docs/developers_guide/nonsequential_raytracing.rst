@@ -519,6 +519,10 @@ listing exactly what was carried over, defaulted, estimated, or dropped
 apertures, dropped polarization), rather than requiring the caller to parse
 warning text.
 
+Elements and the detector keep the decenter and tilt of their surfaces. The
+faces of a ``Lens`` or ``Doublet`` share one axis, so an element whose faces are
+tilted or decentered relative to each other raises ``ConversionError``.
+
 .. _nsq_units:
 
 15. Units convention
