@@ -211,24 +211,22 @@ def test_torch_na_and_index_gradients_for_chief_interior_and_marginal(
             assert_allclose(grad_index, derivative * dt_dn, rtol=1e-10, atol=1e-12)
 
 
-def test_float_by_stop_retains_legacy_telecentric_slope(
+def test_float_by_stop_cone_reaches_the_stop_edge(
     set_test_backend: None,
 ) -> None:
-    """Positive sub-unit FloatByStop values retain the legacy index-free slope."""
+    """The FloatByStop value is a stop diameter, not the sine of the cone."""
     optic = _plane_optic(IdealMaterial(1.5))
     optic.set_aperture("float_by_stop_size", 0.6)
     px = be.array([0.0, 0.3, 1.0])
     py = be.array([0.0, -0.4, 0.0])
-    _, _, _, L, M, N = ParaxialRayAimer(optic).aim_rays(
+    x, y, _, L, M, N = ParaxialRayAimer(optic).aim_rays(
         (be.zeros(3), be.zeros(3)), be.full(3, 0.55), (px, py)
     )
 
-    legacy_slope = 0.6 / math.sqrt(1 - 0.6**2)
-    assert_allclose(L / N, px * legacy_slope)
-    assert_allclose(M / N, py * legacy_slope)
+    # The stop is 10 mm from the object, with no power in between.
+    assert_allclose(x + 10.0 * L / N, px * 0.3)
+    assert_allclose(y + 10.0 * M / N, py * 0.3)
     assert_allclose(L**2 + M**2 + N**2, 1.0)
-    assert_allclose(L[2], 0.6)
-    assert_allclose(N[2], 0.8)
 
 
 INVALID_APERTURE_DATA = {
