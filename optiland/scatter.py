@@ -65,7 +65,7 @@ def func_wrapper(func, *args):  # pragma: no cover
 
 
 @njit(fastmath=True, cache=True)
-def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
+def scatter(L, M, N, nx, ny, nz, get_point, about_normal=False):  # pragma: no cover
     """Generate a scattered vector in the global coordinate system.
 
     The scattered vector leaves the surface to the same side as the given ray,
@@ -79,6 +79,8 @@ def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
         ny (float): y-component of the normal vectors.
         nz (float): z-component of the normal vectors.
         get_point (function): Function that generates a point on the unit disk.
+        about_normal (bool): If True, the lobe is centred on the surface normal,
+            otherwise on the given ray. Defaults to False.
 
     Returns:
         s (numpy.ndarray): Scattered vector in the global coordinate system.
@@ -106,8 +108,8 @@ def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
         b = np.cross(n, a)
 
         # Generate scattered vectors in local coordinate system
-        s_loc_x = np.dot(r, a) + x
-        s_loc_y = np.dot(r, b) + y
+        s_loc_x = x if about_normal else np.dot(r, a) + x
+        s_loc_y = y if about_normal else np.dot(r, b) + y
         radicand = 1 - s_loc_x**2 - s_loc_y**2
 
         # Check if the scattered vector is in the correct hemisphere
@@ -122,7 +124,9 @@ def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
 
 
 @njit(parallel=True, fastmath=True, cache=True)
-def scatter_parallel(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
+def scatter_parallel(
+    L, M, N, nx, ny, nz, get_point, about_normal=False
+):  # pragma: no cover
     """Perform scatter operation in parallel.
 
     Args:
@@ -133,6 +137,7 @@ def scatter_parallel(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
         ny (numpy.ndarray): Array of ny values.
         nz (numpy.ndarray): Array of nz values.
         get_point (function): Function to get point.
+        about_normal (bool): As for ``scatter``. Defaults to False.
 
     Returns:
         numpy.ndarray: Array of scattered vectors.
@@ -141,7 +146,7 @@ def scatter_parallel(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
     size = len(L)
     v = np.empty((size, 3), dtype=np.float64)
     for i in prange(size):
-        v[i] = scatter(L[i], M[i], N[i], nx[i], ny[i], nz[i], get_point)
+        v[i] = scatter(L[i], M[i], N[i], nx[i], ny[i], nz[i], get_point, about_normal)
     return v
 
 
@@ -151,6 +156,8 @@ class BaseBSDF(ABC):  # noqa: B024
 
     Attributes:
         scattering_function: The scattering function associated with the BSDF.
+        about_normal (bool): Whether the scattered light is distributed about the
+            surface normal instead of the refracted or reflected ray.
 
     Methods:
         scatter(rays: RealRays, nx: be.ndarray, ny: be.ndarray, nz: be.ndarray):
@@ -159,6 +166,7 @@ class BaseBSDF(ABC):  # noqa: B024
     """
 
     _registry = {}
+    about_normal = False
 
     def __init_subclass__(cls, **kwargs):
         """Automatically register subclasses."""
@@ -197,6 +205,7 @@ class BaseBSDF(ABC):  # noqa: B024
             ny,
             nz,
             self.scattering_function,
+            self.about_normal,
         )
         rays.L = scattered_vec[:, 0]
         rays.M = scattered_vec[:, 1]
@@ -223,8 +232,11 @@ class LambertianBSDF(BaseBSDF):
     """Lambertian Bidirectional Scattering Distribution Function (BSDF) class.
 
     This class represents a Lambertian BSDF, which is generally used to model
-    diffuse scattering.
+    diffuse scattering. The scattered light follows the cosine law about the surface
+    normal, whatever the direction of the incident ray.
     """
+
+    about_normal = True
 
     def __init__(self):
         self.scattering_function = get_point_lambertian

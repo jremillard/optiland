@@ -82,6 +82,44 @@ class TestScatter:
             assert be.isclose(be.linalg.norm(s), 1)
 
 
+class TestLobeDirection:
+    """Where the scattered light is centred at oblique incidence."""
+
+    NORMAL = np.array([0.0, 0.6, 0.8])
+    TANGENT = np.array([0.0, 0.8, -0.6])
+
+    def _scatter(self, bsdf, degrees):
+        """Scatter many equal rays; return the components of the scattered
+        directions along the plane of incidence, across it and along the normal."""
+        size = 100000
+        angle = np.radians(degrees)
+        ray = np.sin(angle) * self.TANGENT + np.cos(angle) * self.NORMAL
+        zero, one = np.zeros(size), np.ones(size)
+        rays = RealRays(zero, zero, zero, *(c * one for c in ray), one, one)
+        out = bsdf.scatter(rays, *self.NORMAL)
+        s = np.stack([out.L, out.M, out.N])
+        return self.TANGENT @ s, s[0], self.NORMAL @ s
+
+    @pytest.mark.parametrize("degrees", [0, 30, 60, 80])
+    def test_lambertian_obeys_the_cosine_law(self, degrees):
+        # For a density cos(theta) / pi the direction cosines have mean 0 and
+        # variance 1/4 along the surface, and cos(theta)**2 is uniform on (0, 1).
+        along, across, cos = self._scatter(scatter.LambertianBSDF(), degrees)
+        for component in (along, across):
+            assert abs(np.mean(component)) < 0.01  # 6 standard errors
+            assert abs(np.var(component) - 1 / 4) < 0.005
+        assert abs(np.mean(cos) - 2 / 3) < 0.005
+        counts, _ = np.histogram(cos**2, bins=10, range=(0, 1))
+        np.testing.assert_allclose(counts / cos.size, 0.1, atol=0.006)
+
+    def test_gaussian_stays_centred_on_the_ray(self):
+        sigma = 0.02
+        along, across, _ = self._scatter(scatter.GaussianBSDF(sigma), 60)
+        assert abs(np.mean(along) - np.sin(np.radians(60))) < 0.001
+        assert abs(np.mean(across)) < 0.001
+        np.testing.assert_allclose([np.std(along), np.std(across)], sigma, rtol=0.03)
+
+
 class TestFuncWrapper:
     def test_output_type(self):
         func = scatter.get_point_lambertian
