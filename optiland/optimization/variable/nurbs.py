@@ -23,7 +23,9 @@ class NurbsPointsVariable(VariableBehavior):
         optic: The optic object associated with the variable.
         surface_number: The index of the surface in the optical system.
         coeff_index: The indices of the control point.
-        apply_scaling: Whether to apply scaling to the variable.
+        apply_scaling: Whether to use the given scaler. If False, the variable
+            and its bounds are unscaled.
+        **kwargs: Additional keyword arguments, for example ``scaler``.
     """
 
     def __init__(
@@ -34,6 +36,8 @@ class NurbsPointsVariable(VariableBehavior):
         apply_scaling=True,
         **kwargs,
     ):
+        if not apply_scaling:
+            kwargs["scaler"] = None  # the identity scaler
         super().__init__(optic, surface_number, **kwargs)
         self.apply_scaling = apply_scaling
         self.coeff_index = coeff_index
@@ -48,8 +52,6 @@ class NurbsPointsVariable(VariableBehavior):
         i, j, k = self.coeff_index
         with contextlib.suppress(IndexError):
             value = surf.geometry.P[i, j, k]
-        if self.apply_scaling:
-            return self.scale(value)
         return value
 
     def update_value(self, new_value):
@@ -61,8 +63,6 @@ class NurbsPointsVariable(VariableBehavior):
         Args:
             new_value: The new value of the control point.
         """
-        if self.apply_scaling:
-            new_value = self.inverse_scale(new_value)
         surf = self.optic.surfaces[self.surface_number]
         i, j, k = self.coeff_index
         with contextlib.suppress(IndexError):
@@ -74,30 +74,6 @@ class NurbsPointsVariable(VariableBehavior):
                 surf.geometry.P[i, j, k] = new_value
             # A refit of the base conic would discard this value.
             surf.geometry.is_fitted = False
-
-    def scale(self, value):
-        """Scales the value of the variable.
-
-        This can be used for improved optimization performance.
-
-        Args:
-            value: The value to scale.
-
-        Returns:
-            The scaled value.
-        """
-        return value
-
-    def inverse_scale(self, scaled_value):
-        """Inverse scales the value of the variable.
-
-        Args:
-            scaled_value: The scaled value to inverse scale.
-
-        Returns:
-            The inverse-scaled value.
-        """
-        return scaled_value
 
     def release_graph(self):
         """Replace the control points by a copy without an autograd graph.
@@ -125,7 +101,9 @@ class NurbsWeightsVariable(VariableBehavior):
         optic: The optic object associated with the variable.
         surface_number: The index of the surface in the optical system.
         coeff_index: The indices of the weight.
-        apply_scaling: Whether to apply scaling to the variable.
+        apply_scaling: Whether to use the given scaler. If False, the variable
+            and its bounds are unscaled.
+        **kwargs: Additional keyword arguments, for example ``scaler``.
     """
 
     def __init__(
@@ -136,6 +114,8 @@ class NurbsWeightsVariable(VariableBehavior):
         apply_scaling=True,
         **kwargs,
     ):
+        if not apply_scaling:
+            kwargs["scaler"] = None  # the identity scaler
         super().__init__(optic, surface_number, **kwargs)
         self.apply_scaling = apply_scaling
         self.coeff_index = coeff_index
@@ -150,8 +130,6 @@ class NurbsWeightsVariable(VariableBehavior):
         j, k = self.coeff_index
         with contextlib.suppress(IndexError):
             value = surf.geometry.W[j, k]
-        if self.apply_scaling:
-            return self.scale(value)
         return value
 
     def update_value(self, new_value):
@@ -163,8 +141,6 @@ class NurbsWeightsVariable(VariableBehavior):
         Args:
             new_value: The new value of the weight.
         """
-        if self.apply_scaling:
-            new_value = self.inverse_scale(new_value)
         surf = self.optic.surfaces[self.surface_number]
         j, k = self.coeff_index
         with contextlib.suppress(IndexError):
@@ -176,30 +152,6 @@ class NurbsWeightsVariable(VariableBehavior):
                 surf.geometry.W[j, k] = new_value
             # A refit of the base conic would discard this value.
             surf.geometry.is_fitted = False
-
-    def scale(self, value):
-        """Scales the value of the variable.
-
-        This can be used for improved optimization performance.
-
-        Args:
-            value: The value to scale.
-
-        Returns:
-            The scaled value.
-        """
-        return value
-
-    def inverse_scale(self, scaled_value):
-        """Inverse scales the value of the variable.
-
-        Args:
-            scaled_value: The scaled value to inverse scale.
-
-        Returns:
-            The inverse-scaled value.
-        """
-        return scaled_value
 
     def release_graph(self):
         """Replace the weights by a copy without an autograd graph.

@@ -7,11 +7,13 @@ from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.nurbs.nurbs_geometry import NurbsGeometry
 from optiland.materials.ideal import IdealMaterial
 from optiland.optic.optic import Optic
+from optiland.optimization.scaling.linear import LinearScaler
 from optiland.optimization import OptimizationProblem
 from optiland.optimization.variable.nurbs import (
     NurbsPointsVariable,
     NurbsWeightsVariable,
 )
+from optiland.optimization.variable.variable import Variable
 from optiland.surfaces.standard_surface import Surface
 from optiland.surfaces.surface_group import SurfaceGroup
 from tests.utils import assert_allclose
@@ -117,3 +119,42 @@ def test_paraxial_update_still_fits_an_unedited_nurbs(set_test_backend):
     x, y = 6.0, 3.0
     sphere = 60.0 - (60.0**2 - x**2 - y**2) ** 0.5
     assert_allclose(geometry.sag(be.array([x]), be.array([y])), [sphere], atol=1e-3)
+
+
+def _scaled_variable(optic, type_name, coeff_index, **kwargs):
+    """A variable with bounds 0 and 2, seen by the optimizer as 10 x + 3."""
+    return Variable(
+        optic,
+        type_name,
+        min_val=0.0,
+        max_val=2.0,
+        scaler=LinearScaler(factor=10.0, offset=3.0),
+        surface_number=0,
+        coeff_index=coeff_index,
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("backend", be.list_available_backends())
+@pytest.mark.parametrize(
+    ("type_name", "coeff_index", "attribute"),
+    [("nurbs_control_point", (2, 1, 1), "P"), ("nurbs_weight", (1, 1), "W")],
+)
+def test_scaler_acts_on_value_and_bounds_alike(
+    optic, backend, type_name, coeff_index, attribute
+):
+    var = _scaled_variable(optic, type_name, coeff_index)
+    assert_allclose(var.bounds, (3.0, 23.0))
+    # The optimizer at its upper bound puts the surface at the upper bound.
+    var.update(var.bounds[1])
+    assert_allclose(getattr(optic.surfaces[0].geometry, attribute)[coeff_index], 2.0)
+    assert_allclose(var.value, 23.0)
+
+
+@pytest.mark.parametrize("backend", be.list_available_backends())
+def test_scaling_switched_off_leaves_value_and_bounds_alone(optic, backend):
+    var = _scaled_variable(optic, "nurbs_weight", (1, 1), apply_scaling=False)
+    assert_allclose(var.bounds, (0.0, 2.0))
+    var.update(1.5)
+    assert_allclose(optic.surfaces[0].geometry.W[1, 1], 1.5)
+    assert_allclose(var.value, 1.5)
