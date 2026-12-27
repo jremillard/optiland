@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from optiland import backend as be
-from optiland.materials import GradientMaterial
+from optiland.materials import GradientMaterial, IdealMaterial
 from optiland.propagation.grin import GRINPropagation
 
 from .utils import assert_allclose
@@ -71,3 +71,24 @@ def test_to_dict_stores_coefficients():
     assert data["type"] == "GradientMaterial"
     for key, value in COEFFICIENTS.items():
         assert np.isclose(data[key], value)
+
+
+def test_scaled_medium_has_the_same_index_at_scaled_points(set_test_backend):
+    material = GradientMaterial(
+        **COEFFICIENTS, propagation_model=GRINPropagation(0.2, 300)
+    )
+    scaled = material.scaled(2.5)
+    x, y, z = be.array([0.0, 1.0]), be.array([0.4, 0.5]), be.array([0.0, 3.0])
+    n = scaled.n(0.55, x=2.5 * x, y=2.5 * y, z=2.5 * z)
+    assert_allclose(n, _expected_index(x, y, z))
+
+    model = scaled.propagation_model
+    assert (model.step_size, model.max_steps) == (0.5, 300)
+    # The original may also be the medium behind another surface.
+    assert_allclose(material.nr2, COEFFICIENTS["nr2"])
+    assert material.propagation_model.step_size == 0.2
+
+
+def test_scaled_homogeneous_medium_is_the_same_object():
+    material = IdealMaterial(1.5)
+    assert material.scaled(2.5) is material

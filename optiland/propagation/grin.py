@@ -64,6 +64,14 @@ class GRINPropagation(BasePropagationModel):
         self.step_size = float(step_size)
         self.max_steps = int(max_steps)
 
+    def scaled(self, scale_factor: float) -> GRINPropagation:
+        """Returns a model with a longer step, so that the step count stays.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+        return type(self)(self.step_size * scale_factor, self.max_steps)
+
     def propagate(self, rays: RealRays, t: float) -> None:
         """Raises NotImplementedError: GRIN propagation needs the next surface.
 
