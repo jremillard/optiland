@@ -17,19 +17,51 @@ from optiland.nonsequential.visualization.renderers.base import (
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
+    from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.compound import CompoundComponent
 
 
-def _rim_array(yz_points: list[tuple[float, float]]) -> np.ndarray:
-    """Convert (y, z) pairs to an (N, 3) local-frame array with x = 0.
+def _project_contour(
+    s: np.ndarray, z: np.ndarray, cs: CoordinateSystem, projection: str
+) -> tuple[np.ndarray, np.ndarray]:
+    """Project a body of revolution, given by its profile, onto a plane.
+
+    The body is cut along its own axis, by the plane that shows its full
+    diameter. In the XY projection, and in any other that looks along the axis,
+    the convex outline of the whole body is returned instead.
 
     Args:
-        yz_points: Sequence of (y, z) coordinates.
+        s: Signed distances from the local z axis [mm], shape (N,).
+        z: Local z coordinates [mm], shape (N,).
+        cs: Coordinate system of the component.
+        projection: Projection plane -- ``'YZ'``, ``'XZ'``, or ``'XY'``.
 
     Returns:
-        Array of shape (N, 3).
+        Horizontal and vertical global coordinates [mm].
     """
-    return np.array([[0.0, y, z] for y, z in yz_points])
+    from optiland.nonsequential.components.base import (
+        _get_transform,  # noqa: PLC0415
+    )
+
+    translation, rot = _get_transform(cs)
+    axes = list(_projection_indices(projection))
+    horizontal, vertical = np.eye(3)[axes]
+    # Local direction across the body: normal to its axis and to the line of sight.
+    across = np.cross(rot.T @ np.cross(horizontal, vertical), [0.0, 0.0, 1.0])
+    length = np.linalg.norm(across)
+    face_on = length < 1e-9
+    if projection.upper() != "XY" and not face_on:
+        local = np.outer(s, across / length) + np.outer(z, [0.0, 0.0, 1.0])
+        return tuple((local @ rot.T + translation)[:, axes].T)
+
+    angle = np.linspace(0.0, 2.0 * np.pi, 181)
+    around = np.stack([np.cos(angle), np.sin(angle)], axis=1)
+    ring = np.zeros((len(s), len(angle), 3))
+    ring[..., :2] = s[:, None, None] * around
+    ring[..., 2] = z[:, None]
+    points = (ring.reshape(-1, 3) @ rot.T + translation)[:, axes]
+    # The convex outline runs through the farthest point in each direction.
+    return tuple(points[np.argmax(points @ around.T, axis=0)].T)
 
 
 def _rim_paths(
@@ -97,18 +129,6 @@ class LensRenderer2D(ComponentRenderer2D):
             return
 
         cfg = component._config
-        cs = component._cs
-
-        # Determine projection indices
-        h_idx, v_idx = _projection_indices(projection)
-
-        # Retrieve global origin and rotation for this CS
-        from optiland.nonsequential.components.base import (
-            _get_transform,  # noqa: PLC0415
-        )
-
-        translation, rot = _get_transform(cs)
-
         back_r = cfg.back_aperture_radius or cfg.front_aperture_radius
         front_r = cfg.front_aperture_radius
         n_pts = 64
@@ -120,31 +140,21 @@ class LensRenderer2D(ComponentRenderer2D):
         front_z_local = _sag_array(cfg.r1, cfg.conic1, front_y)
         back_z_local = _sag_array(cfg.r2, cfg.conic2, back_y) + cfg.thickness
 
-        # Transform to global: apply rotation + translation (row-vector form)
-        def local_to_global(
-            y_arr: np.ndarray, z_arr: np.ndarray
-        ) -> tuple[np.ndarray, np.ndarray]:
-            pts_local = np.stack([np.zeros_like(y_arr), y_arr, z_arr], axis=1)
-            pts_global = pts_local @ rot.T + translation
-            return pts_global[:, h_idx], pts_global[:, v_idx]
-
-        fh, fv = local_to_global(front_y, front_z_local)
-        bh, bv = local_to_global(back_y, back_z_local)
-
-        # For the rim: connect front top rim to back top rim, and front
-        # bottom rim to back bottom rim using straight lines
-        def pts2d(local_pts: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-            g = local_pts @ rot.T + translation
-            return g[:, h_idx], g[:, v_idx]
-
         # Determine edge and annulus paths based on which face is wider
         top_yz, bottom_yz = _rim_paths(front_r, back_r, front_z_local, back_z_local)
-        rts_h, rts_v = pts2d(_rim_array(top_yz))
-        rbs_h, rbs_v = pts2d(_rim_array(bottom_yz))
 
         # Contour: front (bottom->top) -> rim top -> back (top->bottom) -> rim bottom
-        contour_h = np.concatenate([fh, rts_h, bh[::-1], rbs_h])
-        contour_v = np.concatenate([fv, rts_v, bv[::-1], rbs_v])
+        contour_s, contour_z = np.concatenate(
+            [
+                np.stack([front_y, front_z_local], axis=1),
+                top_yz,
+                np.stack([back_y, back_z_local], axis=1)[::-1],
+                bottom_yz,
+            ]
+        ).T
+        contour_h, contour_v = _project_contour(
+            contour_s, contour_z, component.coordinate_system, projection
+        )
 
         face_color = (0.8, 0.8, 0.8, 0.6)
         if theme is not None:
@@ -182,15 +192,6 @@ class DoubletRenderer2D(ComponentRenderer2D):
             return
 
         cfg = component._config
-        cs = component._cs
-        h_idx, v_idx = _projection_indices(projection)
-
-        from optiland.nonsequential.components.base import (
-            _get_transform,  # noqa: PLC0415
-        )
-
-        translation, rot = _get_transform(cs)
-
         r = cfg.aperture_radius
         n_pts = 64
         y = np.linspace(-r, r, n_pts)
@@ -200,34 +201,17 @@ class DoubletRenderer2D(ComponentRenderer2D):
         z2 = _sag_array(cfg.r2, cfg.conic2, y) + cfg.thickness1
         z3 = _sag_array(cfg.r3, cfg.conic3, y) + cfg.thickness1 + cfg.thickness2
 
-        def to_global(y_arr, z_arr):
-            pts_local = np.stack([np.zeros_like(y_arr), y_arr, z_arr], axis=1)
-            pts_global = pts_local @ rot.T + translation
-            return pts_global[:, h_idx], pts_global[:, v_idx]
-
-        h1, v1 = to_global(y, z1)
-        h2, v2 = to_global(y, z2)
-        h3, v3 = to_global(y, z3)
-
-        # Edges
-        def pts2d(y_val, z_val):
-            pts_local = np.array([[0.0, y_val, z_val]])
-            pts_global = pts_local @ rot.T + translation
-            return pts_global[:, h_idx], pts_global[:, v_idx]
-
-        # Element 1: Front -> Top Edge -> Interface -> Bottom Edge
-        e1t_h, e1t_v = pts2d(r, z2[-1])  # Top interface rim
-        e1b_h, e1b_v = pts2d(-r, z1[0])  # Bottom front rim
-
-        c1h = np.concatenate([h1, e1t_h, h2[::-1], e1b_h])
-        c1v = np.concatenate([v1, e1t_v, v2[::-1], e1b_v])
-
-        # Element 2: Interface -> Top Edge -> Back -> Bottom Edge
-        e2t_h, e2t_v = pts2d(r, z3[-1])  # Top back rim
-        e2b_h, e2b_v = pts2d(-r, z2[0])  # Bottom interface rim
-
-        c2h = np.concatenate([h2, e2t_h, h3[::-1], e2b_h])
-        c2v = np.concatenate([v2, e2t_v, v3[::-1], e2b_v])
+        # Each element: front face -> top edge -> back face -> bottom edge
+        contour_y = np.concatenate([y, [r], y[::-1], [-r]])
+        (c1h, c1v), (c2h, c2v) = (
+            _project_contour(
+                contour_y,
+                np.concatenate([front, [back[-1]], back[::-1], [front[0]]]),
+                component.coordinate_system,
+                projection,
+            )
+            for front, back in ((z1, z2), (z2, z3))
+        )
 
         face_color = (0.8, 0.8, 0.8, 0.6)
         if theme is not None:
