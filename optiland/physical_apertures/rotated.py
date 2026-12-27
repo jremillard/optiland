@@ -65,9 +65,9 @@ class RotatedAperture(BaseAperture):
 
     def scale(self, scale_factor: float) -> None:
         """Scale the child aperture and pivot together, retaining the angle."""
-        self.aperture.scale(scale_factor)
-        self.center_x *= scale_factor
-        self.center_y *= scale_factor
+        self.aperture = self.aperture.scaled(scale_factor)
+        self.center_x = self.center_x * scale_factor
+        self.center_y = self.center_y * scale_factor
 
     def to_dict(self) -> dict[str, Any]:
         """Persist the child definition, angle and pivot in native aperture data."""

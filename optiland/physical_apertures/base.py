@@ -12,6 +12,7 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import copy
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
@@ -90,6 +91,25 @@ class BaseAperture(ABC):
 
         """
         # pragma: no cover
+
+    def scaled(self, scale_factor: float) -> BaseAperture:
+        """Returns a scaled copy; this aperture is not changed.
+
+        Use it where another surface, or another part of a combined aperture,
+        may hold the same object.
+
+        Args:
+            scale_factor (float): The factor by which to scale the copy.
+
+        Returns:
+            BaseAperture: The scaled aperture.
+
+        """
+        # Shallow: scale() assigns new values, and a deep copy fails for a torch
+        # tensor that is part of an autograd graph.
+        aperture = copy.copy(self)
+        aperture.scale(scale_factor)
+        return aperture
 
     def to_dict(self) -> dict:
         """Convert the aperture to a dictionary.
@@ -226,8 +246,8 @@ class BaseBooleanAperture(BaseAperture):
             scale_factor (float): The factor by which to scale the aperture.
 
         """
-        self.a.scale(scale_factor)
-        self.b.scale(scale_factor)
+        self.a = self.a.scaled(scale_factor)
+        self.b = self.b.scaled(scale_factor)
 
     def to_dict(self) -> dict:
         """Convert the aperture to a dictionary.

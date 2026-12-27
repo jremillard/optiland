@@ -14,6 +14,7 @@ from optiland.environment.thermal import _thermal_scale_factors
 from optiland.materials import IdealMaterial, MaterialAtConditions
 from optiland.optic import Optic
 from optiland.paraxial_path import UnsupportedParaxialGeometryError
+from optiland.physical_apertures import RadialAperture
 
 from ..test_folded_paraxial import folded
 from ..utils import assert_allclose
@@ -339,6 +340,22 @@ def test_mirror_thickness_follows_the_surface_cte(set_test_backend):
         6.0 * (1.0 + substrate_cte * delta_t), abs=1e-12
     )
     assert _scalar(lens.surfaces[1].mirror_thickness) == 6.0
+
+
+def test_aperture_shared_by_two_surfaces_expands_with_each_surface(set_test_backend):
+    """Factors 1 + 1e-3 * 10 and 1 + 2e-3 * 10 for a 4 mm aperture."""
+    lens = _ideal_singlet()
+    lens.surfaces[1].aperture = lens.surfaces[2].aperture = RadialAperture(4.0)
+    hot = optic_at_temperature(
+        lens,
+        30.0,
+        reference_temperature=20.0,
+        mount_cte=0.0,
+        medium_cte={1: 0.0},
+        surface_cte={1: 1e-3, 2: 2e-3},
+    )
+    assert _scalar(be.array(hot.surfaces[1].aperture.r_max)) == pytest.approx(4.04)
+    assert _scalar(be.array(hot.surfaces[2].aperture.r_max)) == pytest.approx(4.08)
 
 
 def test_folded_systems_raise(set_test_backend):

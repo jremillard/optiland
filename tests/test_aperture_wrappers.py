@@ -135,3 +135,24 @@ def test_rotation_requires_finite_parameters(field, value):
     options = {"angle": 0.0, "center_x": 0.0, "center_y": 0.0, field: value}
     with pytest.raises(ValueError, match="finite"):
         RotatedAperture(RectangularAperture(-1, 1, -1, 1), **options)
+
+
+def test_scaling_a_shared_part_scales_it_once(set_test_backend):
+    """The part is used three times, also through the wrappers: 2 mm -> 6 mm."""
+    part = RadialAperture(2)
+    combined = (part | RotatedAperture(part, 0.3)) | UnclippedAperture(part)
+    combined.scale(3)
+    y = be.zeros(3)
+    inside = combined.contains(be.array([5.9, -5.9, 6.1]), y)
+    assert be.to_numpy(inside).tolist() == [True, True, False]
+    assert combined.extent[1] == pytest.approx(6 * (math.cos(0.3) + math.sin(0.3)))
+    assert part.r_max == 2
+
+
+def test_scaled_copy_leaves_the_original(set_test_backend):
+    original = RotatedAperture(RectangularAperture(1, 2, 3, 4), 0.2, 0.5, -0.5)
+    copy = original.scaled(2)
+    assert copy.aperture.to_dict() == RectangularAperture(2, 4, 6, 8).to_dict()
+    assert (copy.angle, copy.center_x, copy.center_y) == (0.2, 1.0, -1.0)
+    assert original.aperture.to_dict() == RectangularAperture(1, 2, 3, 4).to_dict()
+    assert (original.center_x, original.center_y) == (0.5, -0.5)

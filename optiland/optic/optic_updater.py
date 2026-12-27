@@ -453,7 +453,7 @@ class OpticUpdater:
         # Scale physical apertures
         for surface in self.optic.surfaces:
             if surface.aperture is not None:
-                surface.aperture.scale(scale_factor)
+                surface.aperture = surface.aperture.scaled(scale_factor)
 
         # The next update() applies these, so their lengths must match
         self.optic.pickups.scale_lengths(scale_factor)

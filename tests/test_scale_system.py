@@ -16,6 +16,7 @@ from optiland.geometries import (
     StandardGeometry,
     StandardGratingGeometry,
 )
+from optiland.physical_apertures import RadialAperture
 
 from .utils import assert_allclose
 
@@ -262,6 +263,34 @@ def test_scale_plane():
     assert isinstance(surface.geometry, Plane)
     assert np.isinf(surface.geometry.radius)
     assert surface.thickness == 10
+
+
+def test_scale_aperture_shared_by_two_surfaces(set_test_backend):
+    """Each surface clips at twice the radius, so the same rays pass."""
+    stop = RadialAperture(4)
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, radius=50, thickness=6, material="N-BK7", is_stop=True, aperture=stop
+    )
+    lens.surfaces.add(index=2, radius=-80, thickness=60, aperture=stop)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+
+    def passed():
+        rays = lens.trace(0, 0, 0.55, 16, "uniform")
+        return be.to_numpy(rays.i) > 0
+
+    before = passed()
+    assert 0 < before.sum() < before.size
+    lens.updater.scale_system(2.0)
+
+    assert lens.surfaces[1].aperture.r_max == 8
+    assert lens.surfaces[2].aperture.r_max == 8
+    assert np.array_equal(passed(), before)
 
 
 def test_scale_plane_grating():

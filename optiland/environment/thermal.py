@@ -494,7 +494,7 @@ def optic_at_temperature(
         if surface.mirror_thickness is not None:
             surface.mirror_thickness *= geometry_factors[index]
         if surface.aperture is not None:
-            surface.aperture.scale(geometry_factors[index])
+            surface.aperture = surface.aperture.scaled(geometry_factors[index])
 
     for index, thickness in enumerate(new_thicknesses):
         if thickness is None or math.isinf(thickness):
