@@ -14,9 +14,27 @@ Kramer Harrison, 2024
 from __future__ import annotations
 
 import warnings
+from typing import Any
 
 import optiland.backend as be
+from optiland.geometries.sag_error import _design_geometry
 from optiland.utils import get_attr_by_path, set_attr_by_path
+
+
+def _copy_coefficients(coefficients: Any) -> Any:
+    """Copy a coefficient list or array, keeping the autograd graph.
+
+    Coefficients are edited in place, so two surfaces must not share them.
+
+    Args:
+        coefficients: A list, a NumPy array or a Torch tensor.
+
+    Returns:
+        A copy of the same type.
+    """
+    if be.is_torch_tensor(coefficients):
+        return coefficients.clone()
+    return coefficients.copy()
 
 
 class PickupManager:
@@ -59,8 +77,9 @@ class PickupManager:
             source_surface_idx (int): The index of the source surface in the
                 optic's surface group.
             attr_type (str): The type of attribute to be picked up ('radius',
-                'conic', or 'thickness'). Can also be a generic path, where `[i]`
-                should be used to indicate the surface index (e.g.
+                'conic', 'thickness' or 'coefficients'). Can also be a
+                generic path, where `[i]` should be used to indicate the surface
+                index (e.g.
                 `surfaces.surfaces[i].geometry.coefficients`).
             target_surface_idx (int): The index of the target surface in the
                 optic's surface group.
@@ -163,8 +182,9 @@ class Pickup:
         source_surface_idx (int): The index of the source surface in the
             optic's surface group.
         attr_type (str): The type of attribute to be picked up ('radius',
-            'conic', or 'thickness'). Can also be a generic path, where `[i]`
-            should be used to indicate the surface index (e.g.
+            'conic', 'thickness' or 'coefficients'). Can also be a
+            generic path, where `[i]` should be used to indicate the surface
+            index (e.g.
             `surfaces.surfaces[i].geometry.coefficients`).
         target_surface_idx (int): The index of the target surface in the
             optic's surface group.
@@ -239,6 +259,11 @@ class Pickup:
             return be.ravel(
                 self.source_optic.surfaces.get_thickness(self.source_surface_idx)
             )[0]
+        if self.attr_type == "coefficients":
+            geometry = _design_geometry(surface.geometry)
+            if not hasattr(geometry, "coefficients"):
+                raise ValueError("Invalid source attribute")
+            return _copy_coefficients(geometry.coefficients)
 
         # Generic path support
         try:
@@ -264,6 +289,13 @@ class Pickup:
             return
         elif self.attr_type == "thickness":
             self.optic.updater.set_thickness(value, self.target_surface_idx)
+            return
+        elif self.attr_type == "coefficients":
+            surface = self.optic.surfaces[self.target_surface_idx]
+            geometry = _design_geometry(surface.geometry)
+            if not hasattr(geometry, "coefficients"):
+                raise ValueError("Invalid target attribute")
+            geometry.coefficients = value
             return
 
         # Generic path support
