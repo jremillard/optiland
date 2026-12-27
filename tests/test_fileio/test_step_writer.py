@@ -214,8 +214,9 @@ def test_cemented_pieces_share_their_interface(tmp_path):
     step = export(doublet, tmp_path)
 
     names = [step.entities[i] for i in step.ids("PRODUCT")]
-    assert "'lens_0_0'" in names[1]
-    assert "'lens_0_1'" in names[2]
+    assert "'lens_0'" in names[1]
+    assert "'lens_0_0'" in names[2]
+    assert "'lens_0_1'" in names[3]
     interface = []
     for number in (0, 1):
         interface += [
@@ -246,6 +247,38 @@ def test_tilted_lens_is_placed_as_a_whole(set_test_backend, tmp_path):
     assert_allclose(step.numbers(location), start)
     assert_allclose(step.numbers(z_direction), axis)
     assert_allclose(step.numbers(x_direction), [np.cos(ry), 0.0, -np.sin(ry)])
+
+
+@pytest.mark.parametrize("direction", [1.0, -1.0])
+def test_cemented_lens_is_a_subassembly(tmp_path, direction):
+    """Its frame is at the lowest vertex, and the pieces are placed in that frame."""
+    rx, ry = 0.2, -0.1
+    axis = np.array([np.sin(ry) * np.cos(rx), -np.sin(rx), np.cos(ry) * np.cos(rx)])
+    start = np.array([1.5, 3.0, 20.0])
+    rows = []
+    for radius, depth, glass in (
+        (60.0, 0.0, "N-BK7"),
+        (-45.0, 6.0, "N-SF5"),
+        (-130.0, 8.5, "air"),
+    ):
+        point = dict(zip("xyz", start + direction * depth * axis, strict=True))
+        tilt = {"rx": rx, "ry": ry, "aperture": 24.0}
+        rows.append({"radius": radius * direction, "material": glass, **point, **tilt})
+    step = export(make_lens(*rows), tmp_path)
+
+    # In the order of the file: both pieces in the lens, then the lens in the system.
+    offsets = []
+    for move in step.ids("ITEM_DEFINED_TRANSFORMATION"):
+        target = step.refs(move)[1]
+        offsets.append(step.origin(target))
+        normal = step.numbers(step.refs(target)[1])
+        assert_allclose(normal, axis if len(offsets) == 3 else [0, 0, 1], atol=1e-12)
+    depths, base = ([0.0, 6.0], 0.0) if direction > 0 else ([2.5, 0.0], -8.5)
+    expected = [[0, 0, depths[0]], [0, 0, depths[1]], start + base * axis]
+    assert_allclose(np.array(offsets), np.array(expected), atol=1e-12)
+
+    usages = [step.refs(i) for i in step.ids("NEXT_ASSEMBLY_USAGE_OCCURRENCE")]
+    assert usages[0][0] == usages[1][0] == usages[2][1]  # pieces in the lens
 
 
 def test_surface_that_cannot_reach_the_rim_gets_a_flat_ring(tmp_path):
@@ -373,8 +406,10 @@ def test_names_match_the_python_side(tmp_path):
     assert products == [
         "DoubleGauss",
         "lens_0",
+        "lens_1",
         "lens_1_0",
         "lens_1_1",
+        "lens_2",
         "lens_2_0",
         "lens_2_1",
         "lens_3",
@@ -401,11 +436,13 @@ def test_glass_name_becomes_the_part_name(tmp_path):
     lens = DoubleGauss()
     lens.surfaces[1].glass_name = "front"
     lens.surfaces[4].glass_name = "flint"
-    names = ["front", "lens_1_0", "flint", "lens_2_0", "lens_2_1", "lens_3"]
+    names = ["front", "lens_1", "lens_1_0", "flint"]
+    names += ["lens_2", "lens_2_0", "lens_2_1", "lens_3"]
     assert part_names(export(lens, tmp_path)) == names
 
     lens.updater.flip()
-    names = ["lens_0", "lens_1_0", "lens_1_1", "flint", "lens_2_1", "front"]
+    names = ["lens_0", "lens_1", "lens_1_0", "lens_1_1"]
+    names += ["lens_2", "flint", "lens_2_1", "front"]
     assert part_names(export(lens, tmp_path)) == names
 
 

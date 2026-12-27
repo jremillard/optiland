@@ -5,6 +5,9 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, NamedTuple
 
+import numpy as np
+
+from optiland.fileio.step._bodies import Body, Lens
 from optiland.fileio.step._part21 import (
     DERIVED,
     FALSE,
@@ -21,7 +24,9 @@ from optiland.fileio.step._profile import PlaneProfile, SphereProfile, SplinePro
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from optiland.fileio.step._bodies import Body, Face
+    from numpy.typing import NDArray
+
+    from optiland.fileio.step._bodies import Face
 
 _SCHEMA = "AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }"
 _UNCERTAINTY = 1e-7
@@ -227,15 +232,24 @@ def add_frame(
     )
 
 
+class _Component(NamedTuple):
+    """A part or an assembly in the file."""
+
+    name: str
+    definition: Ref
+    representation: Ref
+    origin: Ref
+
+
 class StepModel:
-    """An assembly of glass bodies as a STEP AP214 file.
+    """An assembly of lenses as a STEP AP214 file.
 
     Args:
         name: Name of the assembly.
-        bodies: The glass bodies.
+        lenses: The lenses.
     """
 
-    def __init__(self, name: str, bodies: Sequence[Body]) -> None:
+    def __init__(self, name: str, lenses: Sequence[Lens]) -> None:
         self._name = name
         self._file = Part21File()
         self._application = self._file.add(
@@ -251,20 +265,12 @@ class StepModel:
         )
         self._context = self._geometric_context()
         self._density_unit = self._gram_per_cubic_centimetre()
-        origin = self._origin()
-        targets = [
-            add_frame(self._file, b.position, b.rotation[:, 2], b.rotation[:, 0])
-            for b in bodies
-        ]
-        assembly = self._file.add(
-            "SHAPE_REPRESENTATION", name, [origin, *targets], self._context
+        self._products: list[Ref] = []
+        self._placements = 0
+        self._assembly(name, lenses, np.zeros(3), np.eye(3))
+        self._file.add(
+            "PRODUCT_RELATED_PRODUCT_CATEGORY", "part", OMITTED, self._products
         )
-        products = []
-        root, product = self._product(name, "", assembly)
-        products.append(product)
-        for number, (body, target) in enumerate(zip(bodies, targets, strict=True), 1):
-            products.append(self._part(body, target, number, assembly, root))
-        self._file.add("PRODUCT_RELATED_PRODUCT_CATEGORY", "part", OMITTED, products)
 
     def text(self) -> str:
         """Return the contents of the STEP file."""
@@ -304,13 +310,12 @@ class StepModel:
             ("REPRESENTATION_CONTEXT", "", "3D"),
         )
 
-    def _product(
-        self, name: str, description: str, representation: Ref
-    ) -> tuple[Ref, Ref]:
-        """Add a product with its shape. Return its definition and the product."""
+    def _product(self, name: str, representation: Ref) -> Ref:
+        """Add a product with its shape. Return its definition."""
         file = self._file
         context = file.add("PRODUCT_CONTEXT", "", self._application, "mechanical")
-        product = file.add("PRODUCT", name, name, description, [context])
+        product = file.add("PRODUCT", name, name, "", [context])
+        self._products.append(product)
         formation = file.add("PRODUCT_DEFINITION_FORMATION", "", "", product)
         design = file.add(
             "PRODUCT_DEFINITION_CONTEXT", "part definition", self._application, "design"
@@ -318,7 +323,7 @@ class StepModel:
         definition = file.add("PRODUCT_DEFINITION", "design", "", formation, design)
         shape = file.add("PRODUCT_DEFINITION_SHAPE", "", "", definition)
         file.add("SHAPE_DEFINITION_REPRESENTATION", shape, representation)
-        return definition, product
+        return definition
 
     def _add_material(self, body: Body, definition: Ref) -> None:
         """Attach the material name and density to a part.
@@ -363,37 +368,85 @@ class StepModel:
         ]
         return file.add("DERIVED_UNIT", elements)
 
-    def _part(
-        self, body: Body, target: Ref, number: int, assembly: Ref, root: Ref
-    ) -> Ref:
-        """Add one body as a part, placed at *target* in the assembly."""
-        file = self._file
-        name = body.name
+    def _assembly(
+        self,
+        name: str,
+        children: Sequence[Lens | Body],
+        position: NDArray[np.floating],
+        rotation: NDArray[np.floating],
+    ) -> _Component:
+        """Add an assembly of lenses, or of the cemented pieces of one lens.
+
+        Args:
+            name: Name of the assembly.
+            children: What it holds.
+            position: Origin of its frame in the global frame.
+            rotation: Rotation matrix from its frame to the global frame.
+        """
+        placed = [
+            child.base if isinstance(child, Lens) else child for child in children
+        ]
+        targets = []
+        for body in placed:
+            turn = rotation.T @ body.rotation
+            shift = rotation.T @ (body.position - position)
+            targets.append(add_frame(self._file, shift, turn[:, 2], turn[:, 0]))
         origin = self._origin()
-        solid = _Solid(file, body)
-        representation = file.add(
+        representation = self._file.add(
+            "SHAPE_REPRESENTATION", name, [origin, *targets], self._context
+        )
+        definition = self._product(name, representation)
+        assembly = _Component(name, definition, representation, origin)
+        for child, body, target in zip(children, placed, targets, strict=True):
+            if isinstance(child, Body):
+                component = self._part(child)
+            elif len(child.pieces) == 1:
+                component = self._part(body)
+            else:
+                component = self._assembly(
+                    child.name, child.pieces, body.position, body.rotation
+                )
+            self._place(component, assembly, target)
+        return assembly
+
+    def _part(self, body: Body) -> _Component:
+        """Add one piece of glass as a part."""
+        origin = self._origin()
+        solid = _Solid(self._file, body)
+        representation = self._file.add(
             "ADVANCED_BREP_SHAPE_REPRESENTATION",
-            name,
+            body.name,
             [origin, solid.ref],
             self._context,
         )
-        definition, product = self._product(name, "", representation)
+        definition = self._product(body.name, representation)
         self._add_material(body, definition)
+        return _Component(body.name, definition, representation, origin)
+
+    def _place(self, component: _Component, assembly: _Component, target: Ref) -> None:
+        """Put *component* in *assembly*, with its origin at *target*."""
+        file = self._file
+        self._placements += 1
         usage = file.add(
             "NEXT_ASSEMBLY_USAGE_OCCURRENCE",
-            str(number),
-            name,
+            str(self._placements),
+            component.name,
             "",
-            root,
-            definition,
+            assembly.definition,
+            component.definition,
             OMITTED,
         )
         occurrence = file.add("PRODUCT_DEFINITION_SHAPE", "", "", usage)
-        move = file.add("ITEM_DEFINED_TRANSFORMATION", "", "", origin, target)
+        move = file.add("ITEM_DEFINED_TRANSFORMATION", "", "", component.origin, target)
         relationship = file.add_complex(
-            ("REPRESENTATION_RELATIONSHIP", "", "", representation, assembly),
+            (
+                "REPRESENTATION_RELATIONSHIP",
+                "",
+                "",
+                component.representation,
+                assembly.representation,
+            ),
             ("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION", move),
             ("SHAPE_REPRESENTATION_RELATIONSHIP",),
         )
         file.add("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION", relationship, occurrence)
-        return product

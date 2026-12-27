@@ -25,10 +25,13 @@ extra dependencies.
    save_step_file(lens, "lens.step")
    save_step_file(lens, "first.step", elements=[0], diameters={0: 25.4})
 
-The file is an assembly with one part per piece of glass. ``lens_0`` is element 0,
-``lens_1_0`` is the first piece of a cemented element 1, and the face ``surface_3`` is
-``lens.surfaces[3]``. Each part has its glass and, where the catalog gives it, its
-density as STEP material properties.
+The file is an assembly of the lenses. A single lens is a part, and a cemented doublet or
+triplet is a subassembly with one part per piece of glass. Each has its own coordinate
+system, with the origin at the vertex of its first surface and z along the optical axis.
+
+``lens_0`` is element 0, ``lens_1_0`` is the first piece of a cemented element 1, and the
+face ``surface_3`` is ``lens.surfaces[3]``. Each part has its glass and, where the catalog
+gives it, its density as STEP material properties.
 
 To choose the name of a part, set ``glass_name`` on the surface where its glass starts. The
 name is saved with the lens and moves with the glass when the lens is flipped:

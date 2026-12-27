@@ -112,6 +112,25 @@ class Body:
     rotation: NDArray[np.floating]
 
 
+@dataclass(frozen=True)
+class Lens:
+    """A lens element: one piece of glass, or several that are cemented together.
+
+    Attributes:
+        name: Name by position, such as ``lens_1``.
+        pieces: The pieces of glass, in the order of the surfaces.
+    """
+
+    name: str
+    pieces: list[Body]
+
+    @property
+    def base(self) -> Body:
+        """The piece at the lowest z along the axis. Its frame is that of the lens."""
+        axis = self.pieces[0].rotation[:, 2]
+        return min(self.pieces, key=lambda piece: float(piece.position @ axis))
+
+
 def _axial_positions(element: LensElement) -> list[float]:
     """Return the vertices of *element* along the axis of its first surface."""
     origin, rotation = surface_placement(element.surfaces[0])
@@ -337,8 +356,8 @@ def _material_name(material: BaseMaterial) -> str:
     return f"n={name}" if name[:1].isdigit() else name
 
 
-def _build_bodies(sized: _SizedElement) -> list[Body]:
-    """Return the glass pieces of one element, one per cemented component."""
+def _build_lens(sized: _SizedElement) -> Lens:
+    """Return the solids of one element, with one piece per cemented component."""
     element, vertices = sized.element, sized.vertices
     rings = [c.radius if c else sized.rim for c in sized.chamfers]
     # A wide chamfer can take away the whole flat ring and some of the surface.
@@ -361,16 +380,17 @@ def _build_bodies(sized: _SizedElement) -> list[Body]:
             name=f"surface_{element.surface_indices[j]}",
         )
 
-    bodies = []
+    name = f"lens_{sized.index}"
+    pieces = []
     for i in range(element.num_components):
         # After a mirror, light runs toward -z and the second surface is lower.
         low, high = sorted((i, i + 1), key=lambda j: vertices[j])
         position, rotation = surface_placement(element.surfaces[low])
         suffix = f"_{i}" if element.is_cemented else ""
         glass = element.glass_materials[i]
-        bodies.append(
+        pieces.append(
             Body(
-                name=f"lens_{sized.index}{suffix}",
+                name=f"{name}{suffix}",
                 glass_name=element.surfaces[i].glass_name,
                 material=_material_name(glass),
                 density=glass.density,
@@ -381,17 +401,19 @@ def _build_bodies(sized: _SizedElement) -> list[Body]:
                 rotation=rotation,
             )
         )
-    return bodies
+    return Lens(name, pieces)
 
 
-def _with_part_names(bodies: list[Body]) -> list[Body]:
-    """Return *bodies* with the names from the user where there are any.
+def _with_part_names(lenses: list[Lens]) -> list[Lens]:
+    """Return *lenses* with the names from the user where there are any.
 
     CAD programs may merge parts of the same name, so a name that is already in
     use gets the name by position as well.
     """
-    taken = Counter(body.glass_name for body in bodies if body.glass_name)
-    taken.update(body.name for body in bodies)
+    taken: Counter[str | None] = Counter()
+    for lens in lenses:
+        names = {lens.name, *(piece.name for piece in lens.pieces)}
+        taken.update([*names, *(piece.glass_name for piece in lens.pieces)])
 
     def part_name(body: Body) -> str:
         if not body.glass_name or body.glass_name == body.name:
@@ -400,7 +422,10 @@ def _with_part_names(bodies: list[Body]) -> list[Body]:
             return body.glass_name
         return f"{body.glass_name} ({body.name})"
 
-    return [replace(body, name=part_name(body)) for body in bodies]
+    return [
+        replace(lens, pieces=[replace(p, name=part_name(p)) for p in lens.pieces])
+        for lens in lenses
+    ]
 
 
 def _chamfer_widths(
@@ -426,13 +451,13 @@ def _chamfer_widths(
     return widths
 
 
-def optic_bodies(
+def optic_lenses(
     optic: Optic,
     elements: Sequence[int] | None,
     diameters: Mapping[int, float] | None,
     chamfers: Mapping[int, float] | float | None,
-) -> list[Body]:
-    """Return the glass bodies of *optic*.
+) -> list[Lens]:
+    """Return the lenses of *optic* as solids.
 
     Args:
         optic: The optic.
@@ -463,4 +488,4 @@ def optic_bodies(
     for first, second in zip(sized, sized[1:], strict=False):
         if second.index == first.index + 1:
             _warn_about_collision(first, second)
-    return _with_part_names([body for item in sized for body in _build_bodies(item)])
+    return _with_part_names([_build_lens(item) for item in sized])

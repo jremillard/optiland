@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from optiland.fileio.base import BaseOpticWriter
-from optiland.fileio.step._bodies import optic_bodies
+from optiland.fileio.step._bodies import optic_lenses
 from optiland.fileio.step._model import StepModel
 from optiland.optic import Optic
 
@@ -28,9 +28,11 @@ def save_step_file(
 ) -> None:
     """Export the lenses of an Optic as solid bodies to a STEP file.
 
-    The file (AP214, in mm) is an assembly with one part per piece of glass, so a
-    cemented doublet gives two parts. They sit at their global positions, including
-    tilts and decenters of whole lenses.
+    The file (AP214, in mm) is an assembly of the lenses at their global positions,
+    including tilts and decenters. A single lens is a part. A cemented doublet or
+    triplet is a subassembly with one part per piece of glass. Every part and
+    subassembly has its own coordinate system, with the origin at the vertex of its
+    first surface (the one at the lowest z) and z along the optical axis.
 
     Names match the Python side. The assembly has the name of the optic, or else
     of its class. ``lens_1`` is the lens with index 1 in *elements*, and
@@ -71,9 +73,9 @@ def save_step_file(
             chamfer width is invalid, a lens has no room for a requested chamfer, or
             the surfaces of a lens meet inside its diameter.
     """
-    bodies = optic_bodies(optic, elements, diameters, chamfers)
+    lenses = optic_lenses(optic, elements, diameters, chamfers)
     path = Path(filepath)
-    text = StepModel(_assembly_name(optic) or path.stem, bodies).text()
+    text = StepModel(_assembly_name(optic) or path.stem, lenses).text()
     path.write_text(text, encoding="ascii", newline="\n")
 
 
