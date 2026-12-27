@@ -210,7 +210,7 @@ class Surface(ObserverMixin):
 
     def flip(self):
         """Flips the surface, swapping materials and reversing geometry."""
-        self.material_post = self.previous_surface.material_post
+        self.material_post = _turned_medium(self.previous_surface, self)
         self.geometry.flip()
 
         # Re-create the interaction model with flipped properties
@@ -461,3 +461,16 @@ class Surface(ObserverMixin):
         interaction_model.parent_surface = surface
         surface.thickness = data.get("thickness", 0.0)
         return surface
+
+
+def _turned_medium(front: Surface, back: Surface) -> BaseMaterial:
+    """Returns the medium between two surfaces as it is after turning it around.
+
+    Args:
+        front: The surface where the medium starts, at its position before the flip.
+        back: The surface where the medium ends, at its position before the flip.
+
+    Returns:
+        The material whose origin is at the vertex of ``back``.
+    """
+    return front.material_post.flipped(back.geometry.cs.z - front.geometry.cs.z)
