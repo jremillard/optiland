@@ -1,7 +1,12 @@
 from __future__ import annotations
 
+import numpy as np
+import pytest
+
 import optiland.backend as be
 from optiland import scatter
+from optiland.materials import IdealMaterial
+from optiland.optic import Optic
 from optiland.rays import RealRays
 
 
@@ -180,3 +185,61 @@ class TestGaussianBSDF:
         mag = rays_out.L**2 + rays_out.M**2 + rays_out.N**2
         assert be.allclose(mag, 1)
         assert isinstance(rays_out, RealRays)
+
+
+class TestScatterSide:
+    """Scattered rays leave to the side the surface refracts or reflects to."""
+
+    # One object for all cases: numba compiles anew for each GaussianBSDF.
+    FAINT = scatter.GaussianBSDF(1e-9)
+
+    @staticmethod
+    def _trace(radius, bsdf, mirror, folded):
+        """Trace one scattering surface, optionally after a fold mirror,
+        and return the direction cosines behind it."""
+        sign = -1 if folded else 1
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        if folded:
+            lens.surfaces.add(index=1, thickness=-50, material="mirror")
+        else:
+            lens.surfaces.add(index=1, thickness=50)
+        lens.surfaces.add(
+            index=2,
+            radius=radius,
+            thickness=-100 * sign if mirror else 100 * sign,
+            material="mirror" if mirror else IdealMaterial(1.5),
+            is_stop=True,
+            bsdf=bsdf,
+        )
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 20)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=5)
+        lens.wavelengths.add(0.55, is_primary=True)
+        lens.trace(0, 1, 0.55, num_rays=6, distribution="hexapolar")
+        group = lens.surfaces
+        return np.stack([group.L[2], group.M[2], group.N[2]])
+
+    @pytest.mark.parametrize("folded", [False, True])
+    @pytest.mark.parametrize("mirror", [False, True])
+    @pytest.mark.parametrize("radius", [np.inf, 200.0, -200.0])
+    def test_vanishing_scatter_changes_nothing(self, radius, mirror, folded):
+        expected = self._trace(radius, None, mirror, folded)
+        actual = self._trace(radius, self.FAINT, mirror, folded)
+        np.testing.assert_allclose(actual, expected, atol=1e-7)
+
+    @pytest.mark.parametrize("mirror", [False, True])
+    @pytest.mark.parametrize("radius", [np.inf, 200.0, -200.0])
+    def test_lambertian_stays_on_the_outgoing_side(self, radius, mirror):
+        # On average, as the surface is slightly tilted against the axis.
+        N = self._trace(radius, scatter.LambertianBSDF(), mirror, False)[2]
+        assert np.mean(N) * (-1 if mirror else 1) > 0.4
+
+    @pytest.mark.parametrize("sign", [1.0, -1.0])
+    def test_side_does_not_depend_on_the_normal_sign(self, sign):
+        ray = np.array([0.1, -0.3, np.sqrt(0.9)])
+        normal = sign * np.array([0.2, 0.1, np.sqrt(0.95)])
+        for _ in range(200):
+            s = scatter.scatter(*ray, *normal, scatter.get_point_lambertian)
+            assert np.dot(s, normal) * sign >= 0

@@ -68,6 +68,9 @@ def func_wrapper(func, *args):  # pragma: no cover
 def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
     """Generate a scattered vector in the global coordinate system.
 
+    The scattered vector leaves the surface to the same side as the given ray,
+    whichever way the normal points.
+
     Args:
         L (float): x-component of ray direction cosines.
         M (float): y-component of ray direction cosines.
@@ -86,6 +89,11 @@ def scatter(L, M, N, nx, ny, nz, get_point):  # pragma: no cover
         x, y = get_point()
         n = np.array((nx, ny, nz))
         r = np.array((L, M, N))
+
+        # The normal of a geometry may point to either side. Scatter to the side
+        # that the refracted or reflected ray leaves to.
+        if np.dot(n, r) < 0:
+            n = -n
 
         # Arbitrary vector to use as a reference for the cross product
         arbitrary_vector = np.array((1, 0, 0)) if L < 0.999 else np.array((0, 1, 0))
