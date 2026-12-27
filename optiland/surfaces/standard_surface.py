@@ -214,13 +214,13 @@ class Surface(ObserverMixin):
         self.material_post = self.previous_surface.material_post
         self.geometry.flip()
 
-        # Re-create the interaction model with flipped properties
-        self.interaction_model.flip()
-
-        if hasattr(coating := self.interaction_model.coating, "flip"):
-            # A copy: surfaces that share one coating object would each flip it.
-            self.interaction_model.coating = coating = copy.copy(coating)
-            coating.flip()
+        model = self.interaction_model
+        model.flip()
+        # A mirror is always met on its coated side. Otherwise turn a copy round, as
+        # surfaces that share one coating object would each flip it.
+        if not model.is_reflective and hasattr(model.coating, "flip"):
+            model.coating = copy.copy(model.coating)
+            model.coating.flip()
 
         self.reset()
 
