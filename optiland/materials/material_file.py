@@ -496,9 +496,12 @@ class MaterialFile(BaseMaterial):
         return self._thermal_expansion
 
     def _parse_density(self, data: dict) -> None:
-        """Parse the density. Missing or malformed data leaves it as None."""
+        """Parse the density. Missing or malformed data leaves it as None.
+
+        Some catalog files hold exactly 1.0 as a filler. No glass is that light.
+        """
         value = strip_unit((data.get("SPECS") or {}).get("density"))
-        if value is not None and math.isfinite(value) and value > 0:
+        if value is not None and math.isfinite(value) and value > 1.0:
             self._density = value
 
     @property

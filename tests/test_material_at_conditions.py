@@ -181,6 +181,8 @@ def test_density_is_forwarded(set_test_backend):
     assert MaterialAtConditions(glass, 40.0).density == 2.51
     assert OffsetMaterial(glass, delta_nd=1e-4).density == 2.51
     assert MaterialAtConditions(IdealMaterial(1.5), 40.0).density is None
+    # The catalog file holds 1.0 g/cm³ as a filler.
+    assert Material("KZFH1", catalog="hikari").density is None
 
 
 def test_thermal_expansion_is_forwarded(set_test_backend):
