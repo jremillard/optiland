@@ -16,6 +16,7 @@ from functools import lru_cache
 import yaml
 
 import optiland.backend as be
+from optiland.materials._glass_spec_parser import strip_unit
 from optiland.materials.base import BaseMaterial
 from optiland.materials.dispersion import evaluate_formula
 from optiland.materials.rii import decode_formula, decode_table
@@ -91,6 +92,7 @@ class MaterialFile(BaseMaterial):
         self._formula_wavelength_range = None
         self._t0 = None
         self._thermal_expansion = None
+        self._density = None
         self.reference_data = None
 
         self.formula_map = {
@@ -423,6 +425,7 @@ class MaterialFile(BaseMaterial):
 
         self._parse_thermal_dispersion(data)
         self._parse_thermal_expansion(data)
+        self._parse_density(data)
         self._parse_reference(data)
 
     def _parse_sub_data(self, sub_data: dict) -> None:
@@ -491,6 +494,20 @@ class MaterialFile(BaseMaterial):
         ``None`` means the file has no usable CTE data, not that the CTE is zero.
         """
         return self._thermal_expansion
+
+    def _parse_density(self, data: dict) -> None:
+        """Parse the density. Missing or malformed data leaves it as None."""
+        value = strip_unit((data.get("SPECS") or {}).get("density"))
+        if value is not None and math.isfinite(value) and value > 0:
+            self._density = value
+
+    @property
+    def density(self) -> float | None:
+        """Mass density from the material file, in g/cm³.
+
+        ``None`` means the file has no usable density.
+        """
+        return self._density
 
     def _parse_reference(self, data: dict) -> None:
         """Parse optional reference information."""

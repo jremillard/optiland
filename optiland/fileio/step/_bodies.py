@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-import optiland.backend as be
 from optiland.fileio.step._profile import (
     Profile,
     build_profile,
@@ -25,6 +24,7 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from optiland.iso10110.elements import LensElement
+    from optiland.materials import BaseMaterial
     from optiland.optic import Optic
     from optiland.surfaces.standard_surface import Surface
 
@@ -41,12 +41,14 @@ class Face:
         edge: Semi-diameter of the optical surface. If it is less than the
             semi-diameter of the body, a flat ring fills the rest.
         rim: z where the optical surface ends, in the body frame.
+        name: Name of the surface, such as ``surface_3``.
     """
 
     profile: Profile
     vertex: float
     edge: float
     rim: float
+    name: str
 
 
 @dataclass(frozen=True)
@@ -55,14 +57,14 @@ class _SizedElement:
 
     Attributes:
         element: The lens element.
-        number: One-based number of the element.
+        index: Zero-based index of the element.
         vertices: Vertex of each surface along the axis of the first one.
         edges: Semi-diameter up to which each surface keeps its optical shape.
         rim: Mechanical semi-diameter.
     """
 
     element: LensElement
-    number: int
+    index: int
     vertices: list[float]
     edges: list[float]
     rim: float
@@ -73,8 +75,9 @@ class Body:
     """One piece of glass, described in the frame of its lower-z face.
 
     Attributes:
-        name: Part name, such as ``L2a``.
-        glass: Name of the glass.
+        name: Part name, such as ``lens_1_0``.
+        material: Name of the glass.
+        density: Density of the glass in g/cm³, or None if it is unknown.
         semi_diameter: Mechanical semi-diameter.
         front: Face at lower z in the body frame.
         rear: Face at higher z in the body frame.
@@ -83,7 +86,8 @@ class Body:
     """
 
     name: str
-    glass: str
+    material: str
+    density: float | None
     semi_diameter: float
     front: Face
     rear: Face
@@ -204,17 +208,8 @@ def _optical_edges(
     )
 
 
-def _glass_name(surface: Surface) -> str:
-    material = surface.material_post
-    name = getattr(material, "name", None)
-    if name:
-        return str(name)
-    index = float(np.ravel(be.to_numpy(be.array(material.n(0.5876))))[0])
-    return f"n={index:.5g}"
-
-
 def _size_element(
-    optic: Optic, element: LensElement, number: int, diameter: float | None
+    optic: Optic, element: LensElement, position: int, diameter: float | None
 ) -> _SizedElement:
     """Settle the size of an element, by default the largest clear diameter."""
     vertices = _axial_positions(element)
@@ -231,7 +226,7 @@ def _size_element(
                 f"Surface {index} ({surface.geometry}) is not rotationally "
                 "symmetric. STEP export does not support freeform surfaces yet."
             )
-    return _SizedElement(element, number, vertices, edges, rim)
+    return _SizedElement(element, position, vertices, edges, rim)
 
 
 def _warn_about_collision(first: _SizedElement, second: _SizedElement) -> None:
@@ -255,10 +250,16 @@ def _warn_about_collision(first: _SizedElement, second: _SizedElement) -> None:
     )
     if np.min(gap * np.sign(distance)) < -_ALIGNMENT:
         warnings.warn(
-            f"Lenses L{first.number} and L{second.number} overlap near their edges "
-            "in the STEP model. Set apertures or pass smaller diameters.",
+            f"lens_{first.index} and lens_{second.index} overlap near their edges in "
+            "the STEP model. Set apertures or pass smaller diameters.",
             stacklevel=4,
         )
+
+
+def _material_name(material: BaseMaterial) -> str:
+    """Return the glass name. A glass known by its index only starts with "n="."""
+    name = material.display_name
+    return f"n={name}" if name[:1].isdigit() else name
 
 
 def _build_bodies(sized: _SizedElement, tolerance: float) -> list[Body]:
@@ -276,6 +277,7 @@ def _build_bodies(sized: _SizedElement, tolerance: float) -> list[Body]:
             Face(
                 profile=profiles[j],
                 vertex=vertices[j] - vertices[low],
+                name=f"surface_{element.surface_indices[j]}",
                 edge=edges[j],
                 rim=vertices[j]
                 - vertices[low]
@@ -284,11 +286,13 @@ def _build_bodies(sized: _SizedElement, tolerance: float) -> list[Body]:
             for j in (low, high)
         )
         position, rotation = surface_placement(element.surfaces[low])
-        suffix = chr(ord("a") + i) if element.is_cemented else ""
+        suffix = f"_{i}" if element.is_cemented else ""
+        glass = element.glass_materials[i]
         bodies.append(
             Body(
-                name=f"L{sized.number}{suffix}",
-                glass=_glass_name(element.surfaces[i]),
+                name=f"lens_{sized.index}{suffix}",
+                material=_material_name(glass),
+                density=glass.density,
                 semi_diameter=sized.rim,
                 front=front,
                 rear=rear,
@@ -328,10 +332,10 @@ def optic_bodies(
         if not diameter > 0:
             raise ValueError(f"The diameter of element {index} must be positive.")
     sized = [
-        _size_element(optic, found[index], index + 1, diameters.get(index))
+        _size_element(optic, found[index], index, diameters.get(index))
         for index in chosen
     ]
     for first, second in zip(sized, sized[1:], strict=False):
-        if second.number == first.number + 1:
+        if second.index == first.index + 1:
             _warn_about_collision(first, second)
     return [body for item in sized for body in _build_bodies(item, tolerance)]

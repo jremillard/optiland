@@ -101,6 +101,11 @@ class MaterialAtConditions(BaseMaterial):
         return self._material.thermal_expansion
 
     @property
+    def density(self) -> float | None:
+        """The wrapped material's density, in g/cm³, not adjusted for the conditions."""
+        return self._material.density
+
+    @property
     def display_name(self) -> str:
         """The wrapped material's name with the conditions."""
         return (

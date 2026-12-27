@@ -25,9 +25,13 @@ extra dependencies.
    save_step_file(lens, "lens.step")
    save_step_file(lens, "first.step", elements=[0], diameters={0: 25.4})
 
-The file is an assembly with one part per piece of glass. Planes, spheres and conics
-are exact, and other rotationally symmetric surfaces are splines within 1 nm of the
-sag by default. Lens diameters come from the apertures on the surfaces. Without one,
+The file is an assembly with one part per piece of glass. ``lens_0`` is element 0,
+``lens_1_0`` is the first piece of a cemented element 1, and the face ``surface_3`` is
+``lens.surfaces[3]``. Each part has its glass and, where the catalog gives it, its
+density as STEP material properties.
+
+Planes, spheres and conics are exact, and other rotationally symmetric surfaces are
+splines within 1 nm of the sag by default. Lens diameters come from the apertures on the surfaces. Without one,
 the lens is just wide enough for the traced beam, with no mounting margin, so set
 apertures or pass ``diameters`` for parts that will be made.
 

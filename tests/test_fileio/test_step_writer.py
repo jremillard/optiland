@@ -17,6 +17,7 @@ from scipy.interpolate import BSpline
 import optiland.backend as be
 from optiland.fileio.step import StepWriter, save_step_file
 from optiland.fileio.step._part21 import encode_real, encode_string
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.physical_apertures import RectangularAperture
 from optiland.samples.objectives import CookeTriplet, DoubleGauss, WideAngle170FOV
@@ -214,8 +215,8 @@ def test_cemented_pieces_share_their_interface(tmp_path):
     step = export(doublet, tmp_path)
 
     names = [step.entities[i] for i in step.ids("PRODUCT")]
-    assert "'L1a N-BK7'" in names[1]
-    assert "'L1b SF5'" in names[2]
+    assert "'lens_0_0'" in names[1]
+    assert "'lens_0_1'" in names[2]
     interface = []
     for number in (0, 1):
         interface += [
@@ -290,7 +291,69 @@ def test_elements_and_diameters(tmp_path):
     assert len(step.ids("MANIFOLD_SOLID_BREP")) == 1
     (cylinder,) = step.ids("CYLINDRICAL_SURFACE")
     assert_allclose(step.numbers(cylinder), [9.0])
-    assert "'L3 " in step.entities[step.ids("PRODUCT")[1]]
+    assert "'lens_2'" in step.entities[step.ids("PRODUCT")[1]]
+
+
+def test_names_match_the_python_side(tmp_path):
+    step = export(DoubleGauss(), tmp_path)
+    products = [step.entities[i].split("'")[1] for i in step.ids("PRODUCT")]
+    assert products == [
+        "DoubleGauss",
+        "lens_0",
+        "lens_1_0",
+        "lens_1_1",
+        "lens_2_0",
+        "lens_2_1",
+        "lens_3",
+    ]
+    lens = DoubleGauss()
+    for i in step.ids("ADVANCED_FACE"):
+        name = step.entities[i].split("'")[1]
+        surface = step.refs(i)[-1]
+        if step.entities[surface].startswith("SPHERICAL_SURFACE"):
+            radius = lens.surfaces[int(name.removeprefix("surface_"))].geometry.radius
+            assert_allclose(step.numbers(surface)[-1], abs(float(radius)))
+
+    named = make_singlet()
+    named.name = "My lens"
+    step = export(named, tmp_path)
+    assert "'My lens'" in step.entities[step.ids("PRODUCT")[0]]
+
+
+def _materials(step):
+    """Material name and density in g/cm3 by part name, read from the properties."""
+    found = {}
+    for i in step.ids("PROPERTY_DEFINITION_REPRESENTATION"):
+        prop, representation = step.refs(i)
+        definition = step.refs(prop)[0]
+        formation = step.refs(definition)[0]
+        product = step.refs(formation)[0]
+        part = step.entities[product].split("'")[1]
+        item = step.refs(representation)[0]
+        kind = step.entities[prop].split("'")[3]
+        if kind == "density":
+            value = step.numbers(item)[0]
+            powers = {}
+            for element in step.refs(step.refs(item)[0]):
+                unit = step.entities[step.refs(element)[0]]
+                powers["GRAM" if "GRAM" in unit else "CENTI"] = step.numbers(element)
+            assert powers == {"GRAM": [1.0], "CENTI": [-3.0]}
+        else:
+            value = step.entities[item].split("'")[1]
+        found.setdefault(part, {})[kind] = value
+    return found
+
+
+def test_material_and_density(tmp_path):
+    materials = _materials(export(make_singlet(), tmp_path))
+    assert materials == {"lens_0": {"material name": "N-BK7", "density": 2.51}}
+
+
+def test_material_without_density(tmp_path):
+    lens = make_singlet()
+    lens.surfaces.surfaces[1].material_post = IdealMaterial(1.5)
+    materials = _materials(export(lens, tmp_path))
+    assert materials == {"lens_0": {"material name": "n=1.5"}}
 
 
 def test_no_glass_left_at_the_edge(tmp_path):
@@ -349,7 +412,7 @@ def test_overlapping_neighbours_warn(tmp_path):
         {"radius": 60.0, "thickness": 3.0, "material": "N-BK7", "aperture": 24.0},
         {"thickness": 50.0, "aperture": 24.0},
     )
-    with pytest.warns(UserWarning, match="L1 and L2 overlap"):
+    with pytest.warns(UserWarning, match="lens_0 and lens_1 overlap"):
         export(lens, tmp_path)
 
 

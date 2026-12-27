@@ -12,11 +12,10 @@ from typing import TYPE_CHECKING
 from optiland.fileio.base import BaseOpticWriter
 from optiland.fileio.step._bodies import optic_bodies
 from optiland.fileio.step._model import StepModel
+from optiland.optic import Optic
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-
-    from optiland.optic import Optic
 
 
 def save_step_file(
@@ -30,9 +29,14 @@ def save_step_file(
     """Export the lenses of an Optic as solid bodies to a STEP file.
 
     The file (AP214, in mm) is an assembly with one part per piece of glass, so a
-    cemented doublet gives two parts. Parts are named ``L1``, ``L2a``, ``L2b`` and
-    so on, followed by the glass. They sit at their global positions, including
+    cemented doublet gives two parts. They sit at their global positions, including
     tilts and decenters of whole lenses.
+
+    Names match the Python side. The assembly has the name of the optic, or else
+    of its class. ``lens_1`` is the lens with index 1 in *elements*, ``lens_1_0`` is
+    the first piece of it if it is cemented, and the face ``surface_3`` is
+    ``optic.surfaces[3]``. Each part has its glass as the STEP material, with the
+    density if the glass has one.
 
     Planes, spheres and conics are exact. Other rotationally symmetric surfaces
     are splines that follow the sag to *tolerance*. Every element is a plain
@@ -61,8 +65,15 @@ def save_step_file(
         raise ValueError("The tolerance must be positive.")
     bodies = optic_bodies(optic, elements, diameters, tolerance)
     path = Path(filepath)
-    text = StepModel(optic.name or path.stem, bodies).text()
+    text = StepModel(_assembly_name(optic) or path.stem, bodies).text()
     path.write_text(text, encoding="ascii", newline="\n")
+
+
+def _assembly_name(optic: Optic) -> str | None:
+    """Return the name of the optic, or of its class if that says more than Optic."""
+    if optic.name:
+        return optic.name
+    return None if type(optic) is Optic else type(optic).__name__
 
 
 class StepWriter(BaseOpticWriter):

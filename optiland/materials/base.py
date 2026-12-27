@@ -688,6 +688,14 @@ class BaseMaterial(ABC):
         return None
 
     @property
+    def density(self) -> float | None:
+        """Mass density of the material, in g/cm³.
+
+        ``None`` means the material has no density data.
+        """
+        return None
+
+    @property
     def display_name(self) -> str:
         """Human-readable identity; never a serialization or lookup key."""
         return type(self).__name__

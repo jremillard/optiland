@@ -14,6 +14,7 @@ from optiland.materials import (
     Material,
     MaterialAtConditions,
     MaterialFile,
+    OffsetMaterial,
 )
 from optiland.samples.objectives import CookeTriplet
 
@@ -172,6 +173,14 @@ def test_display_name():
         MaterialAtConditions(Material("N-BK7"), 40.0).display_name
         == "N-BK7 @ 40.0 °C, 1.00 atm"
     )
+
+
+def test_density_is_forwarded(set_test_backend):
+    glass = Material("N-BK7", catalog="schott")
+    assert glass.density == 2.51
+    assert MaterialAtConditions(glass, 40.0).density == 2.51
+    assert OffsetMaterial(glass, delta_nd=1e-4).density == 2.51
+    assert MaterialAtConditions(IdealMaterial(1.5), 40.0).density is None
 
 
 def test_thermal_expansion_is_forwarded(set_test_backend):

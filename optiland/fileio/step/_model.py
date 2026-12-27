@@ -13,6 +13,7 @@ from optiland.fileio.step._part21 import (
     Part21File,
     Raw,
     Ref,
+    encode,
 )
 from optiland.fileio.step._profile import PlaneProfile, SphereProfile, SplineProfile
 
@@ -99,7 +100,7 @@ class _Solid:
         ]
         return self._file.add("EDGE_LOOP", "", oriented)
 
-    def _face(self, surface: Ref, same_sense: bool, *loops: Ref) -> Ref:
+    def _face(self, surface: Ref, same_sense: bool, *loops: Ref, name: str = "") -> Ref:
         """Return a face bounded by *loops*, the outer one first."""
         bounds = [
             self._file.add(
@@ -107,7 +108,7 @@ class _Solid:
             )
             for i, loop in enumerate(loops)
         ]
-        return self._file.add("ADVANCED_FACE", "", bounds, surface, same_sense)
+        return self._file.add("ADVANCED_FACE", name, bounds, surface, same_sense)
 
     def _optical_face(
         self, face: Face, rim: tuple[Ref, Ref], is_rear: bool
@@ -134,7 +135,8 @@ class _Solid:
         edge, rim_vertex = rim
         if isinstance(face.profile, PlaneProfile):
             surface = file.add("PLANE", "", self._frame(face.rim))
-            return self._face(surface, is_rear, self._loop((edge, is_rear)))
+            loop = self._loop((edge, is_rear))
+            return self._face(surface, is_rear, loop, name=face.name)
 
         if isinstance(face.profile, SphereProfile):
             radius = face.profile.radius
@@ -166,7 +168,7 @@ class _Solid:
         apex = self._vertex(0.0, face.vertex)
         seam = file.add("EDGE_CURVE", "", apex, rim_vertex, seam_curve, TRUE)
         loop = self._loop((edge, is_rear), (seam, False), (seam, True))
-        return self._face(surface, same_sense, loop)
+        return self._face(surface, same_sense, loop, name=face.name)
 
     def _cylinder(
         self, body: Body, front: tuple[Ref, Ref], rear: tuple[Ref, Ref]
@@ -222,6 +224,7 @@ class StepModel:
             self._application,
         )
         self._context = self._geometric_context()
+        self._density_unit = self._gram_per_cubic_centimetre()
         origin = self._origin()
         targets = [
             add_frame(self._file, b.position, b.rotation[:, 2], b.rotation[:, 0])
@@ -291,12 +294,55 @@ class StepModel:
         file.add("SHAPE_DEFINITION_REPRESENTATION", shape, representation)
         return definition, product
 
+    def _add_material(self, body: Body, definition: Ref) -> None:
+        """Attach the material name and density to a part.
+
+        This is the form that CAD systems agreed on in the recommended practice
+        "Material Identification and Density".
+        """
+        name = self._file.add(
+            "DESCRIPTIVE_REPRESENTATION_ITEM", body.material, body.material
+        )
+        self._add_property("material name", name, definition)
+        if body.density is not None:
+            density = self._file.add(
+                "MEASURE_REPRESENTATION_ITEM",
+                "density measure",
+                Raw(f"POSITIVE_RATIO_MEASURE({encode(float(body.density))})"),
+                self._density_unit,
+            )
+            self._add_property("density", density, definition)
+
+    def _add_property(self, name: str, item: Ref, definition: Ref) -> None:
+        file = self._file
+        prop = file.add("PROPERTY_DEFINITION", "material property", name, definition)
+        value = file.add("REPRESENTATION", name, [item], self._context)
+        file.add("PROPERTY_DEFINITION_REPRESENTATION", prop, value)
+
+    def _gram_per_cubic_centimetre(self) -> Ref:
+        file = self._file
+        gram = file.add_complex(
+            ("MASS_UNIT",),
+            ("NAMED_UNIT", DERIVED),
+            ("SI_UNIT", OMITTED, Enum("GRAM")),
+        )
+        centimetre = file.add_complex(
+            ("LENGTH_UNIT",),
+            ("NAMED_UNIT", DERIVED),
+            ("SI_UNIT", Enum("CENTI"), Enum("METRE")),
+        )
+        elements = [
+            file.add("DERIVED_UNIT_ELEMENT", unit, exponent)
+            for unit, exponent in ((gram, 1.0), (centimetre, -3.0))
+        ]
+        return file.add("DERIVED_UNIT", elements)
+
     def _part(
         self, body: Body, target: Ref, number: int, assembly: Ref, root: Ref
     ) -> Ref:
         """Add one body as a part, placed at *target* in the assembly."""
         file = self._file
-        name = f"{body.name} {body.glass}"
+        name = body.name
         origin = self._origin()
         solid = _Solid(file, body)
         representation = file.add(
@@ -305,7 +351,8 @@ class StepModel:
             [origin, solid.ref],
             self._context,
         )
-        definition, product = self._product(name, body.glass, representation)
+        definition, product = self._product(name, "", representation)
+        self._add_material(body, definition)
         usage = file.add(
             "NEXT_ASSEMBLY_USAGE_OCCURRENCE",
             str(number),
