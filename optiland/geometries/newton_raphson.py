@@ -35,7 +35,11 @@ import optiland.backend as be
 from optiland import _trace_probe
 from optiland.backend._torch import loaded_torch
 from optiland.coordinate_system import CoordinateSystem
-from optiland.geometries._derivatives import requires_grad_in, reverse_mode_only
+from optiland.geometries._derivatives import (
+    derivative_requested,
+    requires_grad_in,
+    reverse_mode_only,
+)
 from optiland.geometries.standard import StandardGeometry
 from optiland.utils import machine_eps
 
@@ -426,6 +430,29 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
 
     def __str__(self):
         return "Newton Raphson"  # pragma: no cover
+
+    @property
+    def paraxial_radius(self):
+        """Vertex radius in the y-z plane, with the terms added to the base conic."""
+        curvature = self._vertex_curvature()
+        if curvature == 0:
+            if not derivative_requested(curvature) or bool(be.isinf(self.radius)):
+                return self.radius
+            # A coefficient of value zero can still need its derivative.
+            # R / (1 + c R) is exactly R at c = 0, and its derivative there is
+            # -R^2. A flat base keeps its infinite radius.
+            return self.radius / (1 + curvature * self.radius)
+        return 1 / (1 / self.radius + curvature)
+
+    def _vertex_curvature(self):
+        """Return d2z/dy2 at the vertex of the terms added to the base conic.
+
+        Override this method if the geometry has terms of second order in y.
+
+        Returns:
+            float or be.ndarray: The curvature, a scalar.
+        """
+        return 0.0
 
     def flip(self):
         """Flip the geometry.
