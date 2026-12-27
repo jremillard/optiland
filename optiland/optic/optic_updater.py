@@ -23,6 +23,25 @@ if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
     from optiland.materials.base import BaseMaterial
     from optiland.rays import PolarizationState
+    from optiland.surfaces.standard_surface import Surface
+
+
+def _scale_semi_aperture(surface: Surface, scale_factor: float) -> None:
+    """Scale the semi-aperture of a surface, if there is one.
+
+    A derived value stays marked as derived, so it can still be refreshed.
+
+    Args:
+        surface: The surface.
+        scale_factor: The factor by which the optical system is scaled.
+    """
+    if surface.semi_aperture is None:
+        return
+    scaled = surface.semi_aperture * scale_factor
+    if surface.semi_aperture_is_derived:
+        surface.set_derived_semi_aperture(scaled)
+    else:
+        surface.set_semi_aperture(scaled)
 
 
 def _scalar_keeping_grad(value: ScalarOrArray) -> float | BEArray:
@@ -409,6 +428,7 @@ class OpticUpdater:
             surface.geometry.scale(scale_factor)
             if surface.mirror_thickness is not None:
                 surface.mirror_thickness *= scale_factor
+            _scale_semi_aperture(surface, scale_factor)
 
             if surf_idx != num_surfaces - 1 and not be.isinf(thicknesses[surf_idx]):
                 self.set_thickness(thicknesses[surf_idx] * scale_factor, surf_idx)
