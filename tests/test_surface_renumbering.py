@@ -1,4 +1,4 @@
-"""Pickups and solves follow their surfaces when one is added or removed."""
+"""Pickups, solves and sequences follow their surfaces through edits of the list."""
 
 from __future__ import annotations
 
@@ -291,3 +291,60 @@ def test_combined_optic_renumbers_its_links(set_test_backend):
 
     assert indices(combined) == [(1, 5)]
     assert indices(lens) == [(1, 6)]
+
+
+GHOST = [0, 1, (2, "reflect"), (1, "reflect"), 2, 3, 4, 5, 6, 7, 8]
+
+
+def ghost_height(lens: Optic) -> float:
+    return lens.sequences["ghost"].trace_generic(0, 0, 0, 0.2, 0.5876).y
+
+
+@pytest.mark.usefixtures("no_warnings")
+def test_sequence_follows_an_inserted_and_removed_dummy(set_test_backend):
+    """A plane in air in front of a lens in parallel light changes no ray height."""
+    lens = make_lens()
+    sequence = lens.add_sequence("ghost", GHOST)
+    before = ghost_height(lens)
+
+    lens.surfaces.add(index=1, thickness=3)
+
+    shifted = [0, 2, (3, "reflect"), (2, "reflect"), 3, 4, 5, 6, 7, 8, 9]
+    assert sequence.raw_steps == sequence.surfaces.raw_steps == shifted
+    assert_allclose(ghost_height(lens), before)
+    reloaded = Optic.from_dict(lens.to_dict())
+    assert reloaded.sequences["ghost"].raw_steps == shifted
+    assert_allclose(ghost_height(reloaded), before)
+
+    lens.surfaces.remove(1)
+
+    assert sequence.raw_steps == GHOST
+    assert_allclose(ghost_height(Optic.from_dict(lens.to_dict())), before)
+
+
+@pytest.mark.usefixtures("no_warnings")
+def test_sequence_steps_given_as_lists_and_appended_surface(set_test_backend):
+    lens = make_lens()
+    steps = [0, 1, [2, "reflect"], [1, "reflect"], 2]
+    sequence = lens.add_sequence("ghost", steps)
+
+    lens.surfaces.add(index=9)
+    assert sequence.raw_steps == [0, 1, (2, "reflect"), (1, "reflect"), 2]
+    lens.surfaces.add(index=2, thickness=1, material="N-BK7")
+    assert sequence.raw_steps == [0, 1, (3, "reflect"), (1, "reflect"), 3]
+    assert steps == [0, 1, [2, "reflect"], [1, "reflect"], 2]  # the caller's list
+
+
+def test_sequence_through_a_removed_surface_is_dropped(set_test_backend):
+    lens = make_lens()
+    lens.add_sequence("whole", GHOST)
+    lens.add_sequence("front", GHOST[:6])
+
+    with pytest.warns(UserWarning, match="Dropped the sequence 'whole'") as record:
+        lens.surfaces.remove(6)
+
+    assert len(record) == 1
+    assert record[0].filename == __file__
+    assert list(lens.sequences) == ["front"]
+    assert lens.sequences["front"].raw_steps == GHOST[:6]
+    assert list(Optic.from_dict(lens.to_dict()).sequences) == ["front"]

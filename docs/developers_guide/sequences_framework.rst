@@ -131,6 +131,9 @@ interface (stacked ``x``/``y``/``z``/... records, ``positions``, ``stop_index``,
 ``n()``, ``trace()``, ``reset()``) over a resolved list of views. Unlike
 ``SurfaceGroup``, a sequence is static once resolved: there is no ``add``/``remove``; to
 change the traversal, resolve a new sequence.
+Adding or removing a surface of the base optic renumbers the steps of its named
+sequences, so that they keep visiting the same surfaces. An inserted surface does not
+join the path, and a sequence that visits a removed surface is dropped with a warning.
 
 :class:`~optiland.sequences.sequenced_optic.SequencedOptic` composes over a base
 ``Optic`` rather than subclassing it. ``aperture``, ``fields``, ``wavelengths``,
