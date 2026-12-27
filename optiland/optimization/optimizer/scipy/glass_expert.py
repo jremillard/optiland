@@ -345,7 +345,7 @@ class GlassExpert(OptimizerGeneric):
 
         # Identify variables
         continuous_variables = [
-            var for var in self.problem.variables if isinstance(var.value, float)
+            var for var in self.problem.variables if not isinstance(var.value, str)
         ]
         glass_variables = [
             var for var in self.problem.variables if isinstance(var.value, str)

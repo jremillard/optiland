@@ -725,6 +725,46 @@ class TestGlassExpert:
         )
         assert result.success
 
+    @pytest.mark.parametrize(
+        "variable, attribute", [("decenter", "y"), ("tilt", "rx")]
+    )
+    def test_optimizes_an_alignment_variable(
+        self, set_test_backend, variable, attribute
+    ):
+        """A mirror-symmetric lens images the axis best when nothing is off axis."""
+        lens = CookeTriplet()
+        cs = lens.surfaces[3].geometry.cs
+        setattr(cs, attribute, be.array(0.02))
+        problem = optimization.OptimizationProblem()
+        problem.add_operand(
+            operand_type="real_y_intercept",
+            target=0,
+            weight=100,
+            input_data={
+                "optic": lens,
+                "surface_number": -1,
+                "Hx": 0,
+                "Hy": 0,
+                "Px": 0,
+                "Py": 0,
+                "wavelength": 0.55,
+            },
+        )
+        axis = attribute[-1]
+        problem.add_variable(lens, "thickness", surface_number=2)
+        problem.add_variable(
+            lens,
+            "material",
+            surface_number=5,
+            glass_selection=["N-SK16", "N-SK14"],
+        )
+        problem.add_variable(lens, variable, surface_number=3, axis=axis)
+        glass_expert.GlassExpert(problem).run(
+            num_neighbours=2, maxiter=3, tol=1e-6, disp=False, verbose=False
+        )
+        assert abs(float(getattr(cs, attribute))) < 1e-4
+        assert [v.type for v in problem.variables] == ["thickness", variable]
+
     def test_optimize_fail_num_neighbours(self):
         lens = CookeTriplet()
         problem = optimization.OptimizationProblem()
