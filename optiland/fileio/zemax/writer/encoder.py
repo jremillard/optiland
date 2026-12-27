@@ -229,7 +229,8 @@ class ZemaxFileEncoder:
         num_wl = self._model.wavelengths.get(
             "num_wavelengths", len(self._model.wavelengths.get("data", []))
         )
-        lines.append(f"FTYP {ftyp_int} 0 {n} {num_wl} 0 0 0")
+        telecentric = int(fields.get("object_space_telecentric", False))
+        lines.append(f"FTYP {ftyp_int} {telecentric} {n} {num_wl} 0 0 0")
 
     def _encode_wavelengths(self, lines: list[str]) -> None:
         wl_data = self._model.wavelengths
