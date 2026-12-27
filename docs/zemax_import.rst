@@ -111,6 +111,10 @@ Export
 saved file reloads to the same glasses. A ``Material`` created without a reference exports the glass catalog
 it resolved to.
 
+A surface that does more than refract or reflect, such as a phase profile, a
+grating or an Abbe lens, raises ``NotImplementedError``. A thin lens is written
+as a ``PARAXIAL`` surface.
+
 A surface aperture with no Zemax record, such as a ``PolygonAperture`` or the
 union of a disc and a rectangle, raises ``NotImplementedError`` and no file is
 written.
