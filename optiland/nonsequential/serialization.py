@@ -34,9 +34,10 @@ Materials
 ---------
 String catalog names (e.g. ``'N-BK7'``) round-trip as strings.
 :class:`~optiland.nonsequential.materials.nsq_material.NSQMaterial` instances
-with an underlying optiland material round-trip via the catalog name stored on
-the material object.  NSQMaterial vacuum (``optiland_material=None``) is
-serialized as ``null``.
+that wrap an :class:`~optiland.materials.Material` round-trip via everything it
+was looked up with: name, catalog, reference, wavelength range and match policy.
+Any other material model is refused with a ``ValueError``.  NSQMaterial vacuum
+(``optiland_material=None``) is serialized as ``null``.
 
 Not serialized
 --------------
@@ -188,7 +189,8 @@ def _serialize_material(mat: str | NSQMaterial | None) -> Any:
 
     - ``None`` or vacuum NSQMaterial -> ``null``
     - string catalog name -> that string
-    - NSQMaterial with optiland_material -> ``{"type": "catalog", "name": ...}``
+    - NSQMaterial wrapping a ``Material`` -> ``{"type": "catalog", "name": ...,
+      "catalog": ..., ...}``, the lookup arguments of the material
 
     Args:
         mat: Material to serialize; may be a catalog name string, an
@@ -199,15 +201,15 @@ def _serialize_material(mat: str | NSQMaterial | None) -> Any:
         JSON-serializable representation.
 
     Raises:
-        ValueError: If the NSQMaterial cannot be round-tripped (no catalog name
-            is available on the underlying material).
+        ValueError: If the NSQMaterial cannot be round-tripped (the underlying
+            material is not a catalog ``Material``).
     """
     if mat is None:
         return None
     if isinstance(mat, str):
         return mat
 
-    # NSQMaterial
+    from optiland.materials import Material  # noqa: PLC0415
     from optiland.nonsequential.materials.nsq_material import (  # noqa: PLC0415
         NSQMaterial,
     )
@@ -215,23 +217,21 @@ def _serialize_material(mat: str | NSQMaterial | None) -> Any:
     if isinstance(mat, NSQMaterial):
         if mat.optiland_material is None:
             return None  # vacuum
-        # Try to recover the catalog name from the underlying material
         underlying = mat.optiland_material
-        glass_name = getattr(underlying, "name", None) or getattr(
-            underlying, "_name", None
-        )
-        if glass_name is None:
+        # Exact type: other models may have a name too, but looking that name up
+        # in the catalog would give a different material.
+        if type(underlying) is not Material:
             raise ValueError(
                 f"Cannot serialize NSQMaterial: the underlying material "
-                f"{underlying!r} does not expose a 'name' attribute. "
-                "Only catalog-name materials can be round-tripped."
+                f"{underlying!r} is not a catalog Material. "
+                "Only catalog materials can be round-tripped."
             )
-        return {"type": "catalog", "name": glass_name}
+        return {**underlying.to_dict(), "type": "catalog"}
 
     raise TypeError(f"Unrecognised material type: {type(mat).__name__}")
 
 
-def _deserialize_material(d: Any) -> str | None:
+def _deserialize_material(d: Any) -> str | NSQMaterial | None:
     """Reconstruct a material from a serialized value.
 
     Args:
@@ -239,14 +239,19 @@ def _deserialize_material(d: Any) -> str | None:
 
     Returns:
         String catalog name (which ``add_lens`` etc. resolve at build time),
-        or ``None`` for vacuum.
+        an ``NSQMaterial`` for a stored catalog lookup, or ``None`` for vacuum.
     """
     if d is None:
         return None
     if isinstance(d, str):
         return d
     if isinstance(d, dict) and d.get("type") == "catalog":
-        return d["name"]  # scene builder resolves via NSQMaterial.from_glass
+        from optiland.materials import Material  # noqa: PLC0415
+        from optiland.nonsequential.materials.nsq_material import (  # noqa: PLC0415
+            NSQMaterial,
+        )
+
+        return NSQMaterial(optiland_material=Material.from_dict(d))
     raise ValueError(f"Cannot deserialize material: {d!r}")
 
 
