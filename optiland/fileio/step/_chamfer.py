@@ -9,12 +9,15 @@ import numpy as np
 from scipy.optimize import brentq
 
 from optiland.fileio.step._profile import sag_at
-from optiland.iso10110._geometry import _iso10110_11_defaults
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from optiland.surfaces.standard_surface import Surface
+
+# ISO 10110-11 Table 1: largest lens diameter, then the range of the width, all in
+# mm. The last row is also used for larger lenses.
+_WIDTHS = ((10.0, 0.1, 0.3), (30.0, 0.3, 0.5), (100.0, 0.3, 0.8), (300.0, 0.8, 1.6))
 
 
 @dataclass(frozen=True)
@@ -36,8 +39,9 @@ class Chamfer:
 
 def default_chamfer_width(diameter: float) -> float:
     """Return the middle of the ISO 10110-11 range for a lens of *diameter* mm."""
-    low, high = _iso10110_11_defaults(diameter)["chamfer"].split("-")
-    return (float(low) + float(high)) / 2.0
+    fitting = (row for row in _WIDTHS if diameter <= row[0])
+    _, low, high = next(fitting, _WIDTHS[-1])
+    return (low + high) / 2.0
 
 
 def outline(
