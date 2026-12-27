@@ -118,8 +118,8 @@ class LensElement:
         mechanical edge, not the unclipped ray height) and when it is
         larger (an intentionally oversized blank). Falls back to
         ``semi_aperture`` populated by ``optic.updater.update_paraxial()``,
-        and finally to a direct paraxial marginal-ray estimate when neither
-        is available.
+        and finally to the same paraxial estimate (marginal plus chief ray,
+        so the full field is covered) when neither is available.
 
         Args:
             surf_local_idx: 0-based index within this element's surface list.
@@ -134,15 +134,8 @@ class LensElement:
 
         if surf.semi_aperture is not None:
             return abs(_to_float(surf.semi_aperture))
-        # Paraxial fallback
-        from optiland.paraxial import Paraxial
-
-        p = Paraxial(optic)
-        heights, _ = p.marginal_ray()
-        global_idx = self.surface_indices[surf_local_idx]
-        return float(
-            abs(np.asarray(be.to_numpy(be.array(heights[global_idx]))).ravel()[0])
-        )
+        radii = optic.updater.paraxial_semi_apertures()
+        return _to_float(radii[self.surface_indices[surf_local_idx]])
 
     def max_semi_aperture(self, optic: Optic) -> float:
         """Return the maximum semi-aperture across all surfaces of this element."""

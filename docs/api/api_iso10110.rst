@@ -11,6 +11,13 @@ PDF and PNG output need no extra dependencies. DXF output requires the optional
 ``ezdxf`` package, available through the ``manufacturing`` extra
 (``pip install optiland[manufacturing]``).
 
+In a DXF file the lens is at true size in model space, so lengths measured in CAD are
+the real ones, and the dimensions are native dimension objects. Print from the
+``Sheet`` layout to get the paper size and scale stated in the title block.
+
+The lens is drawn at the ``diameter`` of its element specification. Without one, the
+largest surface aperture is used, and without apertures the paraxial full-field beam.
+
 .. note::
 
    Element inference groups surfaces by glass/air transitions. Reflective

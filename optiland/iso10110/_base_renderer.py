@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import warnings
 from datetime import date
 
 import numpy as np
 
 import optiland.backend as be
+from optiland.iso10110._dimension import _LinearDimension
 from optiland.iso10110._geometry import (
     _BOT_H,
     _LAMBDA_R,
@@ -29,11 +31,11 @@ from optiland.iso10110._geometry import (
     _mat_display_name,
     _material_code_rows,
     _numbered_code_rows,
+    _sag_at,
     _surf_r,
     _surf_z,
     _surface_header_lines,
     _sym_transform,
-    _to_float,
 )
 from optiland.iso10110.style import DrawingStyle
 from optiland.materials.base import BaseMaterial
@@ -102,6 +104,7 @@ class _BaseRenderer:
             cal_x=12.0,
             cal_y=18.0,
             border_margin=self.style.border_margin,
+            outer_diameter=spec.get_element_spec(element_index).diameter,
         )
 
     # ── primitives (implemented per format) ────────────────────────────────
@@ -275,7 +278,7 @@ class _BaseRenderer:
                 sspec.ca_diameter if sspec.ca_diameter is not None else 2.0 * geo.sa[si]
             )
             ca_r = ca_d / 2.0
-            sag_ca = _to_float(surf.geometry.sag(be.zeros(1), be.array([ca_r]))[0])
+            sag_ca = float(_sag_at(surf, np.array([ca_r]))[0])
             ca_x = geo.pt(_surf_z(surf) + sag_ca, 0)[0]
             ca_y_top = geo.pt(0, ca_r)[1]
             ca_y_bot = geo.pt(0, -ca_r)[1]
@@ -320,11 +323,11 @@ class _BaseRenderer:
         for si, frac in sym_fracs.items():
             surf = surfs[si]
             y_pos = frac * sa_e
-            sag_v = _to_float(surf.geometry.sag(be.zeros(1), be.array([y_pos]))[0])
+            sag_v = float(_sag_at(surf, np.array([y_pos]))[0])
             vx, vy = geo.pt(_surf_z(surf) + sag_v, y_pos)
 
             r_val = _surf_r(surf)
-            if math.isinf(r_val):
+            if abs(r_val) <= y_pos or math.isinf(r_val):
                 nx, ny = (-1.0, 0.0) if si == 0 else (1.0, 0.0)
             else:
                 abs_r = abs(r_val)
@@ -661,105 +664,106 @@ class _BaseRenderer:
             role="projection_axis",
         )
 
-    def _draw_dimension_lines(self, sa_e: float, top_f, top_r, bot_r, bot_f) -> float:
+    def _draw_dimension_lines(self, sa_e: float, top_f, top_r, bot_r) -> float:
         geo = self._geo
-        s = geo.scale
+        gap, reach = 1.5 / geo.scale, 8.0 / geo.scale
         espec = self.spec.get_element_spec(self.element_index)
         surfs = self.element.surfaces
+        z = [_surf_z(surf) for surf in surfs]
+        vertices = [geo.pt(zi, 0)[0] for zi in z]
 
         # Centre thickness (below lens)
-        z0 = _surf_z(surfs[0])
-        zN = _surf_z(surfs[-1])
-        ct = abs(zN - z0)
-        dy = geo.pt(0, -(sa_e + 8.0 / s))[1]
-        ey = geo.pt(0, -(sa_e + 1.5 / s))[1]
-        p0x = geo.pt(z0, 0)[0]
-        p1x = geo.pt(zN, 0)[0]
-        self._prim_vline(p0x, ey, dy, role="dims")
-        self._prim_vline(p1x, ey, dy, role="dims")
-        self._prim_dim_arrow((p0x, dy), (p1x, dy), role="dims")
-        ct_tol_m = self._tol_fmt(espec.ct_tolerance)
-        _ct_m_marker = " M" if getattr(espec, "matched_pair", False) else ""
-        ct_txt = self._fmt_dim_text(f"{ct:.2f}", ct_tol_m) + _ct_m_marker
-        self._prim_text(
-            ((p0x + p1x) / 2, dy - 1.5), ct_txt, ha="center", va="top", role="dim_ct"
+        ey = geo.pt(0, -(sa_e + gap))[1]
+        dy = geo.pt(0, -(sa_e + reach))[1]
+        self._draw_dimension(
+            _LinearDimension.horizontal(
+                (vertices[0], vertices[-1]),
+                (ey, dy),
+                label_y=dy - 1.5,
+                va="top",
+                value=abs(z[-1] - z[0]),
+                text_role="dim_ct",
+                tolerance=self._tol_fmt(espec.ct_tolerance),
+                suffix=" M" if getattr(espec, "matched_pair", False) else "",
+            )
         )
 
         # Physical outer diameter (right side)
         phys_d = espec.diameter if espec.diameter is not None else 2.0 * sa_e
-        dz = geo.opt_z_max + 10.0 / s
-        dax = geo.pt(dz, 0)[0]
-        self._prim_hline(top_r[0], dax + 2, top_r[1], role="dims")
-        self._prim_hline(bot_r[0], dax + 2, bot_r[1], role="dims")
-        # The OD arrow's xy/xytext happen to be in the opposite order from
-        # the CT/ET/component arrows in the original matplotlib code (a
-        # pre-existing inconsistency, not a semantic difference) — preserved
-        # exactly via the distinct "dims_od" role.
-        self._prim_dim_arrow((dax, top_r[1]), (dax, bot_r[1]), role="dims_od")
-        d_tol_m = self._tol_fmt(espec.diameter_tolerance)
-        d_txt = "Ø " + self._fmt_dim_text(f"{phys_d:.2f}", d_tol_m)
-        self._prim_text(
-            (dax + 2.5, (top_r[1] + bot_r[1]) / 2),
-            d_txt,
-            ha="left",
-            va="center",
-            role="dim_od",
+        dax = geo.pt(geo.opt_z_max, 0)[0] + 10.0
+        self._draw_dimension(
+            _LinearDimension(
+                line=((dax, top_r[1]), (dax, bot_r[1])),
+                witness=(
+                    (tuple(top_r), (dax + 2, top_r[1])),
+                    (tuple(bot_r), (dax + 2, bot_r[1])),
+                ),
+                label_pos=(dax + 2.5, (top_r[1] + bot_r[1]) / 2),
+                ha="left",
+                va="center",
+                value=phys_d,
+                text_role="dim_od",
+                prefix="Ø ",
+                tolerance=self._tol_fmt(espec.diameter_tolerance),
+                arrow_role="dims_od",
+            )
         )
 
         # Edge thickness (above lens, reference dimension in brackets)
-        z1r = _surf_z(surfs[0]) + _to_float(
-            surfs[0].geometry.sag(be.zeros(1), be.array([sa_e]))[0]
-        )
-        zNr = _surf_z(surfs[-1]) + _to_float(
-            surfs[-1].geometry.sag(be.zeros(1), be.array([sa_e]))[0]
-        )
-        et = abs(zNr - z1r)
-        et_dy = geo.pt(0, sa_e + 8.0 / s)[1]
-        et_ey = geo.pt(0, sa_e + 1.5 / s)[1]
-        et_x0 = top_f[0]
-        et_x1 = top_r[0]
-        self._prim_vline(et_x0, et_ey, et_dy, role="dims")
-        self._prim_vline(et_x1, et_ey, et_dy, role="dims")
-        self._prim_dim_arrow((et_x0, et_dy), (et_x1, et_dy), role="dims")
-        self._prim_text(
-            ((et_x0 + et_x1) / 2, et_dy + 1.5),
-            f"({et:.2f})",
-            ha="center",
-            va="bottom",
-            role="dim_et",
+        edge = (top_r[0] - top_f[0]) / geo.scale
+        if edge * (z[-1] - z[0]) < 0:
+            warnings.warn(
+                f"Element {self.element_index + 1}: the outer surfaces cross inside "
+                f"the drawn diameter of {phys_d:.2f} mm, so the lens cannot be made "
+                "as drawn. Set surface apertures or the element diameter.",
+                stacklevel=2,
+            )
+        et_ey = geo.pt(0, sa_e + gap)[1]
+        et_dy = geo.pt(0, sa_e + reach)[1]
+        self._draw_dimension(
+            _LinearDimension.horizontal(
+                (top_f[0], top_r[0]),
+                (et_ey, et_dy),
+                label_y=et_dy + 1.5,
+                va="bottom",
+                value=abs(edge),
+                text_role="dim_et",
+                prefix="(",
+                suffix=")",
+            )
         )
 
         # Component thicknesses (cemented doublet)
         if self.element.is_cemented:
-            th_y = geo.pt(0, sa_e + 8.0 / s)[1]
-            eth_y = geo.pt(0, sa_e + 1.5 / s)[1]
-            for ci, th in enumerate(
-                self.element.component_thicknesses(self.spec.optic)
-            ):
-                za = _surf_z(surfs[ci])
-                zb = _surf_z(surfs[ci + 1])
-                xa = geo.pt(za, 0)[0]
-                xb = geo.pt(zb, 0)[0]
-                self._prim_vline(xa, eth_y, th_y, role="dims")
-                self._prim_vline(xb, eth_y, th_y, role="dims")
-                self._prim_dim_arrow((xa, th_y), (xb, th_y), role="dims")
-                component_label_y = (
-                    et_dy
-                    + 1.5
-                    + self._text_height_mm("dim_et")
-                    + 1.0
-                    + self._text_height_mm("dim_component")
-                    + ci * (self._text_height_mm("dim_component") + 1.0)
-                )
-                self._prim_text(
-                    ((xa + xb) / 2, component_label_y),
-                    f"t{ci + 1} = {th:.2f}",
-                    ha="center",
-                    va="bottom",
-                    role="dim_component",
+            label_h = self._text_height_mm("dim_component")
+            label_y = et_dy + 1.5 + self._text_height_mm("dim_et") + 1.0 + label_h
+            thicknesses = self.element.component_thicknesses(self.spec.optic)
+            for ci, th in enumerate(thicknesses):
+                self._draw_dimension(
+                    _LinearDimension.horizontal(
+                        (vertices[ci], vertices[ci + 1]),
+                        (et_ey, et_dy),
+                        label_y=label_y + ci * (label_h + 1.0),
+                        va="bottom",
+                        value=th,
+                        text_role="dim_component",
+                        prefix=f"t{ci + 1} = ",
+                    )
                 )
 
         return phys_d
+
+    def _draw_dimension(self, dim: _LinearDimension) -> None:
+        """Draw *dim* from lines; formats with native dimensions override this."""
+        for (x0, y0), (x1, y1) in dim.witness:
+            if dim.is_vertical:
+                self._prim_hline(x0, x1, y0, role="dims")
+            else:
+                self._prim_vline(x0, y0, y1, role="dims")
+        self._prim_dim_arrow(*dim.line, role=dim.arrow_role)
+        value = self._fmt_dim_text(f"{dim.value:.2f}", dim.tolerance)
+        label = f"{dim.prefix}{value}{dim.suffix}"
+        self._prim_text(dim.label_pos, label, ha=dim.ha, va=dim.va, role=dim.text_role)
 
     def _text_height_mm(self, role: str) -> float:
         """Return the configured text height in optical millimetres."""

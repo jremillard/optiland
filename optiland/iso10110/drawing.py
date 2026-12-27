@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from optiland.iso10110._dxf_renderer import _DxfRenderer
+from optiland.iso10110._dxf_renderer import SHEET_LAYOUT, _DxfRenderer
 from optiland.iso10110._geometry import _paper_wh
 from optiland.iso10110._mpl_renderer import _MatplotlibRenderer
 from optiland.iso10110.style import DrawingStyle
@@ -94,7 +94,11 @@ class ElementDrawing:
     # ── public ──────────────────────────────────────────────────────────────
 
     def generate(self) -> ezdxf.document.Drawing:
-        """Build DXF document (for save_dxf)."""
+        """Build DXF document (for save_dxf).
+
+        The lens is at true size in model space, and the ``Sheet`` layout
+        prints it at the scale stated in the title block.
+        """
         try:
             import ezdxf
             from ezdxf.math import Vec3 as _DxfVec3
@@ -121,7 +125,8 @@ class ElementDrawing:
         # from modelspace.dxf.extmin/extmax — and Vec3(0,0,0) is falsy, so the
         # origin corner is never written.  Override the method on this instance
         # so the paper-boundary extents always survive to the saved file.
-        _pw, _ph = self._pw, self._ph
+        _k = renderer.model_per_sheet
+        _pw, _ph = self._pw * _k, self._ph * _k
 
         def _paper_extents():
             doc.header["$EXTMIN"] = _DxfVec3(0.0, 0.0, 0.0)
@@ -199,10 +204,14 @@ def dxf_to_png(
     doc = ezdxf.readfile(str(dxf_path))
     pw, ph = 210.0, 297.0
     try:
-        extmin = doc.header["$EXTMIN"]
-        extmax = doc.header["$EXTMAX"]
-        pw = abs(extmax[0] - extmin[0]) or pw
-        ph = abs(extmax[1] - extmin[1]) or ph
+        if SHEET_LAYOUT in doc.layouts:  # model space is not in sheet mm
+            sheet = doc.layout(SHEET_LAYOUT)
+            pw, ph = sheet.dxf.paper_width, sheet.dxf.paper_height
+        else:
+            extmin = doc.header["$EXTMIN"]
+            extmax = doc.header["$EXTMAX"]
+            pw = abs(extmax[0] - extmin[0]) or pw
+            ph = abs(extmax[1] - extmin[1]) or ph
     except Exception:
         pass
 

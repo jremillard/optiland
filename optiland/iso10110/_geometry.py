@@ -465,10 +465,33 @@ def _tol_plain(tol) -> str:
     return f" {hi}/{lo}"
 
 
+def _sag_at(surface, y: np.ndarray) -> np.ndarray:
+    """Return the sag of *surface* at the heights *y*.
+
+    Where a strongly curved surface ends below the rim of the element (a sphere
+    has no sag beyond its radius), it is continued as a flat annulus.
+    """
+
+    def _raw(heights) -> np.ndarray:
+        x = be.zeros(len(heights))
+        return np.asarray(be.to_numpy(surface.geometry.sag(x, be.array(heights))))
+
+    with np.errstate(invalid="ignore"):
+        sag = _raw(y)
+        missing = ~np.isfinite(sag)
+        if missing.any():
+            inside, outside = 0.0, float(np.abs(y).max())
+            for _ in range(50):  # bisect for the height where the surface ends
+                mid = (inside + outside) / 2.0
+                ends = (mid, outside) if np.isfinite(_raw([mid])[0]) else (inside, mid)
+                inside, outside = ends
+            sag = np.where(missing, _raw([inside])[0], sag)
+    return sag
+
+
 def _sag_curve(surface, sa: float, n: int = 200) -> np.ndarray:
     y = np.linspace(-sa, sa, n)
-    sag = np.asarray(be.to_numpy(surface.geometry.sag(be.zeros(n), be.array(y))))
-    return np.column_stack([_surf_z(surface) + sag, y])
+    return np.column_stack([_surf_z(surface) + _sag_at(surface, y), y])
 
 
 def _nice_scale(raw: float) -> float:
@@ -496,6 +519,7 @@ class _Geo:
         cal_x: float = 22.5,
         cal_y: float = 30.0,
         border_margin: float = BORDER,
+        outer_diameter: float | None = None,
     ) -> None:
         self.element = element
         self.spec = spec
@@ -504,6 +528,7 @@ class _Geo:
         self._cal_x = cal_x
         self._cal_y = cal_y
         self._border = border_margin
+        self._outer_diameter = outer_diameter
         self._build()
 
     def _build(self):
@@ -511,11 +536,11 @@ class _Geo:
         optic = self.spec.optic
 
         self.sa = [self.element.semi_aperture(i, optic) for i in range(len(surfs))]
-        self.sa_max = max(self.sa)
+        diameter = self._outer_diameter
+        self.sa_max = max(self.sa) if diameter is None else diameter / 2.0
 
-        curves = [_sag_curve(s, sa) for s, sa in zip(surfs, self.sa, strict=True)]
-        self.opt_z_min = min(c[:, 0].min() for c in curves)
-        self.opt_z_max = max(c[:, 0].max() for c in curves)
+        z = np.concatenate([_sag_curve(s, self.sa_max)[:, 0] for s in surfs])
+        self.opt_z_min, self.opt_z_max = float(z.min()), float(z.max())
         z_span = max(self.opt_z_max - self.opt_z_min, 0.5)
         y_span = 2.0 * self.sa_max
 
@@ -561,7 +586,7 @@ class _Geo:
     def rim_at(self, surf_idx: int, sign: float, sa_val: float) -> tuple[float, float]:
         """Like :meth:`rim`, for an explicit semi-aperture (see :meth:`curve_at`)."""
         surf = self.element.surfaces[surf_idx]
-        sag = _to_float(surf.geometry.sag(be.zeros(1), be.array([sa_val]))[0])
+        sag = float(_sag_at(surf, np.array([sa_val]))[0])
         return self.pt(_surf_z(surf) + sag, sign * sa_val)
 
     def scale_label(self) -> str:

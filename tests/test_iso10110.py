@@ -18,6 +18,7 @@ import tempfile
 import warnings
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 # ---------------------------------------------------------------------------
@@ -40,6 +41,19 @@ def _make_singlet():
     lens.add_wavelength(value=0.5876)
     lens.update_paraxial()
     return lens
+
+
+def _model_per_sheet(doc):
+    """Model-space length of one sheet mm in a drawing (lens is at true size)."""
+    return doc.header["$LTSCALE"]
+
+
+def _dimension_entities(doc, dxftype):
+    """Return the entities of *dxftype* that make up the drawn dimensions."""
+    from ezdxf.disassemble import recursive_decompose
+
+    dimensions = doc.modelspace().query("DIMENSION")
+    return [e for e in recursive_decompose(dimensions) if e.dxftype() == dxftype]
 
 
 def _make_triplet():
@@ -1054,15 +1068,17 @@ class TestAnnotationLabelLayout:
         spec = DrawingSpec(_make_cemented_doublet())
         doc = ElementDrawing(spec.elements[0], spec, element_index=0).generate()
         texts = {
-            entity.dxf.text: entity
-            for entity in doc.modelspace().query("TEXT")
-            if entity.dxf.text.startswith("t") or entity.dxf.text.startswith("(")
+            entity.plain_text(): entity
+            for entity in _dimension_entities(doc, "MTEXT")
+            if entity.plain_text().startswith(("t", "("))
         }
         component_labels = [texts[text] for text in texts if text.startswith("t")]
         edge_label = next(texts[text] for text in texts if text.startswith("("))
         assert len(component_labels) == 2
 
         def extents(entity):
+            # No width means "do not wrap", but bbox then wraps at every space
+            entity.dxf.width = 1000.0
             bounds = bbox.extents([entity], fast=True)
             return bounds.extmin.x, bounds.extmin.y, bounds.extmax.x, bounds.extmax.y
 
@@ -1094,11 +1110,12 @@ class TestAnnotationLabelLayout:
             key=lambda line: abs(line.dxf.end.x - line.dxf.start.x),
         )
         axis_y = optical_axis.dxf.start.y
+        k = _model_per_sheet(doc)
         text_entities = list(msp.query("TEXT"))
         aperture_labels = [
             text
             for text in text_entities
-            if text.dxf.text.startswith("Øₑ") and abs(text.dxf.insert.y - axis_y) < 5
+            if text.dxf.text.startswith("Øₑ") and abs(text.dxf.insert.y - axis_y) < 5 * k
         ]
         axis_label = next(
             text for text in text_entities if text.dxf.text == "opt./rot. axis"
@@ -1120,7 +1137,7 @@ class TestAnnotationLabelLayout:
             x0, y0, x1, y1 = extents(label)
             assert not y0 <= axis_y <= y1
             assert not overlaps((x0, y0, x1, y1), axis_bounds)
-            assert 0 < y0 < y1 < 210
+            assert 0 < y0 < y1 < 210 * k
             assert axis_x0 < x0 < x1 < axis_x1
 
 
@@ -1351,7 +1368,8 @@ class TestLabelPlacement:
 
         labels = [e for e in doc.modelspace().query("TEXT") if e.dxf.text == "S2"]
         assert len(labels) == 1
-        x, y = labels[0].dxf.insert[0], labels[0].dxf.insert[1]
+        k = _model_per_sheet(doc)
+        x, y = labels[0].dxf.insert[0] / k, labels[0].dxf.insert[1] / k
         assert x == pytest.approx(float(rim_x), abs=0.01)
         assert y == pytest.approx(float(rim_y) - 1.0, abs=0.01)
 
@@ -1395,14 +1413,15 @@ class TestLabelPlacement:
         front_vertex = float(geo.pt(_surf_z(surfs[0]), 0)[0])
         rear_vertex = float(geo.pt(_surf_z(surfs[-1]), 0)[0])
 
+        k = _model_per_sheet(doc)
         labels = [
             e
             for e in doc.modelspace().query("TEXT")
-            if e.dxf.text.startswith("Øₑ") and e.dxf.insert[1] > 150
+            if e.dxf.text.startswith("Øₑ") and e.dxf.insert[1] / k > 150
         ]
         # halign 2 = right (front surface), 0 = left (rear surface)
-        front = [e.dxf.insert[0] for e in labels if e.dxf.halign == 2]
-        rear = [e.dxf.insert[0] for e in labels if e.dxf.halign == 0]
+        front = [e.dxf.insert[0] / k for e in labels if e.dxf.halign == 2]
+        rear = [e.dxf.insert[0] / k for e in labels if e.dxf.halign == 0]
         assert len(front) == 1 and len(rear) == 1
         assert front[0] <= front_vertex - 1.0 + 1e-6
         assert rear[0] >= rear_vertex + 1.0 - 1e-6
@@ -1503,7 +1522,8 @@ class TestGeneralToleranceNote:
             if e.dxf.text in note.split("\n")
         ]
         assert [e.dxf.text for e in entities] == note.split("\n")
-        ys = [e.dxf.insert[1] for e in entities]
+        k = _model_per_sheet(entities[0].doc)
+        ys = [e.dxf.insert[1] / k for e in entities]
         assert ys[0] - ys[1] == pytest.approx(2.4, abs=0.01)
         assert ys[1] - ys[2] == pytest.approx(2.4, abs=0.01)
 
@@ -2655,7 +2675,8 @@ class TestDxfContent:
         dxf_path = list(tmp_path.glob("*.dxf"))[0]
         doc = ezdxf.readfile(str(dxf_path))
         msp = doc.modelspace()
-        radii = [c.dxf.radius for c in msp.query("CIRCLE")]
+        k = _model_per_sheet(doc)
+        radii = [c.dxf.radius / k for c in msp.query("CIRCLE")]
         # Projection symbol requires circles of approximately 3.64 mm and 2.184 mm
         sym_R = 13.0 * 0.28          # 3.64
         sym_r = sym_R * 0.60         # 2.184
@@ -2802,26 +2823,9 @@ class TestDxfArrowheads:
         report.save_dxf(tmp_path)
         dxf_path = list(tmp_path.glob("*.dxf"))[0]
         doc = ezdxf.readfile(str(dxf_path))
-        msp = doc.modelspace()
-        solids = list(msp.query("SOLID"))
+        solids = _dimension_entities(doc, "SOLID")
         assert len(solids) >= 2, (
             f"Expected at least 2 SOLID arrowhead entities, found {len(solids)}")
-
-    def test_dxf_arrowhead_helper_geometry(self):
-        """_dxf_arrowhead must place the tip at the correct coordinate."""
-        import ezdxf
-        from optiland.iso10110._dxf_renderer import _dxf_arrowhead
-
-        doc = ezdxf.new("R2010")
-        msp = doc.modelspace()
-        _dxf_arrowhead(msp, tip=(10.0, 5.0), toward=(20.0, 5.0), layer="TEST")
-        solids = list(msp.query("SOLID"))
-        assert len(solids) == 1
-        # The first vertex of the SOLID must equal the tip
-        s = solids[0]
-        v1 = s.dxf.vtx0
-        assert abs(v1.x - 10.0) < 0.01 and abs(v1.y - 5.0) < 0.01, (
-            f"Expected tip at (10.0, 5.0), got ({v1.x:.3f}, {v1.y:.3f})")
 
 
 # ---------------------------------------------------------------------------
@@ -2856,7 +2860,10 @@ class TestDxfAxisLinetype:
 # ---------------------------------------------------------------------------
 
 class TestDxfExtents:
-    """DXF $EXTMIN / $EXTMAX must match the requested paper size."""
+    """DXF $EXTMIN / $EXTMAX must match the requested paper size.
+
+    Model space is in true lens mm, so the extents are the paper size divided
+    by the drawing scale."""
 
     @pytest.fixture(autouse=True)
     def _require_ezdxf(self):
@@ -2875,6 +2882,7 @@ class TestDxfExtents:
         doc = ezdxf.readfile(str(dxf_path))
         extmax = doc.header.get("$EXTMAX")
         assert extmax is not None, "DXF $EXTMAX header not set"
+        extmax = [v / _model_per_sheet(doc) for v in extmax]
         assert abs(extmax[0] - 210.0) < 0.01, f"Expected width 210 mm, got {extmax[0]}"
         assert abs(extmax[1] - 297.0) < 0.01, f"Expected height 297 mm, got {extmax[1]}"
 
@@ -2891,6 +2899,7 @@ class TestDxfExtents:
         doc = ezdxf.readfile(str(dxf_path))
         extmax = doc.header.get("$EXTMAX")
         assert extmax is not None, "DXF $EXTMAX header not set"
+        extmax = [v / _model_per_sheet(doc) for v in extmax]
         assert abs(extmax[0] - 420.0) < 0.01, f"Expected width 420 mm, got {extmax[0]}"
         assert abs(extmax[1] - 297.0) < 0.01, f"Expected height 297 mm, got {extmax[1]}"
 
@@ -3335,7 +3344,8 @@ class TestDrawingStyleRendering:
         element, spec = element_and_spec
         doc_default = ElementDrawing(element, spec, element_index=0).generate()
         heights_default = {
-            round(t.dxf.height, 3) for t in doc_default.modelspace().query("TEXT")
+            round(t.dxf.char_height / _model_per_sheet(doc_default), 3)
+            for t in _dimension_entities(doc_default, "MTEXT")
         }
 
         style = DrawingStyle(dimension_scale=2.0)
@@ -3343,7 +3353,8 @@ class TestDrawingStyleRendering:
             element, spec, element_index=0, style=style
         ).generate()
         heights_scaled = {
-            round(t.dxf.height, 3) for t in doc_scaled.modelspace().query("TEXT")
+            round(t.dxf.char_height / _model_per_sheet(doc_scaled), 3)
+            for t in _dimension_entities(doc_scaled, "MTEXT")
         }
 
         assert 2.5 in heights_default
@@ -3364,10 +3375,11 @@ class TestDrawingStyleRendering:
             element, spec, element_index=0, style=style
         ).generate()
         polylines_custom = list(doc_custom.modelspace().query("LWPOLYLINE"))
-        border_custom = list(polylines_custom[1].get_points())[0][:2]
+        k = _model_per_sheet(doc_custom)
+        border_custom = [v / k for v in polylines_custom[1].get_points()[0][:2]]
 
         assert border_default != (20.0, 20.0)
-        assert border_custom == (20.0, 20.0)
+        assert border_custom == pytest.approx([20.0, 20.0])
 
     def test_report_forwards_style_to_all_elements(self):
         """ISO10110Report must apply the same style to every element drawing."""
@@ -3382,3 +3394,128 @@ class TestDrawingStyleRendering:
         assert len(report.drawings) >= 2
         for d in report.drawings:
             assert d.style is style
+
+
+# ---------------------------------------------------------------------------
+# DXF for CAD use: true-size lens, native dimensions, to-scale paper layout
+# ---------------------------------------------------------------------------
+
+class TestDxfForCad:
+    @pytest.fixture
+    def doc(self, tmp_path):
+        """A saved and reloaded DXF of a 25 mm lens with toleranced dimensions."""
+        ezdxf = pytest.importorskip("ezdxf")
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(
+            0, diameter=25.0, diameter_tolerance="0/-0.1", ct_tolerance=0.05
+        )
+        path = tmp_path / "lens.dxf"
+        ElementDrawing(spec.elements[0], spec, 0).save_dxf(path)
+        doc = ezdxf.readfile(path)
+        assert not doc.audit().errors
+        assert _model_per_sheet(doc) != 1.0  # otherwise nothing is tested here
+        return doc
+
+    def test_lens_outline_is_true_size(self, doc):
+        from ezdxf import bbox
+
+        outline = doc.modelspace().query("LWPOLYLINE[layer=='OUTLINE']")
+        size = bbox.extents(outline).size
+        assert size.y == pytest.approx(25.0)
+        assert size.x == pytest.approx(6.0, abs=1e-3)
+
+    def test_dimensions_are_live_measurements(self, doc):
+        dims = {
+            d.dxf.text: d.get_measurement()
+            for d in doc.modelspace().query("DIMENSION")
+        }
+        sag = 50.0 - math.sqrt(50.0**2 - 12.5**2)
+        assert dims == {
+            "<> +0.050/-0.050": pytest.approx(6.0),
+            "Ø <> 0/-0.1": pytest.approx(25.0),
+            "(<>)": pytest.approx(6.0 - sag),
+        }
+        shown = {t.plain_text() for t in _dimension_entities(doc, "MTEXT")}
+        assert "Ø 25.00 0/-0.1" in shown
+
+    def test_header_repeats_the_dimension_style(self, doc):
+        """LibreCAD redraws dimensions from the header variables."""
+        style = doc.dimstyles.get("ISO10110")
+        for name in ("dimscale", "dimtxt", "dimasz", "dimdec", "dimdsep"):
+            assert doc.header[f"${name.upper()}"] == style.get_dxf_attrib(name)
+
+    def test_every_text_has_an_alignment_point(self, doc):
+        """Without it CAD programs put aligned text at the origin."""
+        texts = doc.modelspace().query("TEXT")
+        assert len(texts) > 20
+        for text in texts:
+            assert text.dxf.valign != 0
+            assert text.dxf.hasattr("align_point"), text.dxf.text
+
+    def test_sheet_layout_prints_at_the_stated_scale(self, doc):
+        sheet = doc.layout("Sheet")
+        assert (sheet.dxf.paper_width, sheet.dxf.paper_height) == (210.0, 297.0)
+        viewport = sheet.viewports()[-1]
+        scale = viewport.dxf.height / viewport.dxf.view_height
+        assert scale == pytest.approx(1.0 / _model_per_sheet(doc))
+        stated = [
+            t.dxf.text for t in doc.modelspace().query("TEXT") if ":1" in t.dxf.text
+        ]
+        assert stated == [f"{scale:g}:1"]
+
+    def test_dxf_to_png(self, doc, tmp_path):
+        from optiland.iso10110.drawing import dxf_to_png
+
+        doc.saveas(tmp_path / "again.dxf")
+        dxf_to_png(tmp_path / "again.dxf", tmp_path / "lens.png", dpi=50)
+        assert (tmp_path / "lens.png").stat().st_size > 1000
+
+
+class TestDrawnDiameter:
+    """The lens outline must show the size the element really has."""
+
+    @staticmethod
+    def _geo(spec, index=0):
+        from optiland.iso10110._mpl_renderer import _MatplotlibRenderer
+
+        return _MatplotlibRenderer(
+            spec.elements[index], spec, index, 1, 210.0, 297.0
+        )._geo
+
+    def test_no_aperture_covers_the_full_field(self, set_test_backend):
+        """Without apertures the off-axis beam must fit, as after
+        update_paraxial(), and drawing must not modify the optic."""
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_triplet()
+        drawn = self._geo(DrawingSpec(lens)).sa_max
+        assert all(s.semi_aperture is None for s in lens.surfaces)
+
+        updated = _make_triplet()
+        updated.updater.update_paraxial()
+        assert drawn == pytest.approx(self._geo(DrawingSpec(updated)).sa_max)
+        assert drawn > 8.4  # half of the real-ray full-field footprint
+
+    def test_specified_diameter_is_drawn(self):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, diameter=25.0)
+        assert self._geo(spec).sa_max == 12.5
+
+    def test_steep_surface_continues_as_flat_annulus(self):
+        """An R 10 surface on a 24 mm lens has no sag at the rim."""
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+
+        spec = DrawingSpec(_fast_biconvex())
+        spec.set_element(0, diameter=24.0)
+        with pytest.warns(UserWarning, match="surfaces cross"):
+            fig = ElementDrawing(spec.elements[0], spec, 0)._mpl_figure()
+        fig.clear()
+        geo = self._geo(spec)
+        curve = geo.curve_at(0, geo.sa_max)
+        assert np.isfinite(curve).all()
+        assert curve[0, 0] == pytest.approx(geo.pt(10.0, 0)[0], abs=0.01)
+        assert geo.rim_at(0, 1, geo.sa_max) == pytest.approx(tuple(curve[-1]))

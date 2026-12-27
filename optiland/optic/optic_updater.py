@@ -422,10 +422,14 @@ class OpticUpdater:
             if surface.aperture is not None:
                 surface.aperture.scale(scale_factor)
 
-    def update_paraxial(self):
-        """Update the semi-aperture of all surfaces based on paraxial marginal
-        and chief ray heights. Also updates normalization radii for relevant
-        surface types.
+    def paraxial_semi_apertures(self):
+        """Return the semi-aperture each surface needs for the full-field beam.
+
+        This is the paraxial marginal plus chief ray height. The optic is not
+        changed, and physical apertures are not considered.
+
+        Returns:
+            be.ndarray: One semi-aperture per surface.
         """
         ya, _ = self.optic.paraxial.marginal_ray()
         yb, _ = self.optic.paraxial.chief_ray()
@@ -435,10 +439,17 @@ class OpticUpdater:
         # Semi-apertures (and the normalization radii derived from them) live in the
         # surface's own plane, where a tilted surface sees the beam spread over
         # 1 / cos(tilt) of the paraxial height.
-        obliquity = self.optic.surfaces.obliquity
+        return (ya + yb) / self.optic.surfaces.obliquity
+
+    def update_paraxial(self):
+        """Update the semi-aperture of all surfaces based on paraxial marginal
+        and chief ray heights. Also updates normalization radii for relevant
+        surface types.
+        """
+        radii = self.paraxial_semi_apertures()
         for k, surface in enumerate(self.optic.surfaces):
             if surface.semi_aperture is None or surface.semi_aperture_is_derived:
-                r_max = (ya[k] + yb[k]) / obliquity[k]
+                r_max = radii[k]
                 if surface.aperture is not None:
                     extent_max = be.max(be.abs(be.array(surface.aperture.extent)))
                     if be.isfinite(be.array(extent_max)):
