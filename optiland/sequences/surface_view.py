@@ -16,9 +16,11 @@ from __future__ import annotations
 
 import copy
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from optiland.coatings import BaseCoating
+    from optiland.interactions.base import BaseInteractionModel
     from optiland.materials import BaseMaterial
     from optiland.physical_apertures import BaseAperture
     from optiland.rays import ParaxialRays, RealRays
@@ -63,7 +65,9 @@ class SurfaceView:
     surface by reference, so editing the base surface (or optimizing a
     variable on it) is immediately visible through every view. Record
     buffers, the interaction model instance, and the traversal direction
-    are owned by the view.
+    are owned by the view. The interaction model follows the base surface: what
+    is assigned on the base model later, or a new material next to a polarized
+    coating, reaches the view at its next use.
 
     Args:
         base_surface: The shared base surface.
@@ -87,47 +91,98 @@ class SurfaceView:
         self.interaction_override = interaction_override
         self.previous_view = previous_view
 
-        self.interaction_model = copy.copy(base_surface.interaction_model)
-        self.interaction_model.parent_surface = self
-        if interaction_override == "reflect":
-            self.interaction_model.is_reflective = True
-        elif interaction_override == "refract":
-            self.interaction_model.is_reflective = False
-
-        self._rebind_coating()
+        self._base_model: BaseInteractionModel | None = None
+        self._inherited: dict[str, Any] = {}
+        self._coating_inputs: tuple[Any, ...] = ()
+        self._view_coating: BaseCoating | None = None
         self.reset()
 
-    def _rebind_coating(self) -> None:
-        """Rebind polarized coatings to this view's resolved media."""
-        coating = getattr(self.interaction_model, "coating", None)
-        if coating is None:
-            return
+    @property
+    def interaction_model(self) -> BaseInteractionModel:
+        """The view's own interaction model, up to date with the base surface.
 
+        An attribute that was assigned on this model itself is kept.
+        """
+        base_model = self.base_surface.interaction_model
+        if base_model is not self._base_model:
+            self._base_model = base_model
+            self._interaction_model = copy.copy(base_model)
+            self._inherited = dict(vars(base_model))
+
+        own = vars(self._interaction_model)
+        wanted = self._wanted_attributes(base_model)
+        for name, value in wanted.items():
+            is_inherited = own.get(name) is self._inherited.get(name)
+            if is_inherited and own.get(name) is not value:
+                own[name] = value
+        self._inherited = wanted
+        return self._interaction_model
+
+    @interaction_model.setter
+    def interaction_model(self, model: BaseInteractionModel) -> None:
+        self._base_model = self.base_surface.interaction_model
+        self._inherited = self._wanted_attributes(self._base_model)
+        self._interaction_model = model
+
+    def _wanted_attributes(self, base_model: BaseInteractionModel) -> dict[str, Any]:
+        """Return the attributes of the base model as this view needs them.
+
+        Args:
+            base_model: The interaction model of the base surface.
+
+        Returns:
+            The attribute values by name.
+        """
+        wanted = dict(vars(base_model))
+        wanted["parent_surface"] = self
+        if self.interaction_override is not None:
+            wanted["is_reflective"] = self.interaction_override == "reflect"
+        wanted["coating"] = self._bind_coating(wanted.get("coating"))
+        return wanted
+
+    def _bind_coating(self, coating: BaseCoating | None) -> BaseCoating | None:
+        """Bind a polarized coating to this view's resolved media.
+
+        The bound coating is kept until the base coating, its layers or the media
+        change. The layer objects themselves are those of the base coating.
+
+        Args:
+            coating: The coating of the base surface.
+
+        Returns:
+            The bound coating, or ``coating`` itself if it does not depend on the
+            media.
+        """
         from optiland.coatings import FresnelCoating, ThinFilmCoating
 
         if isinstance(coating, FresnelCoating):
-            self.interaction_model.coating = FresnelCoating(
-                self.material_pre, self._coating_substrate(coating.material_post)
-            )
+            layers = []
+            substrate = self._coating_substrate(coating.material_post)
         elif isinstance(coating, ThinFilmCoating):
-            layers = [
-                (layer.material, layer.thickness_um * 1000.0, layer.name)
-                for layer in coating.stack.layers
-            ]
-            # A mirror is always met on its coated side, in either direction.
-            if self.reverse and not self._is_mirror_reflection:
-                layers = layers[::-1]
-            self.interaction_model.coating = ThinFilmCoating(
-                self.material_pre,
-                self._coating_substrate(coating.stack.substrate_material),
-                layers=layers,
-            )
+            layers = list(coating.stack.layers)
+            substrate = self._coating_substrate(coating.stack.substrate_material)
+        else:
+            return coating
+
+        # A mirror is always met on its coated side, in either direction.
+        if self.reverse and not self._is_mirror_reflection:
+            layers.reverse()
+
+        inputs = (coating, self.material_pre, substrate, *layers)
+        if [id(item) for item in inputs] != [id(item) for item in self._coating_inputs]:
+            self._coating_inputs = inputs
+            if isinstance(coating, FresnelCoating):
+                self._view_coating = FresnelCoating(self.material_pre, substrate)
+            else:
+                self._view_coating = ThinFilmCoating(self.material_pre, substrate)
+                self._view_coating.stack.layers.extend(layers)
+        return self._view_coating
 
     @property
     def _is_mirror_reflection(self) -> bool:
         """Whether this step reflects at a surface that is itself a mirror."""
         return (
-            self.interaction_model.is_reflective
+            self.interaction_override != "refract"
             and self.base_surface.interaction_model.is_reflective
         )
 

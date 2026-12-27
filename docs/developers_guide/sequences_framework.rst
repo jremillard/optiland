@@ -56,6 +56,9 @@ base surface does. ``SurfaceView`` therefore rebuilds its own copy of the coatin
 bound to the view's own resolved media (and, for a multilayer ``ThinFilmCoating``, with
 the layer stack reversed for a ``reverse`` view); everything else about the coating
 (materials, layer thicknesses) still traces back to the base surface's definition.
+The copy is brought up to date when the view is used, so a coating, a focal length or a
+glass that is assigned on the base surface after the sequence was made reaches the
+sequence too.
 
 Riding the existing pipeline
 -----------------------------
