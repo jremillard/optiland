@@ -87,8 +87,8 @@ Optiland itself has **no separate GPU array backend.** GPU acceleration in the
 differentiable path comes from PyTorch device placement; the forward NumPy path
 is CPU-batched. The ``optiland-drjit`` plugin compiles the scene into a GPU
 (CUDA) or CPU (LLVM) kernel. A ``benchmarks/nonsequential/`` harness measures rays/sec
-against surface count, ray count, and trace depth for both backends, as a
-baseline for future acceleration work (BVH / batched traversal). Run it with
+against surface count, ray count, and trace depth for both backends (see
+:ref:`performance_internals` for the fast paths of large scenes). Run it with
 ``python -m benchmarks.nonsequential.run``.
 
 **Selecting and extending backends.** ``backend=`` accepts a backend instance, a

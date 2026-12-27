@@ -7,7 +7,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 
 import numpy as np
 
@@ -288,6 +288,31 @@ class NSQRayBundle:
         elif self.ray_id is not None:
             kwargs["ray_id"] = self.ray_id[idx].copy()
         return NSQRayBundle(**kwargs)
+
+    def put(self, idx: np.ndarray, part: NSQRayBundle) -> None:
+        """Write the rays of ``part`` over the rows it was selected from.
+
+        NumPy-only, the inverse of :meth:`select`. Writes into the arrays, so
+        call :meth:`own_arrays` first.
+
+        Args:
+            idx: Integer index array that ``part`` was selected with.
+            part: Bundle with one ray per entry of ``idx``.
+        """
+        for field in fields(self):
+            values = getattr(part, field.name)
+            if values is not None:
+                getattr(self, field.name)[idx] = values
+
+    def own_arrays(self) -> None:
+        """Replace every array by a copy that nothing else refers to.
+
+        A source may use one array for several fields or keep it.
+        """
+        for field in fields(self):
+            values = getattr(self, field.name)
+            if values is not None:
+                setattr(self, field.name, values.copy())
 
     @staticmethod
     def concat(bundles: list[NSQRayBundle]) -> NSQRayBundle:

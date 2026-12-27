@@ -133,12 +133,13 @@ Limitations
    (roadmap #3) lifts this cap. The separate package
    `optiland-drjit <https://github.com/optiland/optiland-drjit>`_ already works
    this way for the scenes and parameters that it supports.
-7. **No acceleration structure.** Intersection is ``O(rays × surfaces)`` per
-   bounce on both backends. This is fine for the scene sizes NSQ targets today,
-   but a scaling limit for very high surface-count scenes. A
-   ``benchmarks/nonsequential/`` harness measures this rather than
-   estimating it, so a future BVH/batched-traversal effort has a baseline
-   (roadmap #7).
+7. **Cost of very many surfaces.** A tree of bounding spheres finds the
+   surfaces near a ray, and with the NumPy backend each interaction works on
+   the rays that hit the surface. The time still grows with the number of
+   *different* surfaces that light hits, because each is evaluated separately,
+   and PyTorch evaluates every hit surface for the whole bundle. Meshes and
+   custom shapes are tested against every ray. ``benchmarks/nonsequential/``
+   measures this (roadmap #7).
 
 Roadmap
 -------
@@ -160,8 +161,8 @@ Ordered by priority. Each item names the seam or reference paper.
 5. **Volumetric scattering**: beyond the Beer-Lambert absorption already
    implemented, actual in-volume scatter events.
 6. **Polarization**: Stokes tracking through Fresnel coatings, done properly.
-7. **Acceleration structure**: a BVH or batched-traversal scheme, sized
-   against the ``benchmarks/nonsequential/`` measurements rather than guessed.
+7. **Interactions across surfaces**: evaluate all surfaces of one kind in one
+   call, as the intersections already are, and do so on PyTorch too.
 8. **Mitsuba 3 / OptiX backend**: a further high-performance
    :class:`~optiland.nonsequential.backends.base.TracerBackend` plugin
    consuming the same ``SceneIR`` the reference backends interpret. A Dr.Jit

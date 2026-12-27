@@ -13,7 +13,9 @@ replaces that loop:
 2. On each bounce it culls (ray, primitive) pairs whose ray cannot reach the
    primitive's bounding sphere, evaluates every surviving pair of a group in
    one vectorized call of that kind's intersection routine, and picks each
-   ray's nearest hit across all groups at once.
+   ray's nearest hit across all groups at once. Large groups find the pairs
+   through a tree of the spheres
+   (:mod:`optiland.nonsequential.backends._sphere_tree`).
 
 The intersection math is not duplicated. A group is evaluated by an instance
 of the geometry's own class whose parameters are per-pair arrays (see
@@ -43,6 +45,7 @@ import optiland.backend as be
 from optiland.backend.utils import to_numpy
 from optiland.nonsequential import _tol
 from optiland.nonsequential._utils import as_float, is_tensor
+from optiland.nonsequential.backends._sphere_tree import SphereTree
 from optiland.nonsequential.components.base import BaseComponent, _get_transform
 from optiland.nonsequential.components.geometry.analytic.annulus import (
     AnnularPlaneGeometry,
@@ -375,6 +378,8 @@ _DENSE_SKIP_BOUNCES = 4
 # primitive with its own scalar parameters, which is faster than the
 # per-pair parameter arrays when nothing is culled.
 _SCALAR_DENSE_MAX = 4
+# Groups of at least this many primitives search a tree of bounding spheres.
+_TREE_MIN = 48
 
 
 def _take(arr: Any, idx: np.ndarray) -> Any:
@@ -514,6 +519,24 @@ class _Group:
         self.centre_norm = np.sqrt(self.centre_norm2)
         # Bounces left on which the bound test is skipped (see candidates).
         self._skip_cull = 0
+        self._tree: SphereTree | None = None
+
+    def _use_tree(self) -> bool:
+        """Whether this group is large enough for the tree and all bounded."""
+        return len(self.prim_ids) >= _TREE_MIN and bool(np.isfinite(self.radius).all())
+
+    def _tree_candidates(
+        self, frame: _RayFrame
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        """:meth:`candidates` for large groups, through the sphere tree."""
+        if self._tree is None:
+            pad = _DTYPE_ULPS * frame.ulp
+            self._tree = SphereTree(self.centres, self.radius, pad)
+        ray_j, local = self._tree.query(frame.pos, frame.dirs)
+        if ray_j.size >= _DENSE_FRACTION * len(self.prim_ids) * len(frame.pos):
+            self._skip_cull = _DENSE_SKIP_BOUNCES
+            return None
+        return frame.alive_idx[ray_j], local
 
     def candidates(self, frame: _RayFrame) -> tuple[np.ndarray, np.ndarray] | None:
         """(ray, primitive) pairs whose ray can reach the bounding sphere.
@@ -538,6 +561,8 @@ class _Group:
         if self._skip_cull > 0:
             self._skip_cull -= 1
             return None
+        if self._use_tree():
+            return self._tree_candidates(frame)
         # A ray (origin p, direction d) can reach the sphere (centre c,
         # radius r) iff its distance to c past the origin is at most r:
         #   |w|^2 - max(w.d, 0)^2 / |d|^2 <= r'^2,   w = c - p,

@@ -83,6 +83,51 @@ def surface_count_scene(num_surfaces: int, beam_radius: float = 5.0) -> NSQScene
     return scene
 
 
+def lens_array_scene(side: int, radius: object = 3.0) -> NSQScene:
+    """Square array of biconvex lenslets that a collimated beam fills.
+
+    Unlike in :func:`surface_count_scene`, light hits nearly every surface, so
+    this scene also measures the cost of the interactions.
+
+    Args:
+        side: Lenslets per side; the scene has ``3 * side**2`` surfaces.
+        radius: Radius of curvature of every front face [mm].
+
+    Returns:
+        A validated NSQScene ready to trace.
+    """
+    scene = NSQScene()
+    scene.add_source(
+        "S",
+        CoordinateSystem(z=0.0),
+        CollimatedSourceConfig(
+            spectrum=_SPECTRUM, total_flux=1.0, aperture_radius=0.5 * side
+        ),
+    )
+    middle = 0.5 * (side - 1)
+    for i in range(side):
+        for j in range(side):
+            scene.add_lens(
+                f"L{i}_{j}",
+                CoordinateSystem(x=i - middle, y=j - middle, z=10.0),
+                LensConfig(
+                    r1=radius,
+                    r2=-3.0,
+                    thickness=1.0,
+                    material="N-BK7",
+                    front_aperture_radius=0.48,
+                ),
+            )
+    scene.add_detector(
+        "D",
+        CoordinateSystem(z=20.0),
+        IrradianceDetectorConfig(
+            width=2.0 * side, height=2.0 * side, num_pixels_x=64, num_pixels_y=64
+        ),
+    )
+    return scene
+
+
 def cavity_scene(
     reflectance: float = 0.98, beam_radius: float = 3.0, tilt_deg: float = 0.0
 ) -> NSQScene:
