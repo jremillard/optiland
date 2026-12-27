@@ -20,6 +20,7 @@ import optiland.backend as be
 from optiland.geometries._derivatives import own_copy
 from optiland.geometries.base import BaseGeometry
 
+from ._serialization import nurbs_from_dict, nurbs_to_dict
 from .nurbs_basis_functions import (
     compute_basis_polynomials,
     compute_basis_polynomials_derivatives,
@@ -123,6 +124,9 @@ class NurbsGeometry(BaseGeometry):
         - All references correspond to The NURBS book unless it is explicitly
           stated that they come from Farin's book.
     """
+
+    to_dict = nurbs_to_dict
+    from_dict = classmethod(nurbs_from_dict)
 
     def __init__(
         self,
