@@ -101,6 +101,27 @@ class DistortionWarper:
         H, W = image_shape
         return (be.max(x) - be.min(x)) / W, (be.max(y) - be.min(y)) / H
 
+    def reversed_image_axes(
+        self, wavelength: float, num_grid_points: int = 25
+    ) -> tuple[bool, bool]:
+        """Whether the image coordinates fall while the field coordinates rise.
+
+        This is so along both axes for the inverted image of a finite object. A
+        fold can reverse a single axis.
+
+        Args:
+            wavelength (float): The wavelength in micrometers.
+            num_grid_points (int): Number of field points along each axis from
+                which the direction is found. Defaults to 25.
+
+        Returns:
+            tuple[bool, bool]: The flags of the x axis and of the y axis.
+        """
+        gx, gy, hx, hy = self._source_grid(num_grid_points)
+        x, y = self.reference_point.locate(self.optic, hx, hy, wavelength)
+        # The field grid is symmetric, so these are the signs of the mean slopes.
+        return bool(be.sum(x * gx) < 0), bool(be.sum(y * gy) < 0)
+
     def generate_distortion_map(
         self, wavelength, image_shape, num_grid_points=25, degree=5
     ):

@@ -11,6 +11,8 @@ from optiland.analysis.image_simulation import (
     PSFBasisGenerator,
     SpatiallyVariableSimulator,
 )
+from optiland.materials import IdealMaterial
+from optiland.optic import Optic
 from optiland.psf import FFTPSF
 from optiland.samples.objectives import ReverseTelephoto, Telephoto
 from tests.utils import assert_allclose
@@ -302,3 +304,132 @@ def test_blur_keeps_a_uniform_image_uniform(set_test_backend):
     }
     result = ImageSimulationEngine(ReverseTelephoto(), config).run(np.ones((33, 33)))
     assert_allclose(be.to_numpy(result)[0, 0, 4:-4, 4:-4], 1.0, atol=5e-3)
+
+
+def _tilted_detector():
+    """Ideal lens with an image that is sharp at Hy = -1 and defocused at Hy = +1.
+
+    The detector is tilted about the x axis and passes through the paraxial image
+    of Hy = -1.
+    """
+    tilt, half_field = np.radians(20.0), 1.0
+    optic = Optic()
+    optic.surfaces.add(index=0, z=-np.inf)
+    optic.surfaces.add(index=1, surface_type="paraxial", f=50.0, z=0, is_stop=True)
+    shift = 50 * np.tan(tilt) * np.tan(np.radians(half_field))
+    optic.surfaces.add(index=2, z=50 + shift, rx=tilt)
+    optic.set_aperture("EPD", 10.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.fields.add(y=half_field)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def _singlet_with_coma(finite_object):
+    """Singlet in paraxial focus; the image of the finite object is inverted."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=200.0 if finite_object else np.inf)
+    optic.surfaces.add(
+        index=1, radius=40.0, thickness=4.0, material=IdealMaterial(1.5), is_stop=True
+    )
+    optic.surfaces.add(index=2, radius=-60.0, thickness=60.0)
+    optic.surfaces.add(index=3)
+    optic.set_aperture("EPD", 8.0)
+    optic.fields.set_type("object_height" if finite_object else "angle")
+    optic.fields.add(y=0)
+    optic.fields.add(y=6.0 if finite_object else 2.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    height, slope = optic.paraxial.marginal_ray()
+    focus = float(be.to_numpy(height[-1] / slope[-1])[0])
+    optic.updater.set_thickness(60.0 - focus, 2)
+    return optic
+
+
+def _simulate_point(optic, row, col, size=129):
+    """Centroid and rms width in pixels of the image of a 3 x 3 pixel point."""
+    config = {
+        "wavelengths": [0.55],
+        "psf_grid_shape": (5, 5),
+        "psf_size": 128,
+        "num_rays": 48,
+        "n_components": 24,
+        "padding": 0,
+    }
+    source = np.zeros((size, size))
+    source[row - 1 : row + 2, col - 1 : col + 2] = 1.0
+    image = be.to_numpy(ImageSimulationEngine(optic, config).run(source))[0, 0]
+    image = image / image.sum()
+    rows, cols = np.indices(image.shape)
+    y, x = (image * rows).sum(), (image * cols).sum()
+    width = np.sqrt((image * ((rows - y) ** 2 + (cols - x) ** 2)).sum())
+    return y, x, width
+
+
+def _traced_spot(optic, hx, hy):
+    """Traced centroid relative to the chief ray and rms radius, in mm."""
+    rays = optic.trace(hx, hy, 0.55, 30, "hexapolar")
+    chief = optic.trace_generic(hx, hy, 0.0, 0.0, 0.55)
+    x, y = be.to_numpy(rays.x), be.to_numpy(rays.y)
+    x0, y0 = be.to_numpy(chief.x)[0], be.to_numpy(chief.y)[0]
+    return x.mean() - x0, y.mean() - y0, np.sqrt(x.var() + y.var())
+
+
+def test_blur_varies_over_the_field_in_the_direction_of_the_image(set_test_backend):
+    """The top row of the picture is Hy = +1, where the traced spot is large."""
+    optic = _tilted_detector()
+    # Row 32 of 129 is Hy = +0.5 and row 96 is Hy = -0.5.
+    _, _, top = _simulate_point(optic, 32, 64)
+    _, _, bottom = _simulate_point(optic, 96, 64)
+
+    pitch = float(DistortionWarper(optic).image_pixel_pitch(0.55, (129, 129))[1])
+    traced_top = _traced_spot(optic, 0.0, 0.5)[2] / pitch
+    traced_bottom = _traced_spot(optic, 0.0, -0.5)[2] / pitch
+    assert traced_top > 2 * traced_bottom
+    # The source point of 3 x 3 pixels has a mean square radius of 2 * (3**2 - 1) / 12.
+    assert_allclose(top, np.sqrt(traced_top**2 + 4 / 3), atol=0.35)
+    assert_allclose(bottom, np.sqrt(traced_bottom**2 + 4 / 3), atol=0.35)
+
+
+@pytest.mark.parametrize("finite_object", [False, True])
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_coma_points_the_same_way_as_the_traced_rays(
+    set_test_backend, finite_object, axis
+):
+    """The blur moves the centroid to the side where the traced rays land."""
+    optic = _singlet_with_coma(finite_object)
+    warper = DistortionWarper(optic)
+    pitch = float(warper.image_pixel_pitch(0.55, (129, 129))[0])
+    # In the source picture x runs along the columns and y against the rows.
+    if axis == "x":
+        points, fields = [(64, 96), (64, 32)], [(0.5, 0.0), (-0.5, 0.0)]
+    else:
+        points, fields = [(32, 64), (96, 64)], [(0.0, 0.5), (0.0, -0.5)]
+
+    shifts = []
+    for row, col in points:
+        blurred_y, blurred_x, _ = _simulate_point(optic, row, col)
+        source = np.zeros((129, 129))
+        source[row - 1 : row + 2, col - 1 : col + 2] = 1.0
+        sharp = be.to_numpy(
+            warper.warp_image(
+                source, warper.generate_distortion_map(0.55, source.shape)
+            )
+        )
+        rows, cols = np.indices(sharp.shape)
+        sharp_y = (sharp * rows).sum() / sharp.sum()
+        sharp_x = (sharp * cols).sum() / sharp.sum()
+        shifts.append(blurred_x - sharp_x if axis == "x" else sharp_y - blurred_y)
+    traced = [_traced_spot(optic, *field)[axis == "y"] / pitch for field in fields]
+
+    assert abs(traced[0]) > 0.03
+    # NumPy agrees within 4 %. Torch lays the PSF coefficients over the picture by
+    # another interpolation rule and gives shifts that are 30 % larger.
+    assert_allclose(shifts, traced, atol=0.4 * abs(traced[0]))
+
+
+def test_reversed_image_axes(set_test_backend):
+    """Only the image of the finite object is inverted."""
+    for finite_object in (False, True):
+        warper = DistortionWarper(_singlet_with_coma(finite_object))
+        assert warper.reversed_image_axes(0.55) == (finite_object, finite_object)
