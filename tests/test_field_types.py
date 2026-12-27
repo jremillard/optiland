@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 import optiland.backend as be
 from optiland.optic import Optic
 from optiland.samples import objectives
@@ -339,3 +341,74 @@ def test_tilted_object_origins(set_test_backend):
     z_global = be.to_numpy(origins[2])
     z_local = -(y_global) * np.sin(rx) + (z_global + 60) * np.cos(rx)
     assert_allclose(z_local, [0.0], atol=1e-7)
+
+
+def _decentered_cooke_triplet(field_type, field, decenter, axis, surfaces):
+    """Cooke triplet with the given surfaces moved along ``axis``."""
+    optic = objectives.CookeTriplet()
+    optic.fields.set_type(field_type)
+    optic.fields.fields.clear()
+    optic.fields.add(y=0)
+    optic.fields.add(y=field)
+    for index in surfaces:
+        setattr(optic.surfaces[index].geometry.cs, axis, be.array(decenter))
+    return optic
+
+
+_FIELD_TYPES_AT_INFINITY = [("angle", 10.0), ("paraxial_image_height", 8.8)]
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+@pytest.mark.parametrize(("field_type", "field"), _FIELD_TYPES_AT_INFINITY)
+def test_moving_the_whole_lens_sideways_moves_its_rays_with_it(
+    set_test_backend, axis, field_type, field
+):
+    """A rigid translation changes no field angle and no height in the lens."""
+
+    def trace(decenter):
+        optic = _decentered_cooke_triplet(
+            field_type, field, decenter, axis, range(1, 8)
+        )
+        optic.trace_generic(0.3, 0.7, 0.4, -0.5, 0.55)
+        return {
+            name: getattr(optic.surfaces, name)[1:, 0] for name in ("x", "y", "L", "M")
+        }
+
+    centered, moved = trace(0.0), trace(0.5)
+    moved[axis] = moved[axis] - 0.5
+    for name, values in centered.items():
+        assert_allclose(moved[name], values, atol=1e-9)
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+@pytest.mark.parametrize(("field_type", "field"), _FIELD_TYPES_AT_INFINITY)
+def test_first_surface_decenter_keeps_the_field_angle(
+    set_test_backend, axis, field_type, field
+):
+    def launch_direction(decenter):
+        optic = _decentered_cooke_triplet(field_type, field, decenter, axis, [1])
+        rays = optic.ray_tracer.ray_generator.generate_rays(0.3, 0.7, 0.4, -0.5, 0.55)
+        return rays.L, rays.M
+
+    for decentered, centered in zip(
+        launch_direction(0.5), launch_direction(0.0), strict=True
+    ):
+        assert_allclose(decentered, centered, atol=1e-12)
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+@pytest.mark.parametrize("decenter", [0.0, 0.5])
+def test_real_image_height_solves_the_slopes_of_its_chief_ray(
+    set_test_backend, axis, decenter
+):
+    """Also with a decentered first surface, and the height is still met."""
+    optic = _decentered_cooke_triplet("real_image_height", 8.8, decenter, axis, [1])
+    Hx, Hy = be.array([0.3]), be.array([0.7])
+    slope_x, slope_y = optic.fields.field_definition._field_parameters(optic, Hx, Hy)
+
+    optic.trace_generic(0.3, 0.7, 0.0, 0.0, optic.primary_wavelength)
+    surfaces = optic.surfaces
+    assert_allclose(slope_x, surfaces.L[0] / surfaces.N[0], atol=1e-10)
+    assert_allclose(slope_y, surfaces.M[0] / surfaces.N[0], atol=1e-10)
+    assert_allclose(surfaces.x[-1, 0], 0.3 * 8.8, atol=1e-9)
+    assert_allclose(surfaces.y[-1, 0], 0.7 * 8.8, atol=1e-9)

@@ -56,8 +56,11 @@ class ParaxialImageHeightField(BaseFieldDefinition):
             x = -u_obj_x * (offset + EPL)
             y = -u_obj_y * (offset + EPL)
             z = optic.surfaces.positions[1] - offset
-            x0 = Px * EPD / 2 * vx + x
-            y0 = Py * EPD / 2 * vy + y
+            # The entrance pupil follows the decenter of the first vertex. The beam
+            # must move with it, or its angle to the axis would change.
+            vertex_x, vertex_y, _ = optic.surfaces[1].geometry.cs.position_in_gcs
+            x0 = Px * EPD / 2 * vx + x + vertex_x
+            y0 = Py * EPD / 2 * vy + y + vertex_y
             z0 = be.full_like(Px, z)
         else:
             # The two unit traces leave the stop with u=+1 in opposite directions,
