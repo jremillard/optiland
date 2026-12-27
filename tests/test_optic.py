@@ -13,6 +13,7 @@ from optiland.apodization import GaussianApodization
 from optiland.fields import FieldGroup, ParaxialImageHeightField
 from optiland.materials import IdealMaterial
 from optiland.optic import Optic
+from optiland.optimization.variable import ConicVariable
 from optiland.rays import create_polarization
 from optiland.samples.objectives import CookeTriplet, HeliarLens
 from optiland.surfaces import SurfaceGroup
@@ -994,3 +995,66 @@ def test_add_optic_with_autograd_history_on_the_right(set_test_backend):
         combined.surfaces[len(lens.surfaces) - 1].geometry.radius,
         other.surfaces[1].geometry.radius,
     )
+
+
+@pytest.fixture(params=["biconic", "toroidal"])
+def two_radii_lens(request, set_test_backend):
+    """A lens with 20 mm and 30 mm radii and the axis that ``radius`` belongs to."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1,
+        thickness=5,
+        surface_type=request.param,
+        radius_x=20.0,
+        radius_y=30.0,
+        material=IdealMaterial(1.5),
+        is_stop=True,
+    )
+    lens.surfaces.add(index=2, radius=-40.0, conic=-1.0, thickness=50)
+    lens.surfaces.add(index=3)
+    return lens, "x" if request.param == "biconic" else "y"
+
+
+def _profiles(lens, primary):
+    """Return the sags at 6 mm along the primary axis and along the other one."""
+    geometry = lens.surfaces[1].geometry
+    zero, six = be.array([0.0]), be.array([6.0])
+    along_x, along_y = geometry.sag(six, zero), geometry.sag(zero, six)
+    return (along_x, along_y) if primary == "x" else (along_y, along_x)
+
+
+@pytest.mark.parametrize("how", ["updater", "variable", "pickup"])
+def test_conic_of_a_surface_with_two_radii_changes_its_shape(two_radii_lens, how):
+    """The conic constant acts on the profile that ``radius`` describes. With
+    k = -1 that profile is the parabola y^2 / (2 R)."""
+    lens, primary = two_radii_lens
+    radius = float(lens.surfaces[1].geometry.radius)
+    before, other_before = _profiles(lens, primary)
+    assert_allclose(before, [radius - (radius**2 - 36.0) ** 0.5])
+
+    if how == "updater":
+        lens.updater.set_conic(-1.0, 1)
+    elif how == "variable":
+        ConicVariable(lens, 1).update_value(-1.0)
+    else:
+        lens.pickups.add(2, "conic", 1)
+        lens.update()
+
+    after, other_after = _profiles(lens, primary)
+    assert_allclose(after, [36.0 / (2 * radius)])
+    assert_allclose(other_after, other_before)
+    assert_allclose(lens.surfaces.conic[1], -1.0)
+
+
+def test_conic_given_at_construction_is_the_value_of_the_variable(set_test_backend):
+    """The variable starts from the conic of the surface, not from zero."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    shape = {"radius_x": 20.0, "radius_y": 30.0, "thickness": 5}
+    lens.surfaces.add(index=1, surface_type="toroidal", conic=-0.7, **shape)
+    lens.surfaces.add(
+        index=2, surface_type="biconic", conic_x=-0.4, conic_y=0.3, **shape
+    )
+    assert_allclose(ConicVariable(lens, 1).get_value(), -0.7)
+    assert_allclose(ConicVariable(lens, 2).get_value(), -0.4)

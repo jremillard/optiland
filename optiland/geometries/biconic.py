@@ -66,6 +66,19 @@ class BiconicGeometry(NewtonRaphsonGeometry):
 
         self.is_symmetric = False  # Generally not symmetric
 
+    @property
+    def k(self):
+        """The conic constant of the x profile, kx.
+
+        Conic variables, pickups and ``OpticUpdater.set_conic`` read and
+        write this attribute. It belongs to the same profile as ``radius``.
+        """
+        return self.kx
+
+    @k.setter
+    def k(self, value) -> None:
+        self.kx = value
+
     def sag(self, x=0, y=0):
         """Calculate the surface sag of the geometry.
 

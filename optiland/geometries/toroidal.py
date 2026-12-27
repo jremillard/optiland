@@ -64,9 +64,7 @@ class ToroidalGeometry(NewtonRaphsonGeometry):
         radius_y = be.array(radius_y)
         conic = be.array(conic)
 
-        super().__init__(
-            coordinate_system, radius_y, 0.0, tol, max_iter
-        )  # Pass 0 for base conic
+        super().__init__(coordinate_system, radius_y, conic, tol, max_iter)
 
         self.R_rot = radius_x
         self.R_yz = radius_y
@@ -82,6 +80,19 @@ class ToroidalGeometry(NewtonRaphsonGeometry):
             1.0 / self.R_yz if be.isfinite(self.R_yz) and self.R_yz != 0 else 0.0
         )
         self.eps = 1e-14  # safe div
+
+    @property
+    def k(self):
+        """The conic constant of the Y-Z profile, k_yz.
+
+        Conic variables, pickups and ``OpticUpdater.set_conic`` read and
+        write this attribute. It belongs to the same profile as ``radius``.
+        """
+        return self.k_yz
+
+    @k.setter
+    def k(self, value) -> None:
+        self.k_yz = value
 
     def set_radius_x(self, value: float) -> None:
         """Set the X-Z radius of rotation.
