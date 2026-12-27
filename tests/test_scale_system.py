@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
+import optiland.backend as be
 from optiland import optic
 from optiland.geometries import (
     BiconicGeometry,
@@ -15,6 +16,8 @@ from optiland.geometries import (
     StandardGratingGeometry,
 )
 
+from .utils import assert_allclose
+
 
 def test_scale_standard():
     lens = optic.Optic()
@@ -26,6 +29,42 @@ def test_scale_standard():
     assert isinstance(surface.geometry, StandardGeometry)
     assert surface.geometry.radius == 20
     assert surface.thickness == 10
+
+
+def test_scale_keeps_ray_directions_through_decentered_surfaces(set_test_backend):
+    """Every length grows by the factor, so no ray direction changes."""
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=10, is_stop=True)
+    pose = {"dx": 0.5, "dy": 1.0, "rx": 0.03}
+    lens.surfaces.add(index=2, radius=50, thickness=5, material="N-BK7", **pose)
+    lens.surfaces.add(index=3, radius=-40, thickness=60, **pose)
+    lens.surfaces.add(index=4, dy=-2.0)
+    lens.set_aperture("EPD", 5)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.fields.add(y=3)
+    lens.wavelengths.add(0.55, is_primary=True)
+
+    def trace():
+        rays = lens.trace_generic(0.0, 1.0, 0.6, -0.8, 0.55)
+        points = [be.copy(getattr(lens.surfaces, name)) for name in ("x", "y")]
+        return points, [be.copy(c) for c in (rays.L, rays.M, rays.N)]
+
+    points, directions = trace()
+    lens.updater.scale_system(2.0)
+    scaled_points, scaled_directions = trace()
+
+    for before, after in zip(points, scaled_points, strict=True):
+        # The object is at infinity: its rays start at an arbitrary plane.
+        assert_allclose(after[1:], 2.0 * before[1:])
+    for before, after in zip(directions, scaled_directions, strict=True):
+        assert_allclose(after, before)
+
+    cs = lens.surfaces[2].geometry.cs
+    assert_allclose(be.stack([cs.x, cs.y, cs.z]), be.array([1.0, 2.0, 20.0]))
+    assert_allclose(cs.rx, 0.03)
+    assert_allclose(lens.surfaces[4].geometry.cs.y, -4.0)
 
 
 def test_scale_even_asphere():

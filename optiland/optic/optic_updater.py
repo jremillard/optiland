@@ -407,6 +407,9 @@ class OpticUpdater:
         # Scale radii, geometries, and thicknesses
         for surf_idx in range(num_surfaces):
             surface = self.optic.surfaces[surf_idx]
+            # The decenters are lengths; z follows from the scaled thicknesses.
+            cs = surface.geometry.cs
+            cs.x, cs.y = cs.x * scale_factor, cs.y * scale_factor
             surface.geometry.scale(scale_factor)
             if surface.mirror_thickness is not None:
                 surface.mirror_thickness *= scale_factor
