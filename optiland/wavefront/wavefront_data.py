@@ -33,6 +33,11 @@ class WavefrontData(Generic[BEArrayT]):
         prt_matrix (be.ndarray | None): Raw 3D polarization transport matrices.
             Includes Jones effects but excludes launch power, scalar loss and
             clipping masks. Use E_exits for power-scaled field calculations.
+        tilt_x (be.ndarray | None): Exit pupil coordinates along the local x-axis
+            of the image surface, measured from its vertex. Wavefront tilt is
+            linear in ``tilt_x`` and ``tilt_y``. ``None`` means ``pupil_x``.
+        tilt_y (be.ndarray | None): The same along the local y-axis. ``None``
+            means ``pupil_y``.
     """
 
     pupil_x: BEArrayT
@@ -44,3 +49,5 @@ class WavefrontData(Generic[BEArrayT]):
     prt_matrix: BEArrayT | None = None
     E_exits: list[BEArrayT] | None = None
     reference_center: tuple[float, float, float] | None = None
+    tilt_x: BEArrayT | None = None
+    tilt_y: BEArrayT | None = None

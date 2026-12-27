@@ -10,6 +10,7 @@ import pytest
 import optiland.backend as be
 from optiland.analysis import RmsWavefrontErrorVsField
 from optiland.distribution import create_distribution
+from optiland.optic import Optic
 from optiland.optimization.operand import ImageQualityOperand
 from optiland.physical_apertures import RadialAperture
 from optiland.samples.objectives import CookeTriplet, DoubleGauss
@@ -137,3 +138,91 @@ def test_gradient_agrees_with_finite_differences(set_test_backend, make_lens):
             rms(torch.tensor(r0 + s, dtype=torch.float64)) for s in (step, -step)
         )
     assert_allclose(gradient, (upper - lower) / (2 * step), rtol=1e-5, atol=0)
+
+
+def _triplet_with_fold(rx=0.0, ry=0.0, decenter=0.0):
+    """Cooke triplet, 1 mm out of focus, with one flat mirror (none for rx = ry = 0).
+
+    The path length from the lens to the image is the same for every angle.
+    """
+    first, second, defocus = 20.0, 22.2, 1.0
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=math.inf)
+    z = 0.0
+    prescription = CookeTriplet().surfaces
+    for k in range(1, 7):
+        lens.surfaces.add(
+            index=k,
+            radius=prescription[k].geometry.radius,
+            z=z,
+            y=decenter,
+            material=prescription[k].material_post,
+            is_stop=k == 4,
+        )
+        z += float(be.to_numpy(prescription[k].thickness).item()) if k < 6 else first
+    # A mirror tilted by a turns the beam by 2a.
+    axis = np.array([np.sin(2 * ry), -np.sin(2 * rx), np.cos(2 * (rx + ry))])
+    distance = second + defocus
+    if rx or ry:
+        axis = -axis
+        lens.surfaces.add(index=7, y=decenter, z=z, rx=rx, ry=ry, material="mirror")
+    else:
+        lens.surfaces.add(index=7, y=decenter, z=z)
+    x, y, dz = distance * axis
+    lens.surfaces.add(index=8, x=x, y=y + decenter, z=z + dz, rx=2 * rx, ry=2 * ry)
+    lens.set_aperture("EPD", 10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.fields.add(y=14)
+    lens.wavelengths.add(WAVELENGTH, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize("field", FIELDS)
+@pytest.mark.parametrize("fold", [{"rx": np.pi / 4}, {"rx": -0.6}, {"ry": np.pi / 4}])
+def test_flat_mirror_does_not_change_the_wavefront_without_tilt(
+    set_test_backend, fold, field
+):
+    """A flat mirror adds no aberration, so the straight lens is the reference."""
+    lenses = _triplet_with_fold(), _triplet_with_fold(**fold)
+    straight, folded = (
+        OPD(lens, field, WAVELENGTH, remove_tilt=True) for lens in lenses
+    )
+    expected = straight.get_data(field, WAVELENGTH).opd
+    assert straight.rms() > 1
+    assert_allclose(folded.get_data(field, WAVELENGTH).opd, expected, atol=1e-6)
+    operands = [
+        ImageQualityOperand.rms_wavefront(
+            lens, *field, 6, WAVELENGTH, remove_tilt=True
+        )
+        for lens in lenses
+    ]
+    assert_allclose(operands[1], operands[0], rtol=1e-7, atol=0)
+
+
+def test_removed_tilt_does_not_depend_on_the_place_of_the_lens(set_test_backend):
+    """Moving the whole lens sideways must not add a piston."""
+    field = (0, 1)
+    expected, moved = (
+        OPD(_triplet_with_fold(decenter=y), field, WAVELENGTH, remove_tilt=True)
+        for y in (0.0, 40.0)
+    )
+    assert_allclose(
+        moved.get_data(field, WAVELENGTH).opd,
+        expected.get_data(field, WAVELENGTH).opd,
+        atol=1e-6,
+    )
+
+
+def test_only_tilt_is_removed_for_an_upright_image(set_test_backend):
+    """The tilt is fitted along the global x and y axes, as (1, x, y)."""
+    field = (0, 1)
+    lens = _triplet_with_fold()
+    data = OPD(lens, field, WAVELENGTH).get_data(field, WAVELENGTH)
+    x, y, opd = (be.to_numpy(v) for v in (data.pupil_x, data.pupil_y, data.opd))
+    design = np.stack([np.ones_like(x), x, y], axis=1)
+    _, cx, cy = np.linalg.lstsq(design, opd, rcond=None)[0]
+    detrended = OPD(lens, field, WAVELENGTH, remove_tilt=True)
+    assert_allclose(
+        detrended.get_data(field, WAVELENGTH).opd, opd - cx * x - cy * y, atol=1e-7
+    )
