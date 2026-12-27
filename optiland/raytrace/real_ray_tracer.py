@@ -181,8 +181,7 @@ class RealRayTracer(BaseRayTracer):
             # pass if it can.
             self.optic.surfaces._trace_with_final_propagation(rays, record=record)
 
-            if isinstance(rays, PolarizedRays):
-                rays.update_intensity(self.optic.polarization_state)
+            self._apply_polarization_state(rays)
 
         return rays
 
@@ -234,6 +233,8 @@ class RealRayTracer(BaseRayTracer):
             # surface by its thickness (usually 0). The plan does both in one
             # pass if it can.
             self.optic.surfaces._trace_with_final_propagation(rays, record=record)
+
+            self._apply_polarization_state(rays)
 
         return rays
 
@@ -297,6 +298,7 @@ class RealRayTracer(BaseRayTracer):
                 surface.trace(rays, record=record)
 
             FinalPropagation.after(surfaces[-1]).finish(rays)
+            self._apply_polarization_state(rays)
 
         return rays, TraceSnapshot(tuple(states), tuple(surfaces))
 
@@ -346,8 +348,22 @@ class RealRayTracer(BaseRayTracer):
             final = FinalPropagation.after(surfaces[-1])
             trace_along(RESUMED_TRACE, surfaces[k:], rays, record, final)
             final.finish(rays)
+            self._apply_polarization_state(rays)
 
         return rays
+
+    def _apply_polarization_state(self, rays: RealRays) -> None:
+        """Set the intensity of polarized rays for the optic's polarization.
+
+        Polarized coatings change the transport matrix of a ray, not its
+        intensity, so the coating losses enter the intensity here. Rays that
+        are not polarized stay as they are.
+
+        Args:
+            rays: The rays after the last surface. They are changed in place.
+        """
+        if isinstance(rays, PolarizedRays):
+            rays.update_intensity(self.optic.polarization_state)
 
     def _validate_normalized_coordinates(self, x, y, coord_type="field"):
         """Validate that normalized coordinates are within the range (-1, 1).
