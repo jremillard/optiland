@@ -13,6 +13,7 @@ import warnings
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.apodization import GaussianApodization
 from optiland.fileio.common import (
     WL_D,
     compute_abbe_number,
@@ -20,6 +21,7 @@ from optiland.fileio.common import (
     is_air,
     reject_unsupported_ideal_absorption,
     validate_material_propagation,
+    warn_apodization,
     warn_pickups_solves,
 )
 from optiland.fileio.zemax.model import ZemaxDataModel
@@ -86,6 +88,7 @@ class OpticToZemaxConverter:
         model = ZemaxDataModel()
         model.name = self._optic.name
         self._convert_aperture(model)
+        self._convert_apodization(model)
         self._convert_fields(model)
         self._convert_wavelengths(model)
         self._warn_pickups_solves()
@@ -109,6 +112,20 @@ class OpticToZemaxConverter:
             )
             return
         model.aperture[ap.ap_type] = float(ap.value)
+
+    def _convert_apodization(self, model: ZemaxDataModel) -> None:
+        """Convert a Gaussian apodization, and warn about any other one.
+
+        This is the inverse of the conversion in the reader: Zemax's amplitude
+        ``exp(-G * rho**2)`` is the intensity ``exp(-rho**2 / (2 * sigma**2))``
+        of ``GaussianApodization`` for ``G = 1 / (4 * sigma**2)``.
+        """
+        apodization = self._optic.apodization
+        if type(apodization) is GaussianApodization:
+            factor = 1.0 / (4.0 * float(apodization.sigma) ** 2)
+            model.apodization = {"type": 1, "factor": factor}
+        else:
+            warn_apodization(self._optic, ".zmx")
 
     # ------------------------------------------------------------------
     # Fields

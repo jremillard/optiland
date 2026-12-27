@@ -49,6 +49,8 @@ class OsloWriter(BaseOpticWriter):
 def save_oslo_file(optic: Optic, filepath: str) -> list[str]:
     """Save an Optic to an OSLO .len file.
 
+    A pupil apodization is not written, which gives a ``UserWarning``.
+
     Args:
         optic: The optic to save.
         filepath: The destination path.

@@ -31,6 +31,7 @@ from optiland.fileio.common import (
     is_air,
     reject_unsupported_ideal_absorption,
     validate_material_propagation,
+    warn_apodization,
     warn_pickups_solves,
 )
 from optiland.materials.data import DataMaterial
@@ -438,6 +439,7 @@ class OpticToCodeVConverter:
 
     def _warn_pickups_solves(self) -> None:
         warn_pickups_solves(self._optic, ".seq")
+        warn_apodization(self._optic, ".seq")
 
     # ------------------------------------------------------------------
     # Surfaces

@@ -171,6 +171,11 @@ class ZemaxFileEncoder:
         # Aperture operand
         self._encode_aperture(lines)
 
+        # Pupil apodization
+        apodization = self._model.apodization
+        if apodization is not None:
+            lines.append(f"GFAC {_fmt(apodization['factor'])} {apodization['type']}")
+
         # Fields header
         self._encode_fields_header(lines)
 
