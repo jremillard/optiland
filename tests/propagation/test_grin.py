@@ -350,3 +350,41 @@ def test_ray_off_the_exit_sag_keeps_other_gradients_finite(set_test_backend):
     assert_allclose(rays.i, be.array([1.0, 0.0]))
     rays.y[0].backward()
     assert np.isfinite(nr2.grad.item())
+
+
+def test_scaled_system_keeps_ray_directions(set_test_backend):
+    """Similar systems: equal directions, and heights and paths s times larger.
+
+    One medium is used twice, and once more behind a mirror.
+    """
+    s = 2.5
+    glass = GradientMaterial(n0=N0, nr2=-2e-3, nr4=1e-5, nz1=2e-3, nz2=-1e-4)
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(
+        index=1, radius=60.0, thickness=10.0, material=glass, is_stop=True
+    )
+    optic.surfaces.add(index=2, radius=-40.0, thickness=3.0)
+    optic.surfaces.add(index=3, thickness=4.0, material=glass)
+    optic.surfaces.add(index=4, thickness=-3.0, material="mirror")
+    optic.surfaces.add(index=5)
+    optic.set_aperture("EPD", 4.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=3.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    assert optic.surfaces[4].material_post is glass
+
+    def trace():
+        rays = optic.trace_generic(0.0, 1.0, 0.5, -0.6, 0.55)
+        path = optic.surfaces.opd[-1] - optic.surfaces.opd[1]
+        return [be.copy(v) for v in (rays.L, rays.M, rays.x, rays.y, path)]
+
+    L, M, x, y, path = trace()
+    optic.updater.scale_system(s)
+    scaled_L, scaled_M, scaled_x, scaled_y, scaled_path = trace()
+
+    assert_allclose(scaled_L, L)
+    assert_allclose(scaled_M, M)
+    assert_allclose(scaled_x, s * x)
+    assert_allclose(scaled_y, s * y)
+    assert_allclose(scaled_path, s * path)

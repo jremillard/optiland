@@ -717,6 +717,21 @@ class BaseMaterial(ABC):
         """
         return self
 
+    def scaled(self, scale_factor: float) -> BaseMaterial:
+        """Returns the medium for a system that is ``scale_factor`` times larger.
+
+        The default is this material itself, because the size of a homogeneous
+        medium does not matter. Override it in a material whose index depends on
+        the position, and return a new object there: surfaces can share one.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            The material with ``n'(x, y, z) = n(x / s, y / s, z / s)``.
+        """
+        return self
+
     def to_dict(self):
         """Convert the material to a dictionary.
 

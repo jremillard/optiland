@@ -91,3 +91,24 @@ def test_medium_without_axial_gradient_is_its_own_flip():
     assert material.flipped(8.0) is material
     glass = IdealMaterial(1.5)
     assert glass.flipped(8.0) is glass
+
+
+def test_scaled_medium_has_the_same_index_at_scaled_points(set_test_backend):
+    material = GradientMaterial(
+        **COEFFICIENTS, propagation_model=GRINPropagation(0.2, 300)
+    )
+    scaled = material.scaled(2.5)
+    x, y, z = be.array([0.0, 1.0]), be.array([0.4, 0.5]), be.array([0.0, 3.0])
+    n = scaled.n(0.55, x=2.5 * x, y=2.5 * y, z=2.5 * z)
+    assert_allclose(n, _expected_index(x, y, z))
+
+    model = scaled.propagation_model
+    assert (model.step_size, model.max_steps) == (0.5, 300)
+    # The original may also be the medium behind another surface.
+    assert_allclose(material.nr2, COEFFICIENTS["nr2"])
+    assert material.propagation_model.step_size == 0.2
+
+
+def test_scaled_homogeneous_medium_is_the_same_object():
+    material = IdealMaterial(1.5)
+    assert material.scaled(2.5) is material

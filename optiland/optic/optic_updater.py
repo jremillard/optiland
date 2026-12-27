@@ -405,6 +405,12 @@ class OpticUpdater:
             for surf_idx in range(num_surfaces - 1)
         ]
 
+        # A gradient index depends on the position, so it scales too
+        for surface in self.optic.surfaces:
+            medium = surface.material_post.scaled(scale_factor)
+            if medium is not surface.material_post:
+                surface.material_post = medium
+
         # Scale radii, geometries, and thicknesses
         for surf_idx in range(num_surfaces):
             surface = self.optic.surfaces[surf_idx]
