@@ -97,6 +97,7 @@ class SourceViewer(BaseViewer):
         L = be.to_numpy(rays.L)
         M = be.to_numpy(rays.M)
         N = be.to_numpy(rays.N)
+        power = be.to_numpy(rays.i)
 
         # --- Calculate Theoretical Radiance for Visualization ---
         # This value is for color-coding only and is separate from rays.i (power)
@@ -155,11 +156,10 @@ class SourceViewer(BaseViewer):
             axes[0, 1],
             x,
             y,
-            radiance_norm,
+            power,
             cross_spatial,
             ["X [mm]", "Y [mm]"],
             "Spatial Cross-Sections",
-            spatial=True,
         )
 
         # Panel (1,1): Angular Cross-sections
@@ -167,11 +167,10 @@ class SourceViewer(BaseViewer):
             axes[1, 1],
             L,
             M,
-            radiance_norm,
+            power,
             cross_angular,
             ["L", "M"],
             "Angular Cross-Sections",
-            spatial=False,
         )
 
         # Column 3: Propagation Views
@@ -211,11 +210,10 @@ class SourceViewer(BaseViewer):
         ax: Axes,
         coord1: np.ndarray,
         coord2: np.ndarray,
-        intensity: np.ndarray,
+        power: np.ndarray,
         axes_labels: tuple[str, str],
         axis_units: list[str],
         title: str,
-        spatial: bool = True,
         num_bins: int = 50,
     ) -> None:
         """Plot cross-sections of spatial or angular distributions.
@@ -224,31 +222,16 @@ class SourceViewer(BaseViewer):
             ax (Axes): Matplotlib axes to plot on.
             coord1 (np.ndarray): First coordinate array.
             coord2 (np.ndarray): Second coordinate array.
-            intensity (np.ndarray): Intensity values for weighting.
+            power (np.ndarray): Power of each ray.
             axes_labels (tuple[str, str]): Labels for the axes being plotted.
             axis_units (list[str]): Units for axis labels.
             title (str): Plot title.
-            spatial (bool): Whether this is spatial (True) or angular (False).
             num_bins (int): Number of bins for histograms.
         """
-        # Handle spatial vs angular cross-sections differently
-        if spatial:
-            # For spatial coordinates (x, y): Use density=True to avoid double-weighting
-            # Rays are already spatially distributed according to the beam profile
-            hist1, bins1 = np.histogram(coord1, bins=num_bins, density=True)
-            hist2, bins2 = np.histogram(coord2, bins=num_bins, density=True)
-        else:
-            # For angular coordinates (L, M): Use intensity weighting
-            weights1 = intensity / np.sum(intensity) if np.sum(intensity) > 0 else None
-            weights2 = intensity / np.sum(intensity) if np.sum(intensity) > 0 else None
-
-            # Create bins
-            bins1 = np.linspace(coord1.min(), coord1.max(), num_bins)
-            bins2 = np.linspace(coord2.min(), coord2.max(), num_bins)
-
-            # Calculate weighted histograms
-            hist1, _ = np.histogram(coord1, bins=bins1, weights=weights1)
-            hist2, _ = np.histogram(coord2, bins=bins2, weights=weights2)
+        # The density of the rays already follows the beam profile. Weighting by the
+        # radiance as well would square the profile, so each ray counts by its power.
+        hist1, bins1 = np.histogram(coord1, bins=num_bins, weights=power)
+        hist2, bins2 = np.histogram(coord2, bins=num_bins, weights=power)
 
         # Normalize histograms
         hist1 = hist1 / np.max(hist1) if np.max(hist1) > 0 else hist1
