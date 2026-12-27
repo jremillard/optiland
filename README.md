@@ -228,7 +228,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 
 ### Engineering & Interoperability
 - [x] **ISO 10110 Drawing Generator** (automated fabrication prints)
-- [ ] **CAD Export** (STEP/IGES solid body generation)
+- [ ] **CAD Export** (STEP solid bodies are done for rotationally symmetric lenses; freeform surfaces and IGES are not)
 - [ ] **Interferogram Analysis** (Experimental data import and phase unwrapping)
 - [ ] **Cost Estimator** (Glass density & volume pricing heuristics)
 - [x] **Automatically checked validation tables** ([#1309](https://github.com/optiland/optiland/issues/1309), reference data collected in [#710](https://github.com/optiland/optiland/issues/710))

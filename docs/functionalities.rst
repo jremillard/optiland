@@ -138,7 +138,8 @@ File Formats
 ------------
 
 Zemax (``.zmx``), CODE V (``.seq``) and OSLO (``.len``) files can be imported and
-exported, and any system can be saved as JSON. These commercial formats are only
+exported, and any system can be saved as JSON. Lenses can be exported as STEP solid
+models for CAD (:doc:`api/api_fileio`). The commercial formats are only
 partly documented and change over time, so check an imported lens before you rely
 on it, and please `report <https://github.com/optiland/optiland/issues>`_ what
 does not come through correctly. :doc:`zemax_import` and :doc:`oslo_import` list

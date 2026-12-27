@@ -1,0 +1,366 @@
+"""Tests for the STEP exporter.
+
+The files are read back with the small Part 21 reader below, so the checks use
+the numbers in the file and not the objects that wrote them.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import Counter
+
+import numpy as np
+import pytest
+from scipy.interpolate import BSpline
+
+import optiland.backend as be
+from optiland.fileio.step import StepWriter, save_step_file
+from optiland.fileio.step._part21 import encode_real, encode_string
+from optiland.optic import Optic
+from optiland.physical_apertures import RectangularAperture
+from optiland.samples.objectives import CookeTriplet, DoubleGauss, WideAngle170FOV
+from optiland.samples.telescopes import HubbleTelescope
+
+from ..utils import assert_allclose
+
+
+class StepFile:
+    """Minimal reader: entity text by id, with helpers to follow references."""
+
+    def __init__(self, path):
+        self.text = path.read_text(encoding="ascii")
+        data = self.text.split("DATA;")[1].split("ENDSEC;")[0]
+        self.entities = dict(re.findall(r"#(\d+)=(.*);", data))
+
+    def ids(self, name):
+        return [i for i, e in self.entities.items() if e.startswith(name + "(")]
+
+    def refs(self, i):
+        return re.findall(r"#(\d+)", self.entities[i])
+
+    def numbers(self, i):
+        body = re.sub(r"'[^']*'|#\d+", "", self.entities[i].split("(", 1)[1])
+        return [float(v) for v in re.findall(r"[-+]?\d+\.\d*(?:E[-+]?\d+)?", body)]
+
+    def origin(self, i):
+        """Location of a placement."""
+        return self.numbers(self.refs(i)[0])
+
+    def part(self, number):
+        """Ids of everything reachable from solid *number*."""
+        found, stack = set(), [self.ids("MANIFOLD_SOLID_BREP")[number]]
+        while stack:
+            i = stack.pop()
+            if i not in found:
+                found.add(i)
+                stack.extend(self.refs(i))
+        return found
+
+    def profile(self, i):
+        """Evaluate a B-spline curve entity as rows of (r, z)."""
+        entity = self.entities[i]
+        rational = entity.startswith("(")
+        points = re.search(r"\((#[#\d,]+)\)", entity).group(1)
+        points = [self.numbers(p[1:]) for p in points.split(",")]
+        mults, knots = re.search(
+            r"KNOTS\((?:.*?\.F\.,\.F\.,)?\(([\d,]+)\),\(([^)]*)\)", entity
+        ).groups()
+        knots = np.repeat(
+            [float(k) for k in knots.split(",")], [int(m) for m in mults.split(",")]
+        )
+        weights = np.ones(len(points))
+        if rational:
+            text = re.search(r"RATIONAL_B_SPLINE_CURVE\(\(([^)]*)\)", entity).group(1)
+            weights = np.array([float(w) for w in text.split(",")])
+        homogeneous = np.column_stack(
+            [np.array(points)[:, [0, 2]], np.ones(len(points))]
+        )
+        curve = BSpline(
+            knots, homogeneous * weights[:, None], len(knots) - len(points) - 1
+        )(np.linspace(knots[0], knots[-1], 501))
+        return curve[:, :2] / curve[:, 2:]
+
+
+def make_lens(*rows, epd=10.0):
+    """Build an optic from surface arguments, with the object at infinity."""
+    lens = Optic()
+    positioned = "z" in rows[0]
+    lens.surfaces.add(
+        index=0, **({"z": -be.inf} if positioned else {"thickness": be.inf})
+    )
+    for i, row in enumerate(rows, 1):
+        lens.surfaces.add(index=i, is_stop=i == 1, **row)
+    lens.surfaces.add(index=len(rows) + 1, **({"z": 100} if positioned else {}))
+    lens.set_aperture("EPD", epd)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.5876, is_primary=True)
+    return lens
+
+
+def make_singlet(front=None, rear=None, thickness=8.0, aperture=20.0):
+    return make_lens(
+        {
+            "thickness": thickness,
+            "material": "N-BK7",
+            "aperture": aperture,
+            **(front or {"radius": 50.0}),
+        },
+        {"thickness": 40.0, "aperture": aperture, **(rear or {"radius": -50.0})},
+    )
+
+
+def export(optic, tmp_path, **kwargs):
+    path = tmp_path / "lens.step"
+    save_step_file(optic, str(path), **kwargs)
+    return StepFile(path)
+
+
+def conic_sag(r, radius, conic=0.0):
+    return r**2 / (radius * (1 + np.sqrt(1 - (1 + conic) * r**2 / radius**2)))
+
+
+def test_singlet_dimensions(set_test_backend, tmp_path):
+    step = export(make_singlet(), tmp_path)
+
+    spheres = [
+        (step.origin(step.refs(i)[0])[2], step.numbers(i)[-1])
+        for i in step.ids("SPHERICAL_SURFACE")
+    ]
+    assert_allclose(np.array(sorted(spheres)), np.array([[-42.0, 50.0], [50.0, 50.0]]))
+    (cylinder,) = step.ids("CYLINDRICAL_SURFACE")
+    assert_allclose(step.numbers(cylinder), [10.0])
+    # Seam circles of the spheres have their radius, rim circles the lens's.
+    rims = [
+        step.origin(step.refs(i)[0])[2]
+        for i in step.ids("CIRCLE")
+        if step.numbers(i)[-1] == 10.0
+    ]
+    sag = conic_sag(10.0, 50.0)
+    assert_allclose(sorted(rims), [sag, 8.0 - sag])
+
+
+def test_file_structure(tmp_path):
+    """Every reference resolves and every shell is closed and well oriented."""
+    step = export(DoubleGauss(), tmp_path)
+
+    assert step.text.startswith("ISO-10303-21;\nHEADER;")
+    assert step.text.endswith("ENDSEC;\nEND-ISO-10303-21;\n")
+    referenced = {r for i in step.entities for r in step.refs(i)}
+    assert referenced <= set(step.entities)
+
+    solids = step.ids("MANIFOLD_SOLID_BREP")
+    assert len(solids) == 6  # four elements, two of them cemented doublets
+    for number in range(len(solids)):
+        uses = Counter()
+        for i in step.part(number):
+            if step.entities[i].startswith("ORIENTED_EDGE"):
+                uses[step.refs(i)[0], step.entities[i][-3:-1]] += 1
+        assert set(uses.values()) == {1}
+        edges = {edge for edge, _ in uses}
+        assert len(uses) == 2 * len(edges)
+        assert {sense for _, sense in uses} == {"T.", "F."}
+
+
+@pytest.mark.parametrize("conic", [-2.5, -1.0, -0.6, 1.5])
+@pytest.mark.parametrize("radius", [30.0, -30.0])
+def test_conic_is_exact(set_test_backend, tmp_path, radius, conic):
+    lens = make_singlet(
+        front={"radius": radius, "conic": conic}, rear={"radius": np.inf}
+    )
+    step = export(lens, tmp_path)
+
+    (surface,) = step.ids("SURFACE_OF_REVOLUTION")
+    r, z = step.profile(step.refs(surface)[0]).T
+    assert r[0] == 0.0
+    assert_allclose(r[-1], 10.0)
+    assert_allclose(z, conic_sag(r, radius, conic), atol=1e-13, rtol=0)
+
+
+@pytest.mark.parametrize(
+    "surface_type, coefficients, powers",
+    [
+        ("even_asphere", [1e-4, -1e-5, 2e-8, 1e-10], [2, 4, 6, 8]),
+        ("odd_asphere", [1e-2, 0.0, -1e-4], [1, 2, 3]),
+    ],
+)
+@pytest.mark.parametrize("tolerance", [1e-4, 1e-6])
+def test_asphere_is_within_tolerance(
+    set_test_backend, tmp_path, surface_type, coefficients, powers, tolerance
+):
+    front = {
+        "radius": 30.0,
+        "conic": -0.5,
+        "surface_type": surface_type,
+        "coefficients": coefficients,
+    }
+    step = export(make_singlet(front=front), tmp_path, tolerance=tolerance)
+
+    (surface,) = step.ids("SURFACE_OF_REVOLUTION")
+    r, z = step.profile(step.refs(surface)[0]).T
+    expected = conic_sag(r, 30.0, -0.5)
+    for coefficient, power in zip(coefficients, powers, strict=True):
+        expected = expected + coefficient * r**power
+    assert np.max(np.abs(z - expected)) <= tolerance * 1.01
+
+
+def test_cemented_pieces_share_their_interface(tmp_path):
+    doublet = make_lens(
+        {"radius": 60.0, "thickness": 6.0, "material": "N-BK7", "aperture": 24.0},
+        {"radius": -45.0, "thickness": 2.5, "material": "SF5", "aperture": 24.0},
+        {"radius": -130.0, "thickness": 90.0, "aperture": 24.0},
+    )
+    step = export(doublet, tmp_path)
+
+    names = [step.entities[i] for i in step.ids("PRODUCT")]
+    assert "'L1a N-BK7'" in names[1]
+    assert "'L1b SF5'" in names[2]
+    interface = []
+    for number in (0, 1):
+        interface += [
+            i
+            for i in step.part(number)
+            if step.entities[i].startswith("SPHERICAL_SURFACE")
+            and step.numbers(i)[-1] == 45.0
+        ]
+    centers = [step.origin(step.refs(i)[0])[2] for i in interface]
+    assert_allclose(centers, [6.0 - 45.0, -45.0])  # each in the frame of its piece
+
+
+def test_tilted_lens_is_placed_as_a_whole(set_test_backend, tmp_path):
+    rx, ry = 0.2, -0.1
+    axis = np.array([np.sin(ry) * np.cos(rx), -np.sin(rx), np.cos(ry) * np.cos(rx)])
+    start = np.array([1.5, 3.0, 20.0])
+    end = start + 4.0 * axis
+    tilt = {"rx": rx, "ry": ry, "aperture": 16.0}
+    lens = make_lens(
+        {"radius": 40.0, "material": "SF11", **dict(zip("xyz", start)), **tilt},
+        {"radius": -70.0, **dict(zip("xyz", end)), **tilt},
+    )
+    step = export(lens, tmp_path)
+
+    (move,) = step.ids("ITEM_DEFINED_TRANSFORMATION")
+    placement = step.refs(move)[1]
+    location, z_direction, x_direction = step.refs(placement)
+    assert_allclose(step.numbers(location), start)
+    assert_allclose(step.numbers(z_direction), axis)
+    assert_allclose(step.numbers(x_direction), [np.cos(ry), 0.0, -np.sin(ry)])
+
+
+def test_surface_that_cannot_reach_the_rim_gets_a_flat_ring(tmp_path):
+    lens = make_lens(
+        {"radius": 200.0, "thickness": 3.0, "material": "N-BK7", "aperture": 30.0},
+        {"radius": 11.0, "thickness": 40.0, "aperture": 20.0},
+    )
+    step = export(lens, tmp_path)
+
+    (ring,) = step.ids("PLANE")
+    height = 3.0 + conic_sag(10.0, 11.0)
+    assert_allclose(step.origin(step.refs(ring)[0])[2], height)
+    assert len(step.ids("FACE_BOUND")) == 1
+
+
+def test_default_diameter_follows_the_traced_beam(tmp_path):
+    """Paraxial heights would make the front lens wider than its surfaces allow."""
+    lens = WideAngle170FOV()
+    step = export(lens, tmp_path)
+    height = 0.0
+    for field in lens.fields.get_field_coords():
+        for wavelength in lens.wavelengths.get_wavelengths():
+            lens.trace(*field, wavelength, num_rays=65, distribution="line_y")
+            height = max(height, np.nanmax(np.abs(be.to_numpy(lens.surfaces.y)[1])))
+    front_cylinder = step.ids("CYLINDRICAL_SURFACE")[0]
+    assert_allclose(step.numbers(front_cylinder), [height])
+
+
+def test_derived_semi_aperture_is_not_taken_as_a_size(tmp_path):
+    lens, updated = CookeTriplet(), CookeTriplet()
+    updated.updater.update_paraxial()
+    first, second = export(lens, tmp_path), export(updated, tmp_path)
+    sizes = [
+        [step.numbers(i)[-1] for i in step.ids("CYLINDRICAL_SURFACE")]
+        for step in (first, second)
+    ]
+    assert_allclose(sizes[0], sizes[1])
+
+
+def test_elements_and_diameters(tmp_path):
+    step = export(CookeTriplet(), tmp_path, elements=[2], diameters={2: 18.0})
+    assert len(step.ids("MANIFOLD_SOLID_BREP")) == 1
+    (cylinder,) = step.ids("CYLINDRICAL_SURFACE")
+    assert_allclose(step.numbers(cylinder), [9.0])
+    assert "'L3 " in step.entities[step.ids("PRODUCT")[1]]
+
+
+def test_no_glass_left_at_the_edge(tmp_path):
+    lens = make_singlet({"radius": 15.0}, {"radius": -15.0}, thickness=4.0)
+    with pytest.raises(ValueError, match="surfaces 1 and 2 has no edge thickness"):
+        export(lens, tmp_path)
+    assert not (tmp_path / "lens.step").exists()
+
+
+def test_wedged_lens_is_rejected(tmp_path):
+    lens = make_lens(
+        {"radius": 50.0, "z": 0.0, "material": "N-BK7", "aperture": 20.0},
+        {"radius": -50.0, "z": 6.0, "rx": 0.01, "aperture": 20.0},
+    )
+    with pytest.raises(NotImplementedError, match="Surface 2 is tilted"):
+        export(lens, tmp_path)
+
+
+def test_freeform_surface_is_rejected(tmp_path):
+    front = {"surface_type": "biconic", "radius_x": 50.0, "radius_y": 40.0}
+    with pytest.raises(NotImplementedError, match="not rotationally symmetric"):
+        export(make_singlet(front=front), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"elements": [3]}, "no lens element 3"),
+        ({"diameters": {-1: 10.0}}, "no lens element -1"),
+        ({"diameters": {0: 0.0}}, "must be positive"),
+        ({"tolerance": 0.0}, "tolerance must be positive"),
+    ],
+)
+def test_invalid_arguments(tmp_path, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        export(CookeTriplet(), tmp_path, **kwargs)
+
+
+@pytest.mark.filterwarnings("ignore:identify_elements")
+def test_optic_without_lenses(tmp_path):
+    with pytest.raises(ValueError, match="no lens elements"):
+        export(HubbleTelescope(), tmp_path)
+
+
+def test_writer_returns_warnings(tmp_path):
+    lens = make_singlet(aperture=RectangularAperture(-8, 8, -6, 6))
+    messages = StepWriter().write(lens, str(tmp_path / "lens.step"))
+    assert len(messages) == 2
+    assert "not a plain circle" in messages[0]
+
+
+def test_overlapping_neighbours_warn(tmp_path):
+    lens = make_lens(
+        {"thickness": 4.0, "material": "N-BK7", "aperture": 10.0},
+        {"radius": 30.0, "thickness": 0.5, "aperture": 24.0},
+        {"radius": 60.0, "thickness": 3.0, "material": "N-BK7", "aperture": 24.0},
+        {"thickness": 50.0, "aperture": 24.0},
+    )
+    with pytest.warns(UserWarning, match="L1 and L2 overlap"):
+        export(lens, tmp_path)
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [(1.0, "1.0"), (-0.0, "0.0"), (1e-20, "1.E-20"), (2.5e30, "2.5E+30"), (0.1, "0.1")],
+)
+def test_encode_real(value, text):
+    assert encode_real(value) == text
+    assert math.isclose(float(text), value)
+
+
+def test_encode_string():
+    assert encode_string("it's 50\\50 \u00b5") == "'it''s 50\\\\50 \\X2\\00B5\\X0\\'"

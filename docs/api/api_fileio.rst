@@ -12,6 +12,29 @@ not preserve that absorption. Save the native JSON format to retain it.
 The shared writer air classifier requires exactly unit index and zero extinction;
 a small refractive-index difference is still an optical property.
 
+STEP export
+-----------
+
+``save_step_file`` writes the lenses as solid bodies for CAD programs. It needs no
+extra dependencies.
+
+.. code-block:: python
+
+   from optiland.fileio import save_step_file
+
+   save_step_file(lens, "lens.step")
+   save_step_file(lens, "first.step", elements=[0], diameters={0: 25.4})
+
+The file is an assembly with one part per piece of glass. Planes, spheres and conics
+are exact, and other rotationally symmetric surfaces are splines within 1 nm of the
+sag by default. Lens diameters come from the apertures on the surfaces. Without one,
+the lens is just wide enough for the traced beam, with no mounting margin, so set
+apertures or pass ``diameters`` for parts that will be made.
+
+Mirrors are left out of the file, and edges have no chamfers. A lens with a freeform
+or cylindrical surface, or with surfaces tilted relative to each other, raises an
+error.
+
 .. autosummary::
    :toctree: generated
    :nosignatures:
@@ -21,3 +44,4 @@ a small refractive-index difference is still an optical property.
    optiland.fileio.zemax
    optiland.fileio.codev
    optiland.fileio.oslo
+   optiland.fileio.step

@@ -1,7 +1,8 @@
 """File input/output operations for Optiland.
 
 This package handles loading and saving Optiland's native JSON format and
-importing/exporting Zemax (.zmx) and CODE V Sequential (.seq) files.
+importing/exporting Zemax (.zmx) and CODE V Sequential (.seq) files. It also
+exports lenses as STEP solid models for CAD.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from optiland.fileio.optiland_handler import (
 )
 from optiland.fileio.oslo.reader.converter import OsloToOpticConverter as _OsloTC
 from optiland.fileio.oslo.writer.exporter import save_oslo_file
+from optiland.fileio.step.exporter import save_step_file
 from optiland.fileio.zemax.reader.converter import ZemaxToOpticConverter as _NewZTC
 from optiland.fileio.zemax.writer.exporter import save_zemax_file
 
@@ -121,6 +123,8 @@ __all__ = [
     # OSLO
     "load_oslo_file",
     "save_oslo_file",
+    # STEP
+    "save_step_file",
     # Optiland JSON handler
     "load_obj_from_json",
     "save_obj_to_json",
