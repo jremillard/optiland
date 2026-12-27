@@ -6,8 +6,9 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
-from optiland.materials import IdealMaterial, OffsetMaterial
+from optiland.materials import GradientMaterial, IdealMaterial, OffsetMaterial
 from optiland.materials.offset import WAVELENGTH_C, WAVELENGTH_D, WAVELENGTH_F
+from optiland.optic import Optic
 from optiland.samples.objectives import CookeTriplet
 from optiland.tolerancing import SensitivityAnalysis, Tolerancing, tolerance_registry
 from optiland.tolerancing.base import Phase
@@ -151,3 +152,33 @@ def test_monte_carlo(tolerancing, set_test_backend):
         assert column.max() <= tol.plus
     assert np.all(np.isfinite(df["0: f2"].to_numpy()))
     assert all(s.material_post is m for s, m in zip(optic.surfaces, materials))
+
+
+def _gradient_rod(n0):
+    """A lens of gradient-index glass, 20 mm in front of the image plane."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    optic.surfaces.add(
+        index=1,
+        radius=60.0,
+        thickness=10.0,
+        material=GradientMaterial(n0=n0, nr2=-2e-3),
+        is_stop=True,
+    )
+    optic.surfaces.add(index=2, radius=-40.0, thickness=20.0)
+    optic.surfaces.add(index=3)
+    optic.set_aperture(aperture_type="EPD", value=4.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.wavelengths.add(value=0.55, is_primary=True)
+    return optic
+
+
+def test_index_tolerance_of_a_gradient_index_lens_shifts_its_index(set_test_backend):
+    """The lens traces as one made with ``n0 + delta``; it keeps its gradient."""
+    optic = _gradient_rod(1.6)
+    tolerance = Tolerancing(optic).add_tolerance("index", limit=1e-3, surface_number=1)
+    tolerance.apply_value(1e-3)
+    rays, expected = (o.trace(0.0, 0.0, 0.55) for o in (optic, _gradient_rod(1.601)))
+    for name in ("x", "y", "L", "M", "opd"):
+        assert_allclose(getattr(rays, name), getattr(expected, name), atol=1e-10)

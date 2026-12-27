@@ -10,11 +10,13 @@ import optiland.backend as be
 from optiland.materials import (
     AbbeMaterial,
     BaseMaterial,
+    GradientMaterial,
     IdealMaterial,
     Material,
     MaterialAtConditions,
     MaterialFile,
 )
+from optiland.propagation.grin import GRINPropagation
 from optiland.samples.objectives import CookeTriplet
 
 from .utils import assert_allclose
@@ -103,6 +105,21 @@ def test_tracing_at_the_reference_temperature_matches_the_original(set_test_back
     got = wrapped.trace(0.0, 0.7, 0.55, num_rays=32)
     for name in ("x", "y", "z", "L", "M", "N", "opd"):
         assert_allclose(getattr(got, name), getattr(expected, name))
+
+
+def test_gradient_index_medium_keeps_its_curved_rays(set_test_backend):
+    """The index law takes no temperature, so the medium traces as without it."""
+    grin = GradientMaterial(n0=1.6, nr2=-2e-3, nz1=1e-3)
+    position = [be.array(c) for c in ([0.0, 1.0], [0.0, 0.5], [0.0, 3.0])]
+    wrapped = MaterialAtConditions(grin, 40.0)
+    for medium in (wrapped, BaseMaterial.from_dict(wrapped.to_dict())):
+        assert isinstance(medium.propagation_model, GRINPropagation)
+        for value, reference in zip(
+            medium.index_and_gradient(*position, 0.55),
+            grin.index_and_gradient(*position, 0.55),
+            strict=True,
+        ):
+            assert_allclose(value, reference, rtol=0, atol=0)
 
 
 @pytest.mark.parametrize(

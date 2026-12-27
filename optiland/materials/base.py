@@ -752,3 +752,23 @@ class BaseMaterial(ABC):
             material.propagation_model = new_prop_model
 
         return material
+
+
+def _wrapper_propagation_model(
+    material: BaseMaterial, propagation_model: BasePropagationModel | None
+) -> BasePropagationModel | None:
+    """Returns the propagation model for a material that wraps another one.
+
+    Args:
+        material: The wrapped material.
+        propagation_model: The model the caller asked for, or None.
+
+    Returns:
+        ``propagation_model`` if given, else the special model of ``material``, as a
+        gradient-index medium has. None if that is the homogeneous one, which reads
+        the absorption of its own material and so cannot be shared.
+    """
+    inherited = material.propagation_model
+    if propagation_model is None and not isinstance(inherited, HomogeneousPropagation):
+        return inherited
+    return propagation_model

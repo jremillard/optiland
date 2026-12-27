@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from optiland.materials.base import BaseMaterial
+from optiland.materials.base import BaseMaterial, _wrapper_propagation_model
 
 if TYPE_CHECKING:
     import optiland.backend as be
+    from optiland._types import BEArray, ScalarOrArray
     from optiland.propagation.base import BasePropagationModel
 
 ABSOLUTE_ZERO_C = -273.15
@@ -42,7 +43,8 @@ class MaterialAtConditions(BaseMaterial):
         pressure: The ambient pressure in atmospheres. Must not be negative.
             Defaults to 1.0.
         propagation_model: The propagation model to use for this material.
-            If None, a default HomogeneousPropagation model is created.
+            If None, rays propagate as in the wrapped material: in a straight
+            line, or along the curved path of a gradient-index medium.
 
     Raises:
         TypeError: If ``material`` is not a material.
@@ -71,7 +73,7 @@ class MaterialAtConditions(BaseMaterial):
         if not pressure >= 0.0:
             raise ValueError(f"pressure must not be negative, got {pressure}.")
 
-        super().__init__(propagation_model)
+        super().__init__(_wrapper_propagation_model(material, propagation_model))
         self._material = material
         self._temperature = temperature
         self._pressure = pressure
@@ -152,6 +154,26 @@ class MaterialAtConditions(BaseMaterial):
         return self._material.k(
             wavelength, temperature=self._temperature, pressure=self._pressure
         )
+
+    def index_and_gradient(
+        self, x: BEArray, y: BEArray, z: BEArray, wavelength: ScalarOrArray
+    ) -> tuple[BEArray, BEArray, BEArray, BEArray]:
+        """Returns the wrapped gradient-index medium's index and gradient.
+
+        An index law of the position does not take a temperature or a pressure, so
+        the medium keeps its normal index. Only for media that have such a law.
+
+        Args:
+            x: x-coordinates in the medium frame, in mm.
+            y: y-coordinates in the medium frame, in mm.
+            z: z-coordinates in the medium frame, in mm.
+            wavelength: Wavelength in µm.
+
+        Returns:
+            The index ``n`` and the partial derivatives ``dn/dx``, ``dn/dy``
+            and ``dn/dz``.
+        """
+        return self._material.index_and_gradient(x, y, z, wavelength)
 
     def spectral_range(self, property_name: str = "n") -> tuple[float, float] | None:
         """The wrapped material's validity limits in micrometers, or None."""

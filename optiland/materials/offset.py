@@ -13,9 +13,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
-from optiland.materials.base import BaseMaterial
+from optiland.materials.base import BaseMaterial, _wrapper_propagation_model
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray, ScalarOrArray
     from optiland.propagation.base import BasePropagationModel
 
 # Fraunhofer lines in µm, as used by BaseMaterial.abbe().
@@ -46,12 +47,16 @@ class OffsetMaterial(BaseMaterial):
     :class:`~optiland.materials.ideal.IdealMaterial`, only an index offset is
     defined; it is added at every wavelength.
 
+    For a gradient-index medium, ``n_d``, ``n_F`` and ``n_C`` are the indices at the
+    origin of the medium. The gradient is kept, scaled by ``s``.
+
     Args:
         material: The material to offset. It is not modified.
         delta_nd: The offset of the d-line refractive index. Defaults to 0.0.
         delta_vd: The offset of the Abbe number. Defaults to 0.0.
         propagation_model: The propagation model to use for this material.
-            If None, a default HomogeneousPropagation model is created.
+            If None, rays propagate as in the wrapped material: in a straight
+            line, or along the curved path of a gradient-index medium.
 
     Raises:
         TypeError: If ``material`` is not a material.
@@ -70,7 +75,7 @@ class OffsetMaterial(BaseMaterial):
             raise TypeError(
                 f"material must be a BaseMaterial, got {type(material).__name__}."
             )
-        super().__init__(propagation_model)
+        super().__init__(_wrapper_propagation_model(material, propagation_model))
         self._material = material
         self._delta_nd = delta_nd
         self._delta_vd = delta_vd
@@ -153,17 +158,41 @@ class OffsetMaterial(BaseMaterial):
         Returns:
             float or be.ndarray: The refractive index at the given wavelength(s).
         """
-        n = self._material.n(wavelength, **kwargs)
+        return self._offset_index(self._material.n(wavelength, **kwargs), **kwargs)[0]
+
+    def _offset_index(self, n: ScalarOrArray, **kwargs) -> tuple:
+        """Returns the offset value of an index ``n`` and its slope ``s``."""
         if self._is_zero(self._delta_nd) and self._is_zero(self._delta_vd):
-            return n
+            return n, 1.0
         n_d, n_f, n_c = self._reference_indices(**kwargs)
         if be.isclose(n_f, n_c, rtol=0.0, atol=1e-12):
             if not self._is_zero(self._delta_vd):
                 self._check_dispersive(n_f, n_c)
-            return n + self._delta_nd
+            return n + self._delta_nd, 1.0
         # (ν_d + Δν)(n_F - n_C) = (n_d - 1) + Δν (n_F - n_C)
         scale = (n_d + self._delta_nd - 1) / (n_d - 1 + self._delta_vd * (n_f - n_c))
-        return n_d + self._delta_nd + scale * (n - n_d)
+        return n_d + self._delta_nd + scale * (n - n_d), scale
+
+    def index_and_gradient(
+        self, x: BEArray, y: BEArray, z: BEArray, wavelength: ScalarOrArray
+    ) -> tuple[BEArray, BEArray, BEArray, BEArray]:
+        """Returns the offset index and its gradient in a gradient-index medium.
+
+        Only for a wrapped material that has an index law of the position.
+
+        Args:
+            x: x-coordinates in the medium frame, in mm.
+            y: y-coordinates in the medium frame, in mm.
+            z: z-coordinates in the medium frame, in mm.
+            wavelength: Wavelength in µm.
+
+        Returns:
+            The index ``n`` and the partial derivatives ``dn/dx``, ``dn/dy``
+            and ``dn/dz``.
+        """
+        n, *gradient = self._material.index_and_gradient(x, y, z, wavelength)
+        n, scale = self._offset_index(n)
+        return (n, *(scale * component for component in gradient))
 
     def _calculate_k(
         self, wavelength: float | be.ndarray, **kwargs
