@@ -22,6 +22,12 @@ The ``"robust"`` mode works per field, in two stages:
 If the chief ray of a field cannot be solved directly, the aimer walks out from
 the axis in field angle, each step starting from the last one that converged.
 
+At wide fields two rays of a field can pass the same point of the stop, because the
+pupil folds near the edge of the front lenses. The ray past the fold sees the stop
+mirrored: its Jacobian has the other sign. It is not taken as the chief ray while the
+walk from the axis finds another one. The ``"iterative"`` mode hands such a field to
+this mode.
+
 Consequences
 ------------
 

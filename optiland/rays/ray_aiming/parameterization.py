@@ -87,6 +87,9 @@ class SolveReport:
         converged_mask: Boolean NumPy array with one entry per ray, in the
             order of the rays of that solve: ``True`` where the ray met the
             tolerance. ``None`` when not set.
+        mirrored_mask: Boolean NumPy array with one entry per ray: ``True``
+            where the last Jacobian of the solve has a negative determinant,
+            so that the solver sees the stop mirrored. ``None`` when not set.
     """
 
     seed_residual: float
@@ -98,6 +101,7 @@ class SolveReport:
     fallback_used: bool = False
     jacobian_refreshes: int = 0
     converged_mask: Any = field(default=None, compare=False, repr=False)
+    mirrored_mask: Any = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)

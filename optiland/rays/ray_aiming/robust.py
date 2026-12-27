@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 import optiland.backend as be
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays.ray_aiming._aiming_call import AimingCall, AimingStop, FieldGroup
+from optiland.rays.ray_aiming._pupil_fold import PupilFold
 from optiland.rays.ray_aiming.base import BaseRayAimer
 from optiland.rays.ray_aiming.initialization import get_stop_radius_strategy
 from optiland.rays.ray_aiming.iterative import IterativeRayAimer
@@ -122,6 +123,27 @@ class _CalibrationRecord:
 
     chief_strategy: str
     edge_probe_fallbacks: int
+
+
+@dataclass(frozen=True)
+class _ChiefSolve:
+    """Outcome of one solve of a chief ray.
+
+    Attributes:
+        launch: The launch state as plain floats, or None without a solution.
+        past_fold: Whether the ray is past a fold of the pupil, so not the chief ray
+            (see :class:`PupilFold`).
+        report: The report of the solve.
+    """
+
+    launch: tuple | None
+    past_fold: bool
+    report: SolveReport
+
+    @property
+    def is_chief(self) -> bool:
+        """Whether the solve found the chief ray."""
+        return self.launch is not None and not self.past_fold
 
 
 def _scan_candidate_offsets(
@@ -707,39 +729,16 @@ class RobustRayAimer(BaseRayAimer):
         target = (wl_a, stop_idx, is_inf, tx, ty)
 
         if seed_map is not None:
-            x0, y0, z0, L0, M0, N0 = _carry_to_seed(
-                param, seed, seed_map.base, seed_map.chief_offset
-            )
+            warm = _carry_to_seed(param, seed, seed_map.base, seed_map.chief_offset)
+            solved = self._solve_from(warm, target, param, extra_steps=1)
+            self._last_chief_failure_report = solved.report
+            if solved.is_chief:
+                return solved.launch, "warm_map", solved.report
 
-            x, y, z, L, M, N, converged, _, report = self._iterative._solve_core(
-                x0, y0, z0, L0, M0, N0, *target, param=param, extra_steps=1
-            )
-            self._last_chief_failure_report = report
-            if be.any(converged):
-                launch = (
-                    to_float(x),
-                    to_float(y),
-                    to_float(z),
-                    to_float(L),
-                    to_float(M),
-                    to_float(N),
-                )
-                return launch, "warm_map", report
-
-        x, y, z, L, M, N, converged, _, report = self._iterative._solve_core(
-            px0, py0, pz0, pL0, pM0, pN0, *target, param=param, extra_steps=2
-        )
-        self._last_chief_failure_report = report
-        if be.any(converged):
-            launch = (
-                to_float(x),
-                to_float(y),
-                to_float(z),
-                to_float(L),
-                to_float(M),
-                to_float(N),
-            )
-            return launch, "direct_paraxial", report
+        direct = self._solve_from(seed, target, param, extra_steps=2)
+        self._last_chief_failure_report = direct.report
+        if direct.is_chief:
+            return direct.launch, "direct_paraxial", direct.report
 
         marched = self._march_chief(Hx, Hy, wl_a, stop_idx, is_inf, tx, ty, param)
         if marched is not None:
@@ -747,6 +746,9 @@ class RobustRayAimer(BaseRayAimer):
             if report is not None:
                 self._last_chief_failure_report = report
             return launch, "marching", report
+        if direct.past_fold:
+            # The walk ended before the field: only this ray is left.
+            return direct.launch, "direct_paraxial", direct.report
 
         scanned = self._scan_chief(
             px0, py0, pz0, pL0, pM0, pN0, wl_a, stop_idx, tx, ty, param, Hx, Hy
@@ -761,6 +763,30 @@ class RobustRayAimer(BaseRayAimer):
             f"(Hx={Hx}, Hy={Hy}) after marching from the axis and scanning "
             f"around the paraxial seed; check the system configuration."
         )
+
+    def _solve_from(
+        self,
+        seed: tuple,
+        target: tuple,
+        param: LaunchParameterization,
+        extra_steps: int = 0,
+    ) -> _ChiefSolve:
+        """Solve one chief ray from a seed, and check that it is the chief ray.
+
+        Args:
+            seed: Launch state ``(x, y, z, L, M, N)`` to start from (backend arrays).
+            target: Wavelength, stop index, infinite object, and stop target x and y.
+            param: The launch parameterization.
+            extra_steps: See ``IterativeRayAimer._solve_core``.
+        """
+        *launch, converged, _, report = self._iterative._solve_core(
+            *seed, *target, param=param, extra_steps=extra_steps
+        )
+        if not be.any(converged):
+            return _ChiefSolve(None, False, report)
+        fold = PupilFold(self.optic, self._iterative._jacobian_at)
+        past_fold = bool(fold.rays_past(launch, report, *target[:3]).any())
+        return _ChiefSolve(tuple(to_float(v) for v in launch), past_fold, report)
 
     def _scan_chief(
         self,
@@ -970,69 +996,30 @@ class RobustRayAimer(BaseRayAimer):
 
         dt = 1.0 if param.is_infinite else 0.5
         relaxed_tol = max(self._iterative.tol, 1e-4)
+        target = (wl_a, stop_idx, is_inf, tx, ty)
         for _attempt in range(max_attempts):
             if t >= 1.0:
                 # Intermediate steps used a relaxed tolerance as a cheap
                 # warm-start; do one final full-tolerance solve so the
                 # chief anchor itself is exact, not just "close enough".
-                x0 = be.array([launch[0]])
-                y0 = be.array([launch[1]])
-                z0 = be.array([launch[2]])
-                L0 = be.array([launch[3]])
-                M0 = be.array([launch[4]])
-                N0 = be.array([launch[5]])
-                x, y, z, L, M, N, converged, _, report = self._iterative._solve_core(
-                    x0,
-                    y0,
-                    z0,
-                    L0,
-                    M0,
-                    N0,
-                    wl_a,
-                    stop_idx,
-                    is_inf,
-                    tx,
-                    ty,
-                    param=param,
+                last = self._solve_from(
+                    tuple(be.array([v]) for v in launch), target, param
                 )
-                if be.any(converged):
-                    return (
-                        to_float(x),
-                        to_float(y),
-                        to_float(z),
-                        to_float(L),
-                        to_float(M),
-                        to_float(N),
-                    ), report
-                return launch, report
+                return (last.launch if last.is_chief else launch), last.report
 
             t_next = min(t + dt, 1.0)
             seed = self._chief_seed(Hx * t_next, Hy * t_next, wl_a)
-            px0, py0, pz0, pL0, pM0, pN0 = seed
 
             # Carry only the free DOF of the last converged launch onto this
             # step's fresh paraxial seed (the fixed DOF -- direction for
             # infinite conjugates, object point for finite ones -- encodes
             # the field angle and must stay fresh).
-            x0, y0, z0, L0, M0, N0 = _carry_to_seed(param, seed, launch, offset)
+            carried = _carry_to_seed(param, seed, launch, offset)
 
             with _relaxed_tolerance(self._iterative, relaxed_tol):
-                x, y, z, L, M, N, converged, _, _r = self._iterative._solve_core(
-                    x0,
-                    y0,
-                    z0,
-                    L0,
-                    M0,
-                    N0,
-                    wl_a,
-                    stop_idx,
-                    is_inf,
-                    tx,
-                    ty,
-                    param=param,
-                )
+                step = self._solve_from(carried, target, param)
 
-            if not be.any(converged) and (param.is_infinite or offset != (0.0, 0.0)):
+            if not step.is_chief and (param.is_infinite or offset != (0.0, 0.0)):
                 # The launch warm-started from the previous step can
                 # occasionally be a worse seed than a fresh paraxial guess at
                 # the new angle (e.g. right where marching first takes a
@@ -1040,30 +1027,10 @@ class RobustRayAimer(BaseRayAimer):
                 # giving up and shrinking the step. A finite-conjugate carry
                 # with a zero offset already is the fresh guess.
                 with _relaxed_tolerance(self._iterative, relaxed_tol):
-                    x, y, z, L, M, N, converged, _, _r = self._iterative._solve_core(
-                        px0,
-                        py0,
-                        pz0,
-                        pL0,
-                        pM0,
-                        pN0,
-                        wl_a,
-                        stop_idx,
-                        is_inf,
-                        tx,
-                        ty,
-                        param=param,
-                    )
+                    step = self._solve_from(seed, target, param)
 
-            if be.any(converged):
-                launch = (
-                    to_float(x),
-                    to_float(y),
-                    to_float(z),
-                    to_float(L),
-                    to_float(M),
-                    to_float(N),
-                )
+            if step.is_chief:
+                launch = step.launch
                 if not param.is_infinite:
                     offset = _offset_from_seed(param, seed, launch)
                 t = t_next
