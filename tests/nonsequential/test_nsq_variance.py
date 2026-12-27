@@ -17,6 +17,7 @@ from optiland.nonsequential import (
     CollimatedSourceConfig,
     IrradianceDetectorConfig,
     NSQScene,
+    PointSourceConfig,
     Spectrum,
 )
 from optiland.nonsequential.detectors.far_field import FarFieldDetector
@@ -104,6 +105,67 @@ def test_far_field_flux_sq_hand_built():
     assert res.flux.sum() == pytest.approx(1.0)
     assert res.flux_sq.sum() == pytest.approx(0.25 + 0.09 + 0.04)
     assert res.flux_sq.max() == pytest.approx(0.25 + 0.09)  # shared bin
+
+
+def test_far_field_bins_leave_out_light_beyond_theta_max():
+    """30 deg limit, 3 bins: 0, 25 and 30 deg are binned, 31 and 80 deg are not."""
+    det = FarFieldDetector(
+        CoordinateSystem(), theta_max_deg=30.0, num_bins_theta=3, num_bins_phi=1
+    )
+    # The last ray travels against +z, which counts as 80 deg as well.
+    theta = np.radians([0.0, 25.0, 29.999999, 31.0, 80.0, 100.0])
+    rays = SimpleNamespace(
+        L=np.sin(theta),
+        M=np.zeros(6),
+        N=np.cos(theta),
+        flux=np.array([0.1, 0.2, 0.05, 0.3, 0.25, 0.1]),
+    )
+    det.record(rays, np.zeros(6), np.ones(6, dtype=bool))
+    res = det.get_result()
+    np.testing.assert_allclose(res.flux[:, 0], [0.1, 0.0, 0.25], atol=1e-15)
+    np.testing.assert_allclose(res.flux_sq[:, 0], [0.01, 0.0, 0.0425], atol=1e-15)
+    # Last bin: 20 to 30 deg around the whole axis.
+    solid_angle = 2.0 * np.pi * np.sin(np.radians(25.0)) * np.radians(10.0)
+    assert res.intensity[2, 0] == pytest.approx(0.25 / solid_angle)
+    # What reached the detector is unchanged: the energy balance relies on it.
+    assert res.total_flux == pytest.approx(1.0)
+    assert res.num_rays_hit == 6
+    assert res.backward_flux == pytest.approx(0.1)
+
+
+def test_far_field_bins_of_a_full_hemisphere_hold_grazing_light():
+    det = FarFieldDetector(
+        CoordinateSystem(), theta_max_deg=90.0, num_bins_theta=9, num_bins_phi=1
+    )
+    rays = SimpleNamespace(
+        L=np.array([1.0, 1.0]),
+        M=np.zeros(2),
+        N=np.array([0.0, 1e-9]),
+        flux=np.array([0.4, 0.6]),
+    )
+    det.record(rays, np.zeros(2), np.ones(2, dtype=bool))
+    res = det.get_result()
+    assert res.flux[-1, 0] == pytest.approx(1.0)
+    assert res.flux.sum() == pytest.approx(res.total_flux)
+
+
+def test_far_field_limit_keeps_the_energy_balance():
+    """A detector limited to 30 deg still absorbs the whole hemisphere."""
+    scene = NSQScene()
+    scene.add_source(
+        "S",
+        CoordinateSystem(),
+        PointSourceConfig(
+            spectrum=Spectrum.monochromatic(0.55), total_flux=1.0, half_angle_deg=80
+        ),
+    )
+    det = FarFieldDetector(CoordinateSystem(z=5.0), 30.0, 10, 1)
+    scene.detector_registry.add("FF", det)
+    result = scene.trace(num_rays=20_000, seed=1)
+    assert result.flux_conservation_error < 1e-9
+    # Uniform cone: the share within 30 deg is the ratio of the solid angles.
+    share = (1.0 - np.cos(np.radians(30.0))) / (1.0 - np.cos(np.radians(80.0)))
+    assert result.detectors["FF"].flux.sum() == pytest.approx(share, rel=0.05)
 
 
 def test_spectral_flux_sq_hand_built():

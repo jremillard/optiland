@@ -28,7 +28,8 @@ class FarFieldDetector(BaseDetector):
     """Accumulates angular flux distribution in the far field.
 
     Records ray directions at the detector surface and bins them into a
-    polar (theta, phi) histogram.
+    polar (theta, phi) histogram. Light beyond ``theta_max_deg`` enters no bin,
+    but it did reach the detector, so the total flux and the ray count include it.
 
     Attributes:
         cs: Coordinate system.
@@ -51,7 +52,8 @@ class FarFieldDetector(BaseDetector):
 
         Args:
             cs: Coordinate system for detector position/orientation.
-            theta_max_deg: Maximum polar half-angle to record [deg].
+            theta_max_deg: Maximum polar half-angle to record [deg]. Light at
+                larger angles is left out of the bins.
             num_bins_theta: Number of polar angle bins.
             num_bins_phi: Number of azimuthal angle bins.
             aperture_radius: Detector aperture radius [mm] (default: very large).
@@ -107,7 +109,10 @@ class FarFieldDetector(BaseDetector):
         theta_deg = np.degrees(np.arccos(cos_theta))
         phi_deg = np.degrees(np.arctan2(dirs_hit[:, 1], dirs_hit[:, 0]))
 
-        # Bin into 2D histogram
+        # Bin into 2D histogram; an angle past the last edge belongs to no bin
+        in_range = theta_deg <= self._theta_edges[-1]
+        theta_deg, phi_deg = theta_deg[in_range], phi_deg[in_range]
+        flux_binned = flux_hit[in_range]
         i_theta = np.searchsorted(self._theta_edges, theta_deg, side="right") - 1
         i_phi = np.searchsorted(self._phi_edges, phi_deg, side="right") - 1
         i_theta = np.clip(i_theta, 0, self.num_bins_theta - 1)
@@ -122,12 +127,13 @@ class FarFieldDetector(BaseDetector):
         solid_angle = np.sin(theta_centres[i_theta]) * d_theta * d_phi
         solid_angle = np.where(solid_angle > 0, solid_angle, 1.0)
 
-        np.add.at(self._intensity, (i_theta, i_phi), flux_hit / solid_angle)
-        np.add.at(self._flux_bins, (i_theta, i_phi), flux_hit)
-        np.add.at(self._flux_sq, (i_theta, i_phi), flux_hit**2)
+        np.add.at(self._intensity, (i_theta, i_phi), flux_binned / solid_angle)
+        np.add.at(self._flux_bins, (i_theta, i_phi), flux_binned)
+        np.add.at(self._flux_sq, (i_theta, i_phi), flux_binned**2)
         self._num_rays_hit += hit_mask_np.sum()
         # Track the radiometric flux separately: _intensity is divided by the
-        # per-bin solid angle, so summing it gives W/sr, not W.
+        # per-bin solid angle, so summing it gives W/sr, not W. It covers all
+        # light on the detector, because the energy balance of a trace uses it.
         self._total_flux += float(flux_hit.sum())
         # abs() above folds both hemispheres into one.
         self._backward_flux += float(flux_hit[dirs_hit[:, 2] < 0.0].sum())
