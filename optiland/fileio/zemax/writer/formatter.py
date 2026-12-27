@@ -313,6 +313,9 @@ class OpticToZemaxConverter:
         Returns:
             A dict with keys ``name`` and optionally ``catalog``,
             or None for air.
+
+        Raises:
+            NotImplementedError: If the format cannot hold the material.
         """
         # Mirror surface — detected via interaction_model.is_reflective. This must
         # precede the air check: the material following a mirror is the ambient
@@ -362,9 +365,16 @@ class OpticToZemaxConverter:
             return entry
 
         # AbbeMaterial or any other material -> MODEL glass
-        n_d, v_num = compute_abbe_number(mat, float(self._optic.primary_wavelength))
+        n_d, v_num = compute_abbe_number(mat, WL_D, math.nan, math.nan)
 
         mat_name = getattr(mat, "name", type(mat).__name__)
+        if math.isnan(n_d) or math.isnan(v_num):
+            # A model glass is defined by its visible indices alone.
+            raise NotImplementedError(
+                f"Surface {surf_idx}: glass '{mat_name}' has no index at the d, F "
+                "and C lines, so it cannot be written as a Zemax model glass; "
+                "use native JSON"
+            )
         warnings.warn(
             f"Surface {surf_idx}: glass '{mat_name}' has no Zemax catalog entry; "
             f"writing as MODEL glass (n={n_d:.6f}, V={v_num:.2f}). "

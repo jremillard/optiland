@@ -111,6 +111,11 @@ Export
 saved file reloads to the same glasses. A ``Material`` created without a reference exports the glass catalog
 it resolved to.
 
+Any other glass, such as an ``AbbeMaterial``, is written as a model glass with
+its index at the d line (587.6 nm) and its Abbe number, whatever the primary
+wavelength is. A glass without an index at the d, F and C lines, such as an
+infrared-only material, raises ``NotImplementedError``.
+
 A surface aperture with no Zemax record, such as a ``PolygonAperture`` or the
 union of a disc and a rectangle, raises ``NotImplementedError`` and no file is
 written.

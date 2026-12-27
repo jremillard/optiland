@@ -99,8 +99,8 @@ def compute_abbe_number(
     Args:
         material: The material to evaluate.
         n_eval_wavelength: Wavelength (um) at which to report the
-            refractive index ``Nd`` (typically the optic's primary
-            wavelength). The Abbe number ``Vd`` is always computed from
+            refractive index ``Nd`` (``WL_D`` for the true ``Nd``).
+            The Abbe number ``Vd`` is always computed from
             the CIE d/F/C wavelengths regardless of this value.
         fallback_nd: Value returned for Nd if evaluation raises.
         fallback_vd: Value returned for Vd if evaluation raises or the
