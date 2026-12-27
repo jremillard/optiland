@@ -29,6 +29,7 @@ from optiland.fileio.zemax.surfaces import (
 )
 from optiland.materials.agf import AGFMaterial
 from optiland.materials.data import DataMaterial
+from optiland.materials.gradient_material import GradientMaterial
 from optiland.materials.material import Material
 
 if TYPE_CHECKING:
@@ -82,7 +83,7 @@ class OpticToZemaxConverter:
         Returns:
             A populated ZemaxDataModel ready for ZemaxFileEncoder.
         """
-        validate_material_propagation(self._optic)
+        validate_material_propagation(self._optic, supported=(GradientMaterial,))
         model = ZemaxDataModel()
         model.name = self._optic.name
         self._convert_aperture(model)
@@ -189,6 +190,15 @@ class OpticToZemaxConverter:
         for surface in self._optic.surfaces:
             optiland_type = self._resolve_geometry_type(surface, output_idx)
             cs_angles = self._coordinate_break_angles(surface.geometry.cs)
+            if cs_angles is not None and any(
+                isinstance(medium, GradientMaterial)
+                for medium in (surface.material_pre, surface.material_post)
+            ):
+                # The coordinate breaks would be inside the medium.
+                raise NotImplementedError(
+                    f"Surface {output_idx}: a tilted or decentered surface next to "
+                    "a gradient-index medium is not supported by the Zemax writer."
+                )
 
             if cs_angles is not None:
                 model.surfaces[output_idx] = cb_handler.format_cs(
@@ -226,6 +236,8 @@ class OpticToZemaxConverter:
     def _resolve_geometry_type(self, surface: Any, output_idx: int) -> str:
         """Map a surface's geometry to a Zemax-supported Optiland type string."""
         geom_str = str(surface.geometry)
+        if isinstance(surface.material_post, GradientMaterial):
+            return "gradient"
         if surface.interaction_model.interaction_type == "thin_lens":
             optiland_type = "paraxial"
         else:
@@ -319,6 +331,10 @@ class OpticToZemaxConverter:
         # medium, so is_air() is True for a mirror in air.
         if is_reflective:
             return {"name": "MIRROR"}
+
+        # GRINSUR3 holds the medium in its parameters.
+        if isinstance(mat, GradientMaterial):
+            return None
 
         reject_unsupported_ideal_absorption(mat)
         if isinstance(mat, DataMaterial):

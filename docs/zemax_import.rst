@@ -116,6 +116,9 @@ Surface types
      - Optiland surface
    * - ``STANDARD``
      - ``standard``
+   * - ``GRINSUR3``
+     - ``standard`` with a ``GradientMaterial`` after it. Export raises an error if a
+       surface next to the medium is tilted or decentered
    * - ``EVENASPH``
      - ``even_asphere``, up to 8 coefficients
    * - ``ODDASPHE``

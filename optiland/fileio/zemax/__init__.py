@@ -5,6 +5,8 @@ Public re-exports for the zemax subpackage.
 
 from __future__ import annotations
 
+# Importing a handler module registers its surface type.
+from optiland.fileio.zemax import _gradient_3  # noqa: F401
 from optiland.fileio.zemax.model import ZemaxDataModel
 from optiland.fileio.zemax.reader.converter import ZemaxToOpticConverter
 from optiland.fileio.zemax.reader.parser import ZemaxDataParser
