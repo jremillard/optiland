@@ -2,9 +2,9 @@
 
 This module contains the tolerance types that act on the material after a
 surface: deviations of the d-line refractive index and of the Abbe number.
-Both wrap the nominal material in an
+Both wrap the present material in an
 :class:`~optiland.materials.offset.OffsetMaterial`, which keeps the shape of
-the dispersion curve.
+the dispersion curve, so an index and an Abbe-number deviation add up.
 
 Kramer Harrison, 2026
 """
@@ -25,6 +25,7 @@ from optiland.tolerancing.registry import ToleranceType
 
 if TYPE_CHECKING:
     from optiland._types import BEArray
+    from optiland.materials.base import BaseMaterial
     from optiland.optic import Optic
     from optiland.tolerancing.ray_path import RayPath
 
@@ -33,8 +34,9 @@ class MaterialTolerance(ToleranceType):
     """Tolerance that offsets the material after a surface.
 
     The nominal material object is never modified: ``apply`` replaces the
-    surface's ``material_post`` with an ``OffsetMaterial`` around it, and
-    ``reset`` restores the original object.
+    surface's ``material_post`` with an ``OffsetMaterial`` around it (or around
+    the material that another tolerance has already offset), and ``reset``
+    restores the original object.
 
     Args:
         optic: The optic the tolerance applies to.
@@ -54,6 +56,7 @@ class MaterialTolerance(ToleranceType):
         self.surface_number = surface_number
         self.surface = optic.surfaces[surface_number]
         self.nominal = self.surface.material_post
+        self._start: BaseMaterial | None = None
 
     @property
     def label(self) -> str:
@@ -65,17 +68,18 @@ class MaterialTolerance(ToleranceType):
         return [(self.surface_number, "material_post")]
 
     def apply(self, delta: float) -> None:
-        """Replace the material with the nominal one offset by ``delta``."""
-        if delta == 0:
-            self.reset()
-            return
-        self.optic.updater.set_material(
-            OffsetMaterial(self.nominal, **{self.offset: delta}), self.surface_number
-        )
+        """Offset the material from before this tolerance by ``delta``."""
+        if self._start is None:
+            self._start = self.optic.surfaces[self.surface_number].material_post
+        material = self._start
+        if delta != 0:
+            material = OffsetMaterial(material, **{self.offset: delta})
+        self.optic.updater.set_material(material, self.surface_number)
 
     def reset(self) -> None:
         """Restore the nominal material object."""
         self.optic.updater.set_material(self.nominal, self.surface_number)
+        self._start = None
 
     def _index(self, wavelength: float) -> BEArray:
         """Return the present index of the material at a wavelength in µm."""

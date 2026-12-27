@@ -68,7 +68,8 @@ How to Extend This
 
 Subclass ``ToleranceType`` (``optiland/tolerancing/registry.py``) and register it. The
 constructor reads and stores the nominal state; ``apply(delta)`` applies a signed deviation in
-``units``; ``reset()`` must restore the nominal state exactly. Set ``phase`` so that the
+``units``, on top of what other tolerances have already changed in the same trial;
+``reset()`` must restore the nominal state exactly. Set ``phase`` so that the
 deviation is applied in the right order, and ``units`` for result tables:
 
 .. code-block:: python
@@ -93,7 +94,7 @@ deviation is applied in the right order, and ``units`` for result tables:
            return f"Wedge S{self.surface_number}"
 
        def apply(self, delta: float) -> None:
-           ...  # apply the deviation to the nominal state
+           ...  # add the deviation to the state found by the first call after a reset
 
        def reset(self) -> None:
            ...  # restore the nominal state exactly

@@ -151,3 +151,25 @@ def test_monte_carlo(tolerancing, set_test_backend):
         assert column.max() <= tol.plus
     assert np.all(np.isfinite(df["0: f2"].to_numpy()))
     assert all(s.material_post is m for s, m in zip(optic.surfaces, materials))
+
+
+@pytest.mark.parametrize("order", [("index", "abbe"), ("abbe", "index")])
+def test_index_and_abbe_of_one_glass_add_up(tolerancing, order):
+    optic = tolerancing.optic
+    nominal = optic.surfaces[1].material_post
+    n_d = _f(nominal.n(WAVELENGTH_D))
+    v_d = (n_d - 1) / _f(nominal.n(WAVELENGTH_F) - nominal.n(WAVELENGTH_C))
+    limits = {"index": 0.001, "abbe": 0.5}
+    for name in order:
+        tolerancing.add_tolerance(name, limits[name], surface_number=1)
+    for tol in tolerancing.ordered_perturbations():
+        tol.apply_value(-tol.plus)  # replaced by the next value, not added to it
+        tol.apply_value(tol.plus)
+    both = optic.surfaces[1].material_post
+    n_d2 = _f(both.n(WAVELENGTH_D))
+    v_d2 = (n_d2 - 1) / _f(both.n(WAVELENGTH_F) - both.n(WAVELENGTH_C))
+    assert_allclose(n_d2, n_d + 0.001, rtol=0, atol=1e-9)
+    assert_allclose(v_d2, v_d + 0.5, rtol=1e-9)
+    tolerancing.reset()
+    assert optic.surfaces[1].material_post is nominal
+    assert optic.surfaces[2].material_pre is nominal
