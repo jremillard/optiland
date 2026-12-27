@@ -8,6 +8,7 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+import contextlib
 import warnings
 from typing import Any
 
@@ -21,6 +22,7 @@ from optiland.fileio.zemax.reader._glass import (
     closest_to_line,
     is_placeholder,
     load_glass_catalogs,
+    model_glass,
     model_glass_values,
 )
 from optiland.fileio.zemax.reader._pickups import (
@@ -28,9 +30,7 @@ from optiland.fileio.zemax.reader._pickups import (
     renumber_pickup_sources,
 )
 from optiland.materials import (
-    AbbeMaterial,
     BaseMaterial,
-    IdealMaterial,
     OptilandMaterialWarning,
 )
 from optiland.materials.agf import agf_search_dirs
@@ -415,7 +415,7 @@ class ZemaxDataParser:
         )
 
     def _read_glass(self, data: list[str]) -> None:
-        # GLAS <name> <solve> <?> <nd> <vd> ...: solve 1 marks a model glass,
+        # GLAS <name> <solve> <?> <nd> <vd> <dPgF> ...: solve 1 marks a model glass,
         # and solve 2 a pickup, whose third field is the source surface. The
         # name is resolved once the whole file is read, so the result does
         # not depend on where GCAT appears.
@@ -436,6 +436,8 @@ class ZemaxDataParser:
         except (IndexError, ValueError):
             self._current_surf_data["index"] = None
             self._current_surf_data["abbe"] = None
+        with contextlib.suppress(IndexError, ValueError):
+            self._current_surf_data["dpgf"] = float(data[6].replace(",", "."))
 
         if not self._current_surf_data["model_glass"] and is_placeholder(
             self._current_surf_data
@@ -451,8 +453,8 @@ class ZemaxDataParser:
         settled by the nd/vd on the GLAS line, then by GCAT order (see
         ``closest_to_line``). A glass found in none of them, a MIL-number
         name (``517642`` means nd = 1.517, vd = 64.2) and an explicit model
-        glass become a model glass built from nd/vd; vd = 0 gives an
-        undispersed ``IdealMaterial``.
+        glass become a model glass built from nd, vd and dPgF (see
+        ``model_glass``).
         A catalog glass that had to be modelled emits a warning. There is no
         fuzzy search across all catalogs, so ``Material(name)`` lookups are
         not used here.
@@ -469,9 +471,8 @@ class ZemaxDataParser:
             if "model_glass" in surf:
                 surf["material"] = self._resolve_glass(index, surf, catalogs)
 
-    @classmethod
     def _resolve_glass(
-        cls,
+        self,
         surf_index: int,
         surf: dict[str, Any],
         catalogs: GlassCatalogs,
@@ -482,7 +483,7 @@ class ZemaxDataParser:
             if candidates:
                 return closest_to_line(candidates, surf)
 
-        index, abbe, model = model_glass_values(name, surf)
+        index, abbe, dpgf, model = model_glass_values(name, surf)
         if index is None or abbe is None or index <= 1.0:
             raise ValueError(
                 f"Surface {surf_index}: glass {name} is not in the GCAT catalogs "
@@ -496,9 +497,8 @@ class ZemaxDataParser:
                 OptilandMaterialWarning,
                 stacklevel=5,
             )
-        if abbe <= 0.0:
-            return IdealMaterial(n=index)
-        return AbbeMaterial(index, abbe, model="buchdahl")
+        wavelengths = self.data_model.wavelengths["data"]
+        return model_glass(index, abbe, dpgf, wavelengths, surf_index)
 
     def _read_stop(self, data: list[str]) -> None:
         self._current_surf_data["is_stop"] = True

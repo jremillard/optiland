@@ -30,6 +30,7 @@ from optiland.fileio.zemax.surfaces import (
 from optiland.materials.agf import AGFMaterial
 from optiland.materials.data import DataMaterial
 from optiland.materials.material import Material
+from optiland.materials.model_material import ModelMaterial
 
 if TYPE_CHECKING:
     from optiland.optic import Optic
@@ -372,4 +373,7 @@ class OpticToZemaxConverter:
             UserWarning,
             stacklevel=4,
         )
-        return {"name": "MODEL", "n": n_d, "V": v_num}
+        entry = {"name": "MODEL", "n": n_d, "V": v_num}
+        if isinstance(mat, ModelMaterial):
+            entry["dPgF"] = float(mat.dPgf)
+        return entry
