@@ -659,3 +659,82 @@ class TestWriterPrecision:
 
         for value in (9.05795225862422e-05, -11040.02286, 1.0 / 3.0, 6365.20955):
             assert float(_fmt(value)) == value
+
+
+# ---------------------------------------------------------------------------
+# Thickness (DISZ) from the vertex positions
+# ---------------------------------------------------------------------------
+
+
+def _finish(optic: Optic) -> Optic:
+    optic.set_aperture("EPD", 5.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def _written_thicknesses(optic: Optic) -> list[float]:
+    surfaces = OpticToZemaxConverter(optic).convert().surfaces
+    return [float(surfaces[i]["DISZ"]) for i in sorted(surfaces)]
+
+
+class TestThicknessFromPositions:
+    """The gaps in the file are those between the surfaces of the lens."""
+
+    @staticmethod
+    def _lens(absolute: bool, first_z: float = 0.0) -> Optic:
+        """A biconvex lens with gaps of 10, 6 and 40 mm."""
+        optic = Optic()
+        shapes = [
+            {"is_stop": True},
+            {"radius": 50.0, "material": "N-BK7"},
+            {"radius": -40.0},
+            {},
+        ]
+        if absolute:
+            optic.surfaces.add(index=0, z=-math.inf)
+            places = [{"z": first_z + z} for z in (0.0, 10.0, 16.0, 56.0)]
+        else:
+            optic.surfaces.add(index=0, thickness=math.inf)
+            places = [{"thickness": t} for t in (10.0, 6.0, 40.0, 0.0)]
+        for i, (shape, place) in enumerate(zip(shapes, places, strict=True), start=1):
+            optic.surfaces.add(index=i, **shape, **place)
+        return _finish(optic)
+
+    @pytest.mark.parametrize("first_z", [0.0, 7.0])
+    def test_lens_placed_by_z(self, first_z, set_test_backend):
+        optic = self._lens(absolute=True, first_z=first_z)
+        expected = [math.inf, 10.0, 6.0, 40.0, 0.0]
+        assert_allclose(_written_thicknesses(optic), expected, atol=1e-5)
+
+    def test_lens_placed_by_z_reloads_as_the_same_lens(
+        self, tmp_path, set_test_backend
+    ):
+        path = str(tmp_path / "absolute.zmx")
+        save_zemax_file(self._lens(absolute=True), path)
+        reloaded = load_zemax_file(path)
+        same_lens = self._lens(absolute=False)
+        assert_allclose(reloaded.paraxial.f2(), same_lens.paraxial.f2(), rtol=1e-6)
+        assert_allclose(
+            _image_intercept(reloaded, 0, 0, 0, 1, 0.55),
+            _image_intercept(same_lens, 0, 0, 0, 1, 0.55),
+            atol=1e-5,
+        )
+
+    def test_finite_object_and_mirror_placed_by_z(self, set_test_backend):
+        optic = Optic()
+        optic.surfaces.add(index=0, z=-100.0)
+        optic.surfaces.add(index=1, z=5.0, radius=-80.0, material="mirror")
+        optic.surfaces.add(index=2, z=-25.0, is_stop=True)
+        assert_allclose(_written_thicknesses(optic), [105.0, -30.0, 0.0], atol=1e-5)
+
+    def test_moved_surface_is_written_where_it_is(self, set_test_backend):
+        optic = self._lens(absolute=False)
+        optic.surfaces[3].geometry.cs.z = optic.surfaces[3].geometry.cs.z + 0.5
+        expected = [math.inf, 10.0, 6.5, 39.5, 0.0]
+        assert_allclose(_written_thicknesses(optic), expected, atol=1e-5)
+
+    def test_thickness_of_a_relative_lens_is_written_unchanged(self, set_test_backend):
+        optic = self._lens(absolute=False)
+        assert _written_thicknesses(optic) == [math.inf, 10.0, 6.0, 40.0, 0.0]
