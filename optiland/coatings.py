@@ -694,6 +694,18 @@ class ThinFilmCoating(BaseCoatingPolarized):
         """The Jones matrix model associated with the thin-film coating."""
         return self._jones
 
+    def flip(self) -> None:
+        """Turn the coating round: swap the media and reverse the layers.
+
+        The stack is replaced, as another coating may hold it; the layer objects
+        are kept, so their thickness can still be varied through either stack.
+        """
+        old = self.stack
+        self.material_pre, self.material_post = self.material_post, self.material_pre
+        self.stack = old.copy(old.substrate_material, old.incident_material)
+        self.stack.layers.reverse()
+        self._jones = JonesThinFilm(self.stack)
+
     def to_dict(self) -> dict[str, Any]:  # pragma: no cover
         return {
             "type": self.__class__.__name__,
