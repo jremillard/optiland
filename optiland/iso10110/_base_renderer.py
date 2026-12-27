@@ -451,10 +451,11 @@ class _BaseRenderer:
         )
         lines.append(f"Øₑ ${_ca_d:.2f}{_ca_tol_m}$" if _ca_tol_m else f"Øₑ {_ca_d:.2f}")
 
-        # ── Row 3: Schutzfase (protective chamfer, §5.9.5.4) ────────
-        if sspec.chamfer is not None:
-            ang = sspec.chamfer_angle if sspec.chamfer_angle is not None else 45
-            lines.append(f"Schutzfase {sspec.chamfer} × {ang}°")
+        # ── Row 3: protective chamfer (§5.9.5.4) ─────────────────────
+        # A cement interface has no free edge, so it has no default
+        size = 2.0 * self._geo.sa_max
+        default = _iso10110_11_defaults(size)["chamfer"] if si in (0, n - 1) else ""
+        lines.extend(filter(None, [sspec.fmt_chamfer(default)]))
 
         # ── Numbered codes in ISO Table 1 order: 3/, 4/, 5/, 6/, 7/, 8/ ──
         _base_len = len(lines)

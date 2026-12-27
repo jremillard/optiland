@@ -22,6 +22,10 @@ cannot be made as drawn: its surfaces cross inside the diameter, a clear apertur
 larger than the diameter, or a polynomial asphere turns sharply outside its clear
 aperture.
 
+The specification table states the width of the protective chamfer on the outer
+surfaces. Without a ``chamfer`` in the surface specification this is the ISO 10110-11
+default for the element size. ``sharp_edge=True`` marks an edge that must stay sharp.
+
 .. note::
 
    Element inference groups surfaces by glass/air transitions. Reflective

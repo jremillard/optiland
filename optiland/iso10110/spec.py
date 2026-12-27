@@ -101,7 +101,8 @@ class DrawingSpec:
         - ``coating`` — 7/ (ISO 10110-9)
         - ``roughness`` — 8/ (ISO 10110-8)
         - ``r_tolerance``, ``ca_diameter``, ``ca_tolerance`` — dimensions
-        - ``chamfer``, ``chamfer_angle``, ``sharp_edge`` — edge treatment
+        - ``chamfer``, ``chamfer_angle``, ``sharp_edge`` — edge treatment; an
+          outer surface without them gets the ISO 10110-11 default chamfer
         - ``wavefront_deformation`` — 13/ (ISO 10110-14)
         - ``assembly_imperfections`` — 15/ (ISO 10110-7 §5.5)
         - ``grating_type`` — ISO 10110-16 type symbol (for grating surfaces)

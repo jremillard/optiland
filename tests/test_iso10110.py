@@ -3494,6 +3494,52 @@ class TestDxfForCad:
         assert (tmp_path / "lens.png").stat().st_size > 1000
 
 
+class TestProtectiveChamfer:
+    """Every drawing states the chamfer width (ISO 10110-1 §5.9.5.4)."""
+
+    @staticmethod
+    def _rows(spec, si, *, dxf=False):
+        from optiland.iso10110._dxf_renderer import _DxfRenderer
+        from optiland.iso10110._mpl_renderer import _MatplotlibRenderer
+
+        cls = _DxfRenderer if dxf else _MatplotlibRenderer
+        renderer = cls(spec.elements[0], spec, 0, 1, 210.0, 297.0)
+        lines, _, _ = renderer._surface_column_lines(si)
+        return [line for line in lines if "chamfer" in line]
+
+    @pytest.mark.parametrize("dxf", [False, True])
+    @pytest.mark.parametrize(
+        ("diameter", "width"),
+        [(10.0, "0.1-0.3"), (30.0, "0.3-0.5"), (31.0, "0.3-0.8"), (101.0, "0.8-1.6")],
+    )
+    def test_default_follows_the_element_size(self, diameter, width, dxf):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, diameter=diameter)
+        for si in (0, 1):
+            assert self._rows(spec, si, dxf=dxf) == [f"Prot. chamfer {width}"]
+
+    def test_specified_width_and_angle(self):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_surface(1, chamfer="0.2-0.4", chamfer_angle=45)
+        spec.set_surface(2, chamfer="0.1-0.2")
+        assert self._rows(spec, 0) == ["Prot. chamfer 0.2-0.4 × 45°"]
+        assert self._rows(spec, 1) == ["Prot. chamfer 0.1-0.2"]
+
+    def test_left_out_where_it_does_not_apply(self):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_surface(1, sharp_edge=True)
+        spec.set_surface(2, chamfer="")
+        assert self._rows(spec, 0) == self._rows(spec, 1) == []
+        # A cement interface has no free edge of its own
+        assert self._rows(DrawingSpec(_make_cemented_doublet()), 1) == []
+
+
 class TestDrawnDiameter:
     """The lens outline must show the size the element really has."""
 

@@ -1693,6 +1693,7 @@ optiland.iso10110.notation.SurfaceSpec.coating_imperfections: field = None
 optiland.iso10110.notation.SurfaceSpec.edge_chips: field = None
 optiland.iso10110.notation.SurfaceSpec.fmt_assembly_imperfections: (self)
 optiland.iso10110.notation.SurfaceSpec.fmt_centration: (self)
+optiland.iso10110.notation.SurfaceSpec.fmt_chamfer: (self, default_width='')
 optiland.iso10110.notation.SurfaceSpec.fmt_coating: (self)
 optiland.iso10110.notation.SurfaceSpec.fmt_form_error: (self)
 optiland.iso10110.notation.SurfaceSpec.fmt_imperfections: (self)

@@ -282,9 +282,10 @@ class SurfaceSpec:
     # ── 8/ surface texture ───────────────────────────────────────────────
     roughness: str | None = None  # ISO 10110-8:2019: "P", "P2", "G", "-1/Rq 0.002", …
 
-    # ── Chamfer (ISO 10110-12) ────────────────────────────────────────────
-    chamfer: str | None = None  # width range e.g. "0.2–0.5" mm
-    chamfer_angle: float | None = None  # included angle in degrees (default 45°)
+    # ── Protective chamfer (ISO 10110-1 §5.9.5.4) ─────────────────────────
+    # Width range in mm, e.g. "0.2-0.5"; None = ISO 10110-11 default, "" = none
+    chamfer: str | None = None
+    chamfer_angle: float | None = None  # degrees; stated only when set
 
     # ── Sharp edge (§5.9.5.2) ────────────────────────────────────────────
     sharp_edge: bool = False  # True → "0" symbol; edge must stay sharp
@@ -546,6 +547,20 @@ class SurfaceSpec:
         if self.laser_damage is None:
             return "6/ —"
         return f"6/ {self.laser_damage}"
+
+    def fmt_chamfer(self, default_width: str = "") -> str:
+        """Return the protective-chamfer row, or ``""`` if none applies.
+
+        Args:
+            default_width: Width range to state when none is specified.
+        """
+        default = "" if self.sharp_edge else default_width
+        width = default if self.chamfer is None else self.chamfer
+        if not width:
+            return ""
+        # Equally inclined by definition, so only a chosen angle is stated
+        angle = self.chamfer_angle
+        return f"Prot. chamfer {width}" + ("" if angle is None else f" × {angle:g}°")
 
     def fmt_wavefront(self) -> str:
         """Return the ISO ``13/`` transmitted wavefront deformation string (10110-14).
