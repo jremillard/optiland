@@ -188,6 +188,7 @@ Monte Carlo trace is numerically delicate near surface edges.
 - *Gradient mode (autograd)*: ~1 × 10\ :sup:`5` rays × depth 16 on a single
   GPU. Memory scales as O(num_rays × max_depth) because compaction is
   disabled to keep fixed tensor shapes for the autograd graph.
+  ``TorchBackend(gradient_mode="replay")`` makes it O(batch_size × max_depth).
 - *Forward mode (no-grad / NumPy backend)*: 1 × 10\ :sup:`7`\+ rays, depth
   16, fully batched.
 
@@ -195,8 +196,8 @@ Limitations & Roadmap
 ---------------------
 The biggest limitation is that **visibility gradients are zero** (silhouette,
 vignetting, and which-surface-hit boundaries do not contribute gradients);
-mesh geometry is forward-only, there is no polarisation, and gradient mode is
-capped at ~1e5 rays. These gaps and the full roadmap
+mesh geometry is forward-only, there is no polarisation, and default gradient mode
+is capped at ~1e5 rays. These gaps and the full roadmap
 (reparameterization → optimization integration → PRB → GUI → volumetric
 scattering → polarisation → Dr.Jit/Mitsuba) are tracked on the canonical
 **NSQ Limitations & Roadmap** documentation page:

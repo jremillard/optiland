@@ -143,6 +143,15 @@ class BaseDetector(ABC):
         """Clear accumulated data for reuse in a new simulation."""
 
     @property
+    def differentiable_data(self):
+        """Buffer of recorded flux that carries gradients, or None.
+
+        The buffer is a sum over the recorded rays, so buffers of separate
+        batches add up. Detectors that only count in NumPy have none.
+        """
+        return None
+
+    @property
     def bounding_box(self) -> AABB:
         """AABB of this detector in global coordinates."""
         transform = _get_transform(self.cs)

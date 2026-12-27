@@ -5,7 +5,8 @@ Compaction is disabled to keep fixed-shape tensors for the autograd graph.
 
 Memory scaling: O(num_rays x max_depth) activations when gradient_mode is
 "autograd". The recommended envelope is ~1e5 rays at depth 16 on a single
-GPU.
+GPU. With gradient_mode "replay" it is O(batch_size x max_depth), whatever the
+number of rays, and takes roughly 1.5 times as long.
 
 Kramer Harrison, 2026
 """
@@ -41,6 +42,8 @@ from optiland.nonsequential.ir.interpreter import apply_primitive_interactions
 from optiland.nonsequential.rng import NSQRng
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from optiland.nonsequential.components.base import BaseComponent
     from optiland.nonsequential.ray_bundle import NSQRayBundle
     from optiland.nonsequential.scene import NSQScene
@@ -59,12 +62,14 @@ class TorchBackend(TracerBackend):
     and participate in all operations as no-ops; the tensor shape stays fixed
     across bounces so the graph remains clean.
 
-    Gradient strategy is "autograd" (naive attached graph) in v1. A pluggable
-    ``gradient_mode`` seam is provided for future Path Replay Backpropagation.
+    The gradient strategy is "autograd" (one attached graph of the whole
+    trace) or "replay" (``backward()`` traces again, one batch at a time; see
+    :mod:`optiland.nonsequential.backends._replay`). Both give the same
+    gradient.
 
     Attributes:
         seed: RNG seed.
-        gradient_mode: Gradient strategy (currently only "autograd").
+        gradient_mode: Gradient strategy, "autograd" or "replay".
         rng: Keyed PCG32 RNG for detached sampling decisions (see
             :mod:`optiland.nonsequential.rng`).
     """
@@ -74,15 +79,27 @@ class TorchBackend(TracerBackend):
     def __init__(
         self,
         seed: int | None = None,
-        gradient_mode: Literal["autograd"] = "autograd",
+        gradient_mode: Literal["autograd", "replay"] = "autograd",
     ) -> None:
         """Initialize TorchBackend.
 
         Args:
             seed: Optional random seed for reproducibility.
-            gradient_mode: Gradient computation strategy. Currently only
-                ``"autograd"`` is supported; "prb" is the planned follow-up.
+            gradient_mode: ``"autograd"`` keeps the graph of the whole trace
+                until ``backward()``. ``"replay"`` keeps none: ``backward()``
+                repeats the trace batch by batch, so memory depends on
+                ``batch_size`` and not on the number of rays. Call
+                ``backward()`` before you change the scene or its parameters.
+                Second derivatives need ``"autograd"``.
+
+        Raises:
+            ValueError: If the gradient mode is unknown.
         """
+        if gradient_mode not in ("autograd", "replay"):
+            raise ValueError(
+                f"Unknown gradient_mode {gradient_mode!r}. Expected 'autograd' "
+                "or 'replay'."
+            )
         self.seed = seed
         self.gradient_mode = gradient_mode
         # Detached sampling uses a keyed RNG (sampling decisions are detached)
@@ -186,7 +203,58 @@ class TorchBackend(TracerBackend):
                 stacklevel=2,
             )
 
-        # Main trace loop (no compaction -- fixed-shape for autograd)
+        if self.gradient_mode == "replay":
+            self._trace_for_replay(ctx, paths)
+        else:
+            for _ in self._run_batches(ctx):
+                pass
+        return finalize_trace(ctx)
+
+    def _trace_for_replay(self, ctx: TraceContext, paths: bool | int) -> None:
+        """Trace without keeping a graph and let ``backward()`` trace again.
+
+        Args:
+            ctx: Trace context.
+            paths: Path-signature request of the trace.
+        """
+        import torch  # noqa: PLC0415
+
+        from optiland.nonsequential.backends._replay import (  # noqa: PLC0415
+            ReplayRecord,
+            constants_without_grad,
+            scene_leaves,
+        )
+
+        scene = ctx.scene
+        leaves = scene_leaves(scene) if torch.is_grad_enabled() else {}
+        detectors = [d for d in scene.detectors if d.differentiable_data is not None]
+        # Not under no_grad: iterative intersections end differently there, and
+        # the replay must repeat this trace exactly.
+        with constants_without_grad():
+            for _ in self._run_batches(ctx):
+                for detector in detectors:
+                    detector.differentiable_data = detector.differentiable_data.detach()
+        if not leaves:
+            return
+
+        seed = ctx.rng.seed
+        limits = (ctx.max_depth, ctx.min_flux_fraction, ctx.batch_size)
+
+        def batches() -> Iterator[None]:
+            again = begin_trace(
+                scene, NSQRng(seed), ctx.num_rays_total, False, limits, paths
+            )
+            return self._run_batches(again)
+
+        values = [detector.differentiable_data for detector in detectors]
+        ReplayRecord(scene, detectors, values, leaves, batches).attach()
+
+    def _run_batches(self, ctx: TraceContext) -> Iterator[None]:
+        """Trace every batch, without compaction, and yield after each.
+
+        Args:
+            ctx: Trace context.
+        """
         for rays, source_name in source_batches(ctx):
             # Ensure all physics arrays are torch tensors.  Sources
             # produce numpy arrays by default; NumPy 2.0 disallows
@@ -194,7 +262,7 @@ class TorchBackend(TracerBackend):
             rays = self._ensure_torch_bundle(rays)
             ctx.path_recorder.log_birth(rays, source_name)
             self._trace_batch(rays, ctx)
-        return finalize_trace(ctx)
+            yield
 
     def _trace_batch(self, rays: NSQRayBundle, ctx: TraceContext) -> None:
         """Run the fixed-depth bounce loop (no compaction) on one batch.

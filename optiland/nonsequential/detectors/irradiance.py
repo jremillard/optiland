@@ -368,6 +368,15 @@ class IrradianceDetector(BaseDetector):
             flux_sq=self._flux_sq.reshape(ny, nx).copy(),
         )
 
+    @property
+    def differentiable_data(self):
+        """Flat buffer of the flux in each pixel [W], shape (ny * nx,)."""
+        return self._data
+
+    @differentiable_data.setter
+    def differentiable_data(self, data) -> None:
+        self._data = data
+
     def reset(self) -> None:
         """Clear accumulated data.
 

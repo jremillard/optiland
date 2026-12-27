@@ -129,8 +129,9 @@ Limitations
    implemented; a photon being scattered *within* a volume, rather than only
    attenuated, is not (roadmap #5).
 6. **Gradient-mode memory cap.** The ~1 × 10\ :sup:`5`-ray envelope is a hard
-   constraint of the naive autograd strategy. Path Replay Backpropagation
-   (roadmap #3) lifts this cap. The separate package
+   constraint of the default autograd strategy.
+   ``scene.trace(..., backend=TorchBackend(gradient_mode="replay"))`` lifts it:
+   memory then depends on ``batch_size`` and depth, not on the number of rays. The separate package
    `optiland-drjit <https://github.com/optiland/optiland-drjit>`_ already works
    this way for the scenes and parameters that it supports.
 7. **Cost of very many surfaces.** A tree of bounding spheres finds the
@@ -154,9 +155,9 @@ Ordered by priority. Each item names the seam or reference paper.
    optimization loop (``NSQOptimizationProblem``, used in :doc:`caustic_freeform`).
    ``ParametricScene`` connects a scene to the ``Variable`` / operand system and
    the optimizers of the sequential engine.
-3. **Path Replay Backpropagation (PRB)**: constant-memory, unbiased gradients
-   via the ``gradient_mode`` seam already present in ``TorchBackend`` (Vicini
-   et al. 2021); lifts the ~1 × 10\ :sup:`5`-ray cap.
+3. **Path Replay Backpropagation (PRB)**: ``gradient_mode="replay"`` already
+   makes gradient memory independent of the number of rays. Still open is
+   memory that does not grow with the depth either (Vicini et al. 2021).
 4. **GUI integration**: NSQ scene building and visualization in ``optiland_gui``.
 5. **Volumetric scattering**: beyond the Beer-Lambert absorption already
    implemented, actual in-volume scatter events.
