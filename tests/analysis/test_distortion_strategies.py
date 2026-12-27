@@ -370,3 +370,37 @@ def test_real_image_height_matches_the_equivalent_angle_field(
         be.to_numpy(by_angle.data[0])[-1],
         rtol=1e-6,
     )
+
+
+@pytest.mark.parametrize("decentered_surface", [1, 3, 6])
+def test_real_image_height_distortion_of_a_decentered_lens(
+    set_test_backend, decentered_surface
+):
+    # With a decentered surface the chief ray of image height zero is tilted.
+    # Dividing by its whole slope gave a distortion of about 1e10 %.
+    lens = CookeTriplet()
+    lens.surfaces[decentered_surface].geometry.cs.y = be.array(0.1)
+
+    def height(slope):
+        Hy = np.degrees(np.arctan(slope)) / 20.0  # the lens has a 20 deg field
+        lens.trace_generic(Hx=0.0, Hy=Hy, Px=0.0, Py=0.0, wavelength=0.55)
+        return float(be.to_numpy(lens.surfaces.y[-1]).ravel()[0])
+
+    # The expected value, from chief rays given by their object-space slope.
+    center = 0.0
+    for _ in range(5):
+        center -= height(center) * 1e-4 / (height(center + 1e-4) - height(center))
+    scale = (height(center + 1e-4) - height(center - 1e-4)) / 2e-4
+    edge_height = height(0.3)
+    expected = 100 * (edge_height / (scale * (0.3 - center)) - 1)
+
+    lens.fields.set_type("real_image_height")
+    for index in reversed(range(lens.fields.num_fields)):
+        lens.fields.remove(index)
+    for y in (0.0, edge_height):
+        lens.fields.add(y=y)
+    line = analysis.Distortion(lens, wavelengths=[0.55], num_points=3)
+    grid = analysis.GridDistortion(lens, wavelength=0.55, num_points=5)
+
+    assert_allclose(be.to_numpy(line.data[0])[-1], expected, atol=2e-3)
+    assert float(be.to_numpy(grid.data["max_distortion"])) < 1.0
