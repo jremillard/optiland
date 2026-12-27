@@ -90,6 +90,21 @@ class HeightProfile(BasePhaseProfile):
         self.height_map = -self.height_map
         self._interp = GridInterpolator(self.x_coords, self.y_coords, self.height_map)
 
+    def expand(self, factor: float) -> HeightProfile:
+        """Returns the profile after its substrate grew by a factor.
+
+        Args:
+            factor: The linear expansion factor, ``1 + alpha * dT``.
+
+        Returns:
+            A new profile, with a larger grid and larger height values.
+        """
+        return type(self)(
+            be.array(self.x_coords) * factor,
+            be.array(self.y_coords) * factor,
+            be.array(self.height_map) * factor,
+        )
+
     def to_dict(self) -> dict:
         data = super().to_dict()
         data["x_coords"] = be.to_numpy(self.x_coords).tolist()

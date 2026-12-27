@@ -101,6 +101,22 @@ class RadialPhaseProfile(BasePhaseProfile):
 
         return d_phi_dr * be.sign(y)
 
+    def expand(self, factor: float) -> RadialPhaseProfile:
+        """Returns the profile after its substrate grew by a factor.
+
+        Args:
+            factor: The linear expansion factor, ``1 + alpha * dT``.
+
+        Returns:
+            A new profile, with the coefficient of r^p divided by factor^p.
+        """
+        return type(self)(
+            [
+                coeff / factor ** (2 * (i + 1))
+                for i, coeff in enumerate(self.coefficients)
+            ]
+        )
+
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.
 

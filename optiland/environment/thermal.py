@@ -25,6 +25,7 @@ import math
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.interactions.phase_interaction_model import PhaseInteractionModel
 from optiland.materials import MaterialAtConditions
 from optiland.paraxial_path import require_global_z_geometry
 
@@ -228,6 +229,20 @@ def _scaled_geometry(geometry: BaseGeometry, factor: float) -> BaseGeometry:
     return scaled
 
 
+def _expand_phase_profile(surface: Surface, factor: float) -> None:
+    """Expand the phase profile of a phase surface with its substrate.
+
+    Args:
+        surface: The surface, changed in place. Other surface types stay as
+            they are.
+        factor: The linear expansion factor, ``1 + alpha * dT``.
+    """
+    model = surface.interaction_model
+    if isinstance(model, PhaseInteractionModel) and factor != 1.0:
+        model.phase_profile = model.phase_profile.expand(factor)
+        model.phase_profile.parent_surface = surface
+
+
 def _thermal_scale_factors(
     surfaces,
     delta_t: float,
@@ -413,6 +428,9 @@ def optic_at_temperature(
       given, else the solid after the surface (the second glass at a cemented
       interface), else the solid before it (back surfaces and mirrors), else
       ``mount_cte``.
+    - The phase profile of a phase surface (a diffractive element, a metalens)
+      expands with that same factor: a zone at ``r`` moves to
+      ``(1 + alpha dT) r``.
     - A solid thickness after surface ``i`` scales by ``1 + alpha dT`` with
       the CTE of that solid.
     - A gap after surface ``i`` is held at its edges by the mount, so its edge
@@ -491,6 +509,7 @@ def optic_at_temperature(
 
     for index, surface in enumerate(surfaces):
         surface.geometry.scale(geometry_factors[index])
+        _expand_phase_profile(surface, geometry_factors[index])
         if surface.mirror_thickness is not None:
             surface.mirror_thickness *= geometry_factors[index]
         if surface.aperture is not None:

@@ -280,6 +280,22 @@ class WavelengthDependentPhaseProfile(BasePhaseProfile):
             "lookup is exact and never falls back to the nearest wavelength."
         )
 
+    def expand(self, factor: float) -> WavelengthDependentPhaseProfile:
+        """Returns the profile after its substrate grew by a factor.
+
+        Args:
+            factor: The linear expansion factor, ``1 + alpha * dT``.
+
+        Returns:
+            A new profile, with every child profile expanded.
+        """
+        return type(self)(
+            {
+                wavelength: profile.expand(factor)
+                for wavelength, profile in self._profiles.items()
+            }
+        )
+
     def to_dict(self) -> dict:
         """Serializes the phase profile and its children to a dictionary.
 

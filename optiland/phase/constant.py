@@ -70,6 +70,17 @@ class ConstantPhaseProfile(BasePhaseProfile):
         """
         return be.zeros_like(y)
 
+    def expand(self, factor: float) -> ConstantPhaseProfile:
+        """Returns the profile after its substrate grew by a factor.
+
+        Args:
+            factor: The linear expansion factor, ``1 + alpha * dT``.
+
+        Returns:
+            This profile: it does not depend on the position.
+        """
+        return self
+
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.
 
