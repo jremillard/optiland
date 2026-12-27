@@ -83,7 +83,7 @@ class HarveyShackBSDF(BaseBSDF):
         return self.b0 / (1.0 + (beta / self.l0) ** self.s)
 
     def _build_tables(self) -> None:
-        """Build the radial inverse-CDF table and the total integrated scatter.
+        """Build the cumulative radial table and the total integrated scatter.
 
         In direction-cosine space the projected solid angle is
         ``cos(theta) dOmega = d(beta_x) d(beta_y)``, so the radial measure is
@@ -91,9 +91,10 @@ class HarveyShackBSDF(BaseBSDF):
 
             TIS = integral of BSDF(beta) * 2 * pi * beta d(beta)
 
-        over the reachable range ``beta <= _BETA_MAX``. TIS is the fraction of
-        incident power the surface scatters, and it is what each scattered ray
-        carries as its weight.
+        over the offsets that are real directions. At normal incidence these
+        are ``beta <= 1``, which defines TIS. Oblique rays reach offsets up to
+        ``_BETA_MAX`` on one side, so the table continues that far; it is
+        stored relative to TIS and exceeds 1 beyond ``beta = 1``.
         """
         beta = np.linspace(0.0, _BETA_MAX, _TABLE_SIZE)
         radial = self._abg(beta) * 2.0 * np.pi * beta
@@ -102,15 +103,19 @@ class HarveyShackBSDF(BaseBSDF):
         cdf = np.concatenate(
             [[0.0], np.cumsum(0.5 * (radial[1:] + radial[:-1]) * np.diff(beta))]
         )
-        self._tis = float(cdf[-1])
-        # Normalise to a proper CDF. A degenerate (all-zero) integrand would
-        # leave the table flat, so fall back to a uniform CDF in that case.
-        self._cdf_grid = cdf / cdf[-1] if cdf[-1] > 0.0 else np.linspace(0, 1, cdf.size)
+        self._tis = float(np.interp(1.0, beta, cdf))
+        # A degenerate (all-zero) integrand would leave the table flat, so
+        # fall back to a uniform radial density in that case.
+        self._cdf_grid = cdf / self._tis if self._tis > 0.0 else beta
         self._beta_grid = beta
 
     @property
     def total_integrated_scatter(self) -> float:
-        """Fraction of incident power scattered by this surface, in [0, 1].
+        """Fraction of incident power scattered at normal incidence, in [0, 1].
+
+        This is the integral of ``BSDF * cos(theta)`` over the hemisphere. It
+        is the largest value over all angles of incidence: a tilted reference
+        ray has part of its lobe cut off by the surface plane.
 
         Returns:
             TIS, clipped to 1.0.
@@ -134,8 +139,11 @@ class HarveyShackBSDF(BaseBSDF):
 
         The scatter offset is drawn directly from the ABg distribution in
         direction-cosine space: the radial magnitude ``|beta - beta0|`` comes
-        from a tabulated inverse CDF of ``BSDF(beta) * 2 * pi * beta`` and the
-        azimuth is uniform. Rays keep their full flux, so the surface acts as
+        from a tabulated inverse CDF of ``BSDF(beta) * 2 * pi * beta``, up to
+        the largest offset the reference ray can reach, and the azimuth is
+        uniform. At normal incidence rays keep their full flux; at oblique
+        incidence the mean weight is the scattered power relative to normal
+        incidence, which is at most 1. The surface thus acts as
         a mirror (or diffuser sheet) whose reflection (or straight-through
         transmission) is blurred by the ABg lobe: a polished surface (small
         ``l0``) stays near-specular/near-collimated, a rough one spreads.
@@ -222,10 +230,15 @@ class HarveyShackBSDF(BaseBSDF):
         ref_normal_sign = np.sign((d_ref * n_np).sum(axis=1))
         ref_normal_sign[ref_normal_sign == 0.0] = 1.0
 
-        # Radial offset from the tabulated inverse CDF; azimuth uniform.
+        # Radial offset from the tabulated inverse CDF; azimuth uniform. The
+        # unit disk holds no offset beyond 1 + |beta0|, so draw only up to
+        # there. The weight is the lobe power within that offset relative to
+        # the normal-incidence power.
+        beta_max = 1.0 + np.hypot(beta0_x, beta0_y)
+        lobe_power = np.interp(beta_max, self._beta_grid, self._cdf_grid)
         u_radial = rng.uniform(ray_id, bounce, EventSlot.BSDF_U1)
         u_azimuth = rng.uniform(ray_id, bounce, EventSlot.BSDF_U2)
-        delta = np.interp(u_radial, self._cdf_grid, self._beta_grid)
+        delta = np.interp(u_radial * lobe_power, self._cdf_grid, self._beta_grid)
         psi = 2.0 * np.pi * u_azimuth
 
         beta_x = beta0_x + delta * np.cos(psi)
@@ -252,10 +265,10 @@ class HarveyShackBSDF(BaseBSDF):
             scattered, norms, out=np.zeros_like(scattered), where=norms > 1e-12
         )
 
-        # Full flux: the lobe redistributes energy rather than removing it.
-        # The physical scatter level is applied via ``scatter_fraction``,
-        # for which :attr:`total_integrated_scatter` is the natural value.
-        flux_weights = np.where(reachable, 1.0, 0.0)
+        # The lobe redistributes energy rather than removing it. The physical
+        # scatter level is applied via ``scatter_fraction``, for which
+        # :attr:`total_integrated_scatter` is the natural value.
+        flux_weights = np.where(reachable, lobe_power, 0.0)
 
         return (
             be.array(scattered.astype(np.float64)),
@@ -271,8 +284,8 @@ class HarveyShackBSDF(BaseBSDF):
     ) -> np.ndarray:
         """Return the fraction of incident power redistributed by the lobe.
 
-        The sampler conserves energy (rays keep full flux and are only
-        redirected), so this is 1.0. The ABg scatter level itself is
+        The sampler conserves energy at normal incidence (rays keep full flux
+        and are only redirected), so this is 1.0. The ABg scatter level itself is
         :attr:`total_integrated_scatter`, which is what a
         ``scatter_fraction`` should be set to for a physically scaled halo.
 

@@ -252,9 +252,8 @@ class TestHarveyShackSampling:
         """
         bsdf = HarveyShackBSDF(b0=1e-2, l0=0.05, s=1.5)
         _, weights = self._sample(bsdf, n_rays=20_000)
+        assert weights.min() == pytest.approx(1.0)
         assert weights.max() == pytest.approx(1.0)
-        # Only unreachable samples (outside the hemisphere) are dropped.
-        assert weights.mean() > 0.5
 
     def test_total_integrated_scatter_is_a_fraction(self):
         """TIS is in [0, 1] and grows with the scatter amplitude."""
@@ -264,6 +263,52 @@ class TestHarveyShackSampling:
         assert 0.0 <= faint.total_integrated_scatter <= 1.0
         assert 0.0 <= strong.total_integrated_scatter <= 1.0
         assert strong.total_integrated_scatter > faint.total_integrated_scatter
+
+    @pytest.mark.parametrize("l0", [0.05, 0.5])
+    def test_total_integrated_scatter_is_the_hemisphere_integral(self, l0):
+        """TIS stops at 90 degrees, i.e. at a direction-cosine offset of 1.
+
+        For s = 2 the integral of b0 / (1 + (beta / l0)^2) * 2 pi beta over
+        beta = 0..1 is pi * b0 * l0^2 * ln(1 + 1 / l0^2).
+        """
+        bsdf = HarveyShackBSDF(b0=1e-2, l0=l0, s=2.0)
+        expected = np.pi * 1e-2 * l0**2 * np.log(1.0 + 1.0 / l0**2)
+        assert bsdf.total_integrated_scatter == pytest.approx(expected, rel=1e-3)
+
+    @pytest.mark.parametrize("angle", [0.0, 45.0, 80.0])
+    def test_scattered_power_is_the_reachable_part_of_the_lobe(self, angle):
+        """TIS times the mean weight is the ABg power inside the unit disk.
+
+        That product is the halo flux of a surface whose ``scatter_fraction``
+        is TIS. The mean direction checks where the light goes.
+        """
+        b0, l0 = 1e-2, 0.2
+        bsdf = HarveyShackBSDF(b0=b0, l0=l0, s=2.0)
+        beta0 = np.sin(np.radians(angle))
+        n_rays = 400_000
+        dirs, weights, _ = bsdf.sample(
+            n_rays,
+            np.tile([beta0, 0.0, np.cos(np.radians(angle))], (n_rays, 1)),
+            np.tile([0.0, 0.0, -1.0], (n_rays, 1)),
+            np.full(n_rays, 0.55),
+            NSQRng(5),
+            np.arange(n_rays),
+            np.zeros(n_rays, dtype=np.int32),
+        )
+        dirs, weights = np.asarray(dirs), np.asarray(weights)
+
+        # Direct sum of the ABg model over the unit disk of directions.
+        axis = (np.arange(2000) + 0.5) / 1000 - 1.0
+        bx, by = np.meshgrid(axis, axis)
+        lobe = b0 / (1.0 + ((bx - beta0) ** 2 + by**2) / l0**2) * (bx**2 + by**2 < 1)
+        power = lobe.sum() * 1e-6
+
+        assert bsdf.total_integrated_scatter * weights.mean() == pytest.approx(
+            power, rel=5e-3
+        )
+        assert (weights * dirs[:, 0]).sum() / weights.sum() == pytest.approx(
+            (lobe * bx).sum() / lobe.sum(), abs=5e-3
+        )
 
 
 class TestScatterFraction:
