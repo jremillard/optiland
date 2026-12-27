@@ -384,6 +384,44 @@ def test_angle_solve_on_a_biconic_surface_sets_the_y_radius(set_test_backend, ra
     assert_allclose(u[2], [-0.05], atol=2e-5)
 
 
+class TestAngleCurvatureSolveOnATurnedLensSurface:
+    """A surface turned by 180 degrees needs the opposite radius for the same power."""
+
+    @staticmethod
+    def _glass_surface(rx: float) -> Optic:
+        """A stop, and 50 mm behind it a surface of a glass with index 1.5."""
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(index=1, thickness=50, is_stop=True)
+        lens.surfaces.add(
+            index=2, radius=500, rx=rx, thickness=40, material=IdealMaterial(1.5)
+        )
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 20)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=2)
+        lens.wavelengths.add(0.55, is_primary=True)
+        return lens
+
+    @pytest.mark.parametrize("rx, sign", [(0.0, 1.0), (np.pi, -1.0)])
+    def test_marginal_ray(self, set_test_backend, rx, sign):
+        """1.5 u' = -10 * 0.5 / R by hand, so u' = -0.05 needs R = 200 / 3."""
+        lens = self._glass_surface(rx)
+        lens.solves.add("marginal_ray_angle", 2, -0.05)
+        assert_allclose(lens.surfaces[2].geometry.radius, sign * 200 / 3, rtol=1e-9)
+        lens.trace_generic(0, 0, 0, 1e-3, 0.55)
+        slope = lens.surfaces.M[2, 0] / lens.surfaces.N[2, 0]
+        assert_allclose(slope, -0.05e-3, rtol=1e-5)
+
+    @pytest.mark.parametrize("rx, sign", [(0.0, 1.0), (np.pi, -1.0)])
+    def test_chief_ray(self, set_test_backend, rx, sign):
+        """The surface collimates the chief ray if its focal length is 50 mm."""
+        lens = self._glass_surface(rx)
+        lens.solves.add("chief_ray_angle", 2, 0.0)
+        assert_allclose(lens.surfaces[2].geometry.radius, sign * 25, rtol=1e-3)
+        assert_allclose(lens.paraxial.chief_ray()[1][2], 0.0, atol=1e-5)
+
+
 class TestQuickfocusSolve:
     def test_quick_focus_solve_constructor(self, set_test_backend):
         optic = CookeTriplet()

@@ -56,20 +56,22 @@ class CurvatureSolve(BaseSolve, ABC):
 
         Returns:
             float | None: The curvature, or None if the curvature of the
-            surface cannot change the slope of this ray.
+            surface cannot change the slope of this ray. Its sign is that of
+            the radius to set, so a surface that is turned by 180 degrees gets
+            the opposite sign.
         """
         if y == 0:
             return None
 
         surfaces = self.optic.surfaces
         surface = surfaces[self.surface_idx]
+        # The equations below hold for the curvature seen along the unfolded path.
+        path = surfaces.build_paraxial_path()
+        orientation = path.effective_orientation_signs()[self.surface_idx]
         if surface.interaction_model.is_reflective:
             if surface.interaction_model.interaction_type == "thin_lens":
                 return None  # its focal length sets the slope
-            # u' = -u - 2yc in the slope convention of the paraxial trace,
-            # with c as seen along the unfolded path
-            path = surfaces.build_paraxial_path()
-            orientation = path.effective_orientation_signs()[self.surface_idx]
+            # u' = -u - 2yc in the slope convention of the paraxial trace
             return (-orientation * (u_in + u_out) / (2 * y)).item()
 
         wavelength = self.optic.primary_wavelength
@@ -80,7 +82,7 @@ class CurvatureSolve(BaseSolve, ABC):
             return None
 
         # n'u' - nu = -y * delta_n * c
-        return ((n_pre * u_in - n_post * u_out) / (y * delta_n)).item()
+        return (orientation * (n_pre * u_in - n_post * u_out) / (y * delta_n)).item()
 
     def _set_curvature(self, c):
         """Set surface curvature through the optic updater.
