@@ -154,6 +154,7 @@ class OpticToZemaxConverter:
             "num_fields": n,
             "type": field_type,
             "ftyp_int": ftyp_int,
+            "object_space_telecentric": bool(self._optic.obj_space_telecentric),
             "x": x_vals,
             "y": y_vals,
             "weights": [1.0] * n,

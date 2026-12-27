@@ -18,6 +18,7 @@ from optiland.apodization import GaussianApodization
 from optiland.coordinate_system import CoordinateSystem
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.zemax.model import ZemaxDataModel
+from optiland.fileio.zemax.reader._fields import make_telecentric
 from optiland.fileio.zemax.reader._pickups import add_pickups
 from optiland.fileio.zemax.reader.parser import ZemaxDataParser
 from optiland.fileio.zemax.reader.source import ZemaxFileSourceHandler
@@ -93,6 +94,8 @@ class ZemaxToOpticConverter(BaseOpticReader):
         self._configure_surfaces()
         self._configure_aperture()
         self._configure_fields()
+        if self.data["fields"].get("object_space_telecentric", False):
+            make_telecentric(self.optic)
         self._configure_wavelengths()
         self._configure_apodization()
         self._configure_ray_aiming()

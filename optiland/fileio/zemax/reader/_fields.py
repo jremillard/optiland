@@ -1,13 +1,20 @@
-"""Zemax field finalization
+"""Zemax fields
 
-Deduplicates and orders the field columns read from a .zmx file.
+Deduplicates and orders the field columns read from a .zmx file, and applies
+its telecentric object space.
 
 Kramer Harrison, 2024
 """
 
 from __future__ import annotations
 
-from typing import Any
+import warnings
+from typing import TYPE_CHECKING, Any
+
+from optiland.fields.field_types import AngleField
+
+if TYPE_CHECKING:
+    from optiland.optic import Optic
 
 _COLUMN_KEYS = (
     "weights",
@@ -49,3 +56,30 @@ def finalize_fields(fields: dict[str, Any], declared_count: int | None) -> None:
             fields[k] = list(unzipped[i])
     if declared_count is None:
         fields["num_fields"] = len(fields["x"])
+
+
+def make_telecentric(optic: Optic) -> None:
+    """Make the object space of a lens telecentric, if it can then be traced.
+
+    Optiland launches telecentric beams only from a finite object, with field
+    heights and an aperture that fixes the cone of light. With other settings
+    this warns and leaves the lens as it is, so that it can still be traced.
+
+    Args:
+        optic: The lens, with its surfaces, aperture and fields set.
+    """
+    if optic.object_surface.is_infinite:
+        reason = "the object is at infinity"
+    elif isinstance(optic.fields.field_definition, AngleField):
+        reason = "the fields are angles"
+    elif not optic.aperture.supports_telecentric:
+        reason = f"the aperture type is '{optic.aperture.ap_type}'"
+    else:
+        optic.obj_space_telecentric = True
+        return
+    warnings.warn(
+        "The file has a telecentric object space, which Optiland does not "
+        f"support when {reason}; the lens is loaded without it, and its "
+        "chief rays are not parallel to the axis in object space.",
+        stacklevel=3,
+    )
