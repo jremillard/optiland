@@ -107,6 +107,46 @@ def test_stop_size_marginal_ray_continuous_with_near_telecentric(
     assert_allclose(exact[0], ua[0], rtol=1e-6)
 
 
+@pytest.mark.parametrize("aiming", ["paraxial", "iterative", "robust"])
+def test_stop_size_real_rays_fill_the_stop(set_test_backend, aiming):
+    optic = _relay(aperture="float_by_stop_size")
+    optic.ray_tracer.set_aiming(aiming)
+    optic.trace(Hx=0, Hy=1, wavelength=0.55, num_rays=5, distribution="line_y")
+    # The first lens is perfect, so the rays of every field meet the stop, in
+    # its focal plane, at f1 times their launch slope.
+    heights = STOP_DIAMETER / 2 * be.linspace(-1.0, 1.0, 5)
+    assert_allclose(optic.surfaces.y[2], heights, atol=1e-9)
+    # The field is 5 mm and the magnification -0.5.
+    assert_allclose(optic.surfaces.y[-1], -2.5 * be.ones(5), atol=1e-9)
+
+
+def test_stop_size_real_rays_match_the_same_object_na(set_test_backend):
+    # The NA of the cone whose marginal slope is stop radius / f1.
+    slope = STOP_DIAMETER / 2 / 100.0
+    by_stop, by_na = _relay(aperture="float_by_stop_size"), _relay()
+    by_na.set_aperture("objectNA", math.sin(math.atan(slope)))
+    for optic in (by_stop, by_na):
+        optic.trace(Hx=0, Hy=1, wavelength=0.55, num_rays=6, distribution="hexapolar")
+    for name in ("x", "y", "L", "M", "N", "opd"):
+        assert_allclose(
+            getattr(by_stop.surfaces, name)[1:],
+            getattr(by_na.surfaces, name)[1:],
+            atol=1e-12,
+        )
+
+
+def test_stop_size_fft_mtf_default_strategy(set_test_backend):
+    exact = FFTMTF(_relay(aperture="float_by_stop_size"), num_rays=32, max_freq=100)
+    near = FFTMTF(
+        _relay(shift=1e-6, telecentric=False, aperture="float_by_stop_size"),
+        num_rays=32,
+        max_freq=100,
+    )
+    for exact_curve, near_curve in zip(exact.mtf, near.mtf, strict=True):
+        for a, b in zip(exact_curve, near_curve, strict=True):
+            assert_allclose(a, b, atol=1e-6)
+
+
 def test_stop_size_slope_is_none_for_object_at_infinity(set_test_backend):
     optic = Optic()
     optic.surfaces.add(index=0, thickness=be.inf)

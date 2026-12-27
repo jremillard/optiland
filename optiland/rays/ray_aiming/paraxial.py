@@ -171,17 +171,9 @@ class ParaxialRayAimer(BaseRayAimer):
                     "telecentric construction is not yet implemented. Real "
                     "ray tracing remains available."
                 )
-            if isinstance(self.optic.aperture, ObjectNAAperture):
-                # Share the aperture's NA = n*sin(theta) conversion, reference
-                # wavelength and validation with its EPD calculation.
-                sine = self.optic.aperture.object_space_sine(self.optic)
-                # Work directly with directions to avoid a target at 1/sine.
-                # Normalization retains the existing slope-based pupil sampling.
-                L = Px * sine
-                M = Py * sine
-                N = be.ones_like(Px) * be.sqrt(1 - sine**2)
-                norm = be.sqrt(L**2 + M**2 + N**2)
-                return x0, y0, z0, L / norm, M / norm, N / norm
+            directions = self._telecentric_cone(Px, Py)
+            if directions is not None:
+                return x0, y0, z0, *directions
 
             sin = self.optic.aperture.value
             z = be.sqrt(1 - sin**2) / sin + z0
@@ -284,6 +276,43 @@ class ParaxialRayAimer(BaseRayAimer):
             if be.cos(be.radians(angle)) < 0:
                 along = -along
         return bool(along < -_MIN_AIM_DISTANCE)
+
+    def _telecentric_cone(
+        self, Px: BEArray, Py: BEArray
+    ) -> tuple[BEArray, BEArray, BEArray] | None:
+        """Return the launch directions of an object-space telecentric system.
+
+        The slopes are proportional to the pupil coordinates, and the edge of
+        the pupil gets the marginal slope of the aperture.
+
+        Args:
+            Px: Normalized x pupil coordinates.
+            Py: Normalized y pupil coordinates.
+
+        Returns:
+            The direction cosines L, M and N, or None if the aperture does not
+            fix the cone of rays in object space.
+        """
+        aperture = self.optic.aperture
+        if isinstance(aperture, ObjectNAAperture):
+            # Share the aperture's NA = n*sin(theta) conversion, reference
+            # wavelength and validation with its EPD calculation.
+            sine = aperture.object_space_sine(self.optic)
+            # Work directly with directions to avoid a target at 1/sine.
+            # Normalization retains the existing slope-based pupil sampling.
+            L = Px * sine
+            M = Py * sine
+            N = be.ones_like(Px) * be.sqrt(1 - sine**2)
+        else:
+            # A stop size gives the slope of the ray to the stop edge.
+            slope = aperture.object_space_marginal_slope(self.optic.paraxial)
+            if slope is None:
+                return None
+            L = Px * slope
+            M = Py * slope
+            N = be.ones_like(Px)
+        norm = be.sqrt(L**2 + M**2 + N**2)
+        return L / norm, M / norm, N / norm
 
     def _check_telecentric_compatibility(self) -> None:
         """Video compatibility checks for telecentric object space."""
