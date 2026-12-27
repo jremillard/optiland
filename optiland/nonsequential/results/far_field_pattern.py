@@ -30,8 +30,9 @@ class FarFieldPattern:
         intensity: Intensity [W/sr], shape (n_theta, n_phi).
         theta: Polar angle bin centres [deg], shape (n_theta,).
         phi: Azimuthal angle bin centres [deg], shape (n_phi,).
-        total_flux: Total flux recorded [W].
-        num_rays_hit: Number of rays recorded.
+        total_flux: Total flux that reached the detector [W], including light
+            beyond the last polar bin.
+        num_rays_hit: Number of rays that reached the detector.
         flux: Per-bin flux [W], shape (n_theta, n_phi), or ``None`` if not recorded.
         flux_sq: Per-bin sum of squared per-ray contributions [W^2], same
             shape as ``flux``, or ``None``.
@@ -186,7 +187,7 @@ class FarFieldPattern:
         if not np.allclose(self.theta, (np.arange(num_theta) + 0.5) * d_theta):
             raise ValueError(
                 "to_ies needs polar bins that end at 90 deg: a detector with a "
-                "smaller limit collects all light beyond it in its last bin."
+                "smaller limit records no light beyond it."
             )
         if num_theta < 2:
             raise ValueError("to_ies needs at least 2 polar bins.")
