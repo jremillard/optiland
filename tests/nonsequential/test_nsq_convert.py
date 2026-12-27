@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 
+import optiland.backend as be
 from optiland.nonsequential.convert import (
     ConversionError,
     ConversionReport,
@@ -194,6 +195,58 @@ def test_material_name_preserved():
     compound = scene.component_registry.compounds[0]
     # LensConfig is stored as _config on the compound
     assert compound._config.material == "N-BK7"
+
+
+def _schott_sf6_index(wl: float) -> float:
+    """Index of SCHOTT SF6 from the Sellmeier coefficients of its data sheet."""
+    terms = (
+        (1.72448482, 0.0134871947),
+        (0.390104889, 0.0569318095),
+        (1.04572858, 118.557185),
+    )
+    return (1.0 + sum(b * wl**2 / (wl**2 - c) for b, c in terms)) ** 0.5
+
+
+def _interior_indices(scene, wavelength: float) -> list[float]:
+    """Index of the medium behind every face that has glass behind it."""
+    return [
+        be.to_numpy(surface.material_back.n(wavelength)).item()
+        for surface in scene.surfaces
+        if surface.material_back.optiland_material is not None
+    ]
+
+
+@pytest.mark.parametrize("lookup", [{"catalog": "schott"}, {"reference": "schott"}])
+def test_glass_keeps_the_catalog_it_was_chosen_from(set_test_backend, lookup):
+    """SF6 names a glass and a gas; the converted lens must stay glass."""
+    from optiland.materials import Material
+
+    optic = _singlet_optic()
+    optic.surfaces[1].material_post = Material("SF6", **lookup)
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(optic)
+
+    assert _interior_indices(scene, 0.55) == pytest.approx(
+        [_schott_sf6_index(0.55)], abs=1e-4
+    )
+
+
+def test_both_doublet_glasses_keep_their_catalog(set_test_backend):
+    """The crown and the flint are each taken from the optic's own material."""
+    from optiland.materials import DataMaterial, Material
+
+    optic = _doublet_optic()
+    # Same name as a catalog glass, different index.
+    optic.surfaces[1].material_post = DataMaterial.from_samples(
+        [0.4, 0.7], [1.6, 1.6], name="N-BK7"
+    )
+    optic.surfaces[2].material_post = Material("SF6", catalog="schott")
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(optic)
+
+    assert _interior_indices(scene, 0.55) == pytest.approx(
+        [1.6, _schott_sf6_index(0.55)], abs=1e-4
+    )
 
 
 def test_unsupported_geometry_raises():

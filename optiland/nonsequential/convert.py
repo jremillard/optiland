@@ -29,8 +29,18 @@ from dataclasses import field as _dc_field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from optiland.nonsequential.materials.nsq_material import NSQMaterial
     from optiland.nonsequential.scene import NSQScene
     from optiland.optic.optic import Optic
+
+# The lookup arguments of a ``Material`` that was given by name alone.
+_NAME_ONLY_LOOKUP = {
+    "catalog": None,
+    "reference": None,
+    "min_wavelength": None,
+    "max_wavelength": None,
+    "bounds": "clamp",
+}
 
 
 class ConversionError(Exception):
@@ -433,25 +443,35 @@ def _is_glass(surf) -> bool:
     return not isinstance(mat, IdealMaterial)
 
 
-def _material_name(surf) -> str:
-    """Extract the glass name from the material after the surface.
+def _element_material(surf) -> str | NSQMaterial:
+    """Return the glass after the surface, as an NSQ component config takes it.
 
     Args:
         surf: Sequential Surface object.
 
     Returns:
-        Material name string (e.g. ``'N-BK7'``).
+        The glass name (e.g. ``'N-BK7'``) if the name is all the material was
+        looked up with, else the optic's own material object. Looking the name
+        up again would lose its catalog, and names are shared: SF6 is a glass
+        and a gas.
 
     Raises:
         ConversionError: If the material type is not recognisable.
     """
-    mat = surf.material_post
-    if hasattr(mat, "name"):
-        return mat.name
-    raise ConversionError(
-        f"Cannot extract material name from {type(mat).__name__}. "
-        "Only catalog materials (Material class) are supported by the converter."
+    from optiland.materials import Material  # noqa: PLC0415
+    from optiland.nonsequential.materials.nsq_material import (  # noqa: PLC0415
+        NSQMaterial,
     )
+
+    mat = surf.material_post
+    if not hasattr(mat, "name"):
+        raise ConversionError(
+            f"Cannot extract material name from {type(mat).__name__}. "
+            "Only catalog materials (Material class) are supported by the converter."
+        )
+    if type(mat) is Material and _NAME_ONLY_LOOKUP.items() <= mat.to_dict().items():
+        return mat.name
+    return NSQMaterial(optiland_material=mat)
 
 
 def _surface_z(surf) -> float:
@@ -698,7 +718,7 @@ def _add_lens(
         r1=_surface_radius(s_front),
         r2=_surface_radius(s_back),
         thickness=thickness,
-        material=_material_name(s_front),
+        material=_element_material(s_front),
         front_aperture_radius=front_ap,
         back_aperture_radius=back_ap,
         conic1=_surface_conic(s_front),
@@ -788,8 +808,8 @@ def _add_doublet(
         r3=_surface_radius(s_back),
         thickness1=thickness1,
         thickness2=thickness2,
-        material1=_material_name(s_front),
-        material2=_material_name(s_cement),
+        material1=_element_material(s_front),
+        material2=_element_material(s_cement),
         aperture_radius=ap_r,
         conic1=_surface_conic(s_front),
         conic2=_surface_conic(s_cement),
