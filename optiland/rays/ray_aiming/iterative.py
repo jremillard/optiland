@@ -16,6 +16,7 @@ import optiland.backend as be
 from optiland.backend._torch import loaded_torch
 from optiland.paraxial_path import paraxial_seed_scope
 from optiland.rays import RealRays
+from optiland.rays.ray_aiming._pupil_fold import PupilFold, aim_from_chief
 from optiland.rays.ray_aiming._solve_state import (
     AcceptedStep,
     SolveState,
@@ -76,6 +77,7 @@ class IterativeRayAimer(BaseRayAimer):
         self.max_iter = max_iter
         self.tol = tol
         self._paraxial_aimer = ParaxialRayAimer(optic)
+        self._fold = PupilFold(optic, self._jacobian_at)
         self.last_iterations = 0
         self.last_report: SolveReport | None = None
         # Debug/report state written by _finite_difference_jacobian.
@@ -185,7 +187,13 @@ class IterativeRayAimer(BaseRayAimer):
         if not be.all(converged):
             raise ValueError("Iterative aimer failed to converge.")
 
-        return x, y, z, L, M, N
+        launch = (x, y, z, L, M, N)
+        solved = (launch, report, wavelengths, stop_idx, is_inf)
+        if initial_guess is None and self._fold.rays_past(*solved).any():
+            request = (fields, wavelengths, pupil_coords)
+            options = {"max_iter": self.max_iter, "tol": self.tol}
+            return aim_from_chief(self.optic, request, launch, **options)
+        return launch
 
     def _solve_core(
         self,
@@ -626,6 +634,17 @@ class IterativeRayAimer(BaseRayAimer):
             J21 = be.where(fallback, zeros, J21)
         self._last_jacobian_fallback = fallback
         return J11, J12, J21, J22
+
+    def _jacobian_at(
+        self, launch: tuple, wavelengths: Any, stop_idx: int, is_inf: bool
+    ) -> tuple:
+        """The measured Jacobian of the stop point at given launch states."""
+        param = LaunchParameterization.for_optic(self.optic, bool(is_inf))
+        bound = param.bind(*launch)
+        zero = be.zeros(len(bound.x0))
+        return self._finite_difference_jacobian(
+            bound, zero, zero, wavelengths, stop_idx, is_inf, None, None
+        )
 
     def _mean_paraxial_jacobian(
         self, wavelengths: Any, stop_idx: int, is_inf: bool
