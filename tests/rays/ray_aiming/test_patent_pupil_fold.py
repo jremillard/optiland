@@ -11,6 +11,9 @@ ray aiming is past the fold, and led to the other one.
 - US 7,974,017 B2, "Zoom lens and image pickup apparatus" (Olympus Imaging), Example 2.
 - US 8,964,302 B2, "Image pickup apparatus having zoom lens" (Olympus Imaging),
   Example 2.
+
+The lens data come from the tables Surface data, Aspherical (surface) data and Zoom
+data (wide end) of each example.
 """
 
 from __future__ import annotations
