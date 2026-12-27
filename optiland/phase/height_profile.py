@@ -82,6 +82,14 @@ class HeightProfile(BasePhaseProfile):
         n_post = self.parent_surface.material_post.n(wavelength)
         return 2 * be.pi / (wavelength * 1e-3) * (n_post - n_pre) * dh_dy
 
+    def flip(self) -> None:
+        """Mirrors the height map in z.
+
+        A flip also exchanges the two materials, so the phase stays the same.
+        """
+        self.height_map = -self.height_map
+        self._interp = GridInterpolator(self.x_coords, self.y_coords, self.height_map)
+
     def to_dict(self) -> dict:
         data = super().to_dict()
         data["x_coords"] = be.to_numpy(self.x_coords).tolist()

@@ -83,6 +83,15 @@ class BasePhaseProfile(abc.ABC):
         """
         raise NotImplementedError
 
+    def flip(self) -> None:  # noqa: B027
+        """Turns the profile around, as when the surface order is reversed.
+
+        The phase itself must not change: light picks up the same phase from both
+        sides. A profile that stores the phase therefore has nothing to do, which
+        is the default. Override this method in a profile that computes the phase
+        from the materials of its surface, which a flip exchanges.
+        """
+
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.
 

@@ -137,11 +137,8 @@ class PhaseInteractionModel(BaseInteractionModel):
         return rays
 
     def flip(self):
-        """Flips the interaction model.
-
-        For a phase profile defined on a plane, this operation does nothing.
-        """
-        pass
+        """Flips the interaction model, so that it adds the same phase as before."""
+        self.phase_profile.flip()
 
     def interact_paraxial_rays(self, rays: ParaxialRays) -> ParaxialRays:
         """Applies the phase gradient interaction to paraxial rays.
