@@ -57,7 +57,9 @@ def _conic_intersection_distance(rays, radius, conic, aperture=None):
     hyperboloid) as well as crossings behind the ray. A root is therefore
     admissible only when it is
 
-    - in front of the ray: ``t > 0``, excluding exact or rounded self-hits, and
+    - in front of the ray: ``t > 0``, excluding exact or rounded self-hits. A
+      ray that starts past the surface and its vertex plane may also go back,
+      ``t < 0``: its start can lie inside the sag of a lens. And
     - on the sheet the sag function describes: on the surface,
       ``sqrt(1 - (1 + k) r^2 / R^2) = 1 - (1 + k) z / R``, so the sag sheet
       is ``1 - (1 + k) z / R >= 0``.
@@ -65,9 +67,11 @@ def _conic_intersection_distance(rays, radius, conic, aperture=None):
     Among admissible roots, ones landing inside ``aperture`` (when given) are
     preferred -- for off-axis sections of a conic, e.g. off-axis parabolic
     mirrors, both roots can be genuine forward hits on the surface and only
-    the aperture identifies the used region -- and the nearest root of the
-    best tier is returned. Rays with no admissible root (a genuine miss, or a
-    ray leaving the surface's neighborhood) fall back to the legacy
+    the aperture identifies the used region. A root behind the ray never counts
+    as preferred. Without a preferred root, a ray that starts past the surface
+    goes back (as for aspheres, see ``_crossing_search``). Else the nearest root
+    of the best tier is returned. Rays with no admissible root (a genuine miss,
+    or a ray leaving the surface's neighborhood) fall back to the legacy
     vertex-nearest finite root, or NaN when no finite solution exists.
 
     All masking is per ray, and denominators and the radicand are guarded
