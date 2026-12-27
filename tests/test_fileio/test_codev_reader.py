@@ -366,6 +366,50 @@ class TestCodeVDataParser:
         material = CodeVDataParser(str(p)).parse().surfaces[0]["material"]
         assert material.material_data["category_name"] == "BaF2"
 
+    @pytest.mark.parametrize("glass", ["SF3", "SF3_SCHOTT"])
+    def test_glass_missing_from_the_database_is_not_another_glass(
+        self, tmp_path, set_test_backend, glass
+    ):
+        # SCHOTT data sheet: nd = 1.74000, Vd = 28.20. LASF35 has nd = 2.022.
+        p = tmp_path / "missing.seq"
+        p.write_text(f"S 50 5 {glass}")
+        with pytest.warns(UserWarning, match="'SF3' uses approximate"):
+            material = CodeVDataParser(str(p)).parse().surfaces[0]["material"]
+        assert_allclose(material.n(0.5875618), 1.74, atol=1e-5)
+        assert_allclose(material.abbe, 28.2)
+
+    @pytest.mark.parametrize(
+        "glass", ["LF1", "F15_SCHOTT", "SK1", "K51_SCHOTT", "F4_SCHOTT", "BAF12_CDGM"]
+    )
+    def test_glass_without_data_is_reported_and_not_replaced(self, tmp_path, glass):
+        p = tmp_path / "unknown.seq"
+        p.write_text(f"S 50 5 {glass}")
+        with pytest.warns(UserWarning, match=f"'{glass}' could not be resolved"):
+            model = CodeVDataParser(str(p)).parse()
+        assert model.surfaces[0]["material"] is None
+
+    @pytest.mark.parametrize(
+        "glass, newer, nd",
+        # nd of the old glasses in the 1980 catalogs (Applied Optics 22, 1198).
+        [
+            ("SK5", "N-SK5", 1.58913),
+            ("FK51_SCHOTT", "N-FK51", 1.48656),
+            ("NFK51_SCHOTT", "N-FK51", 1.48656),
+            ("F1_HOYA", "E-F1", 1.62588),
+            ("F8_SCHOTT", "F8", 1.59551),
+            ("BK10", "N-BK10", 1.49782),
+            ("LAK11", "K-LaK11", 1.65830),
+        ],
+    )
+    def test_old_glass_name_is_the_same_glass_under_its_newer_name(
+        self, tmp_path, set_test_backend, glass, newer, nd
+    ):
+        p = tmp_path / "old.seq"
+        p.write_text(f"S 50 5 {glass}")
+        material = CodeVDataParser(str(p)).parse().surfaces[0]["material"]
+        assert material.material_data["filename_no_ext"] == newer
+        assert_allclose(material.n(0.5875618), nd, atol=2e-4)
+
     def test_prv_block_warning(self, tmp_path):
         p = tmp_path / "prv.seq"
         content = "PRV\nsome data\nEND"

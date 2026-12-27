@@ -16,9 +16,12 @@ import warnings
 from typing import Any
 
 import optiland.backend as be
-from optiland.fileio._glass_names import lens_file_glass_catalog
+from optiland.fileio._glass_names import (
+    approximate_missing_glass,
+    find_lens_file_glass,
+)
 from optiland.fileio.codev.model import CodeVDataModel
-from optiland.materials import AbbeMaterial, BaseMaterial, Material
+from optiland.materials import AbbeMaterial, BaseMaterial
 from optiland.physical_apertures import RadialAperture
 
 # Ordered aspheric coefficient letter keys (4th-20th order)
@@ -548,27 +551,28 @@ class CodeVDataParser:
         if "_" not in token:
             return None
         name, catalog = token.rsplit("_", 1)
-        catalog_lower = catalog.lower()
-        for candidate in _glass_name_candidates(name):
-            try:
-                return Material(candidate, catalog_lower)
-            except ValueError:
-                pass
-        for candidate in _glass_name_candidates(name):
-            try:
-                return Material(candidate, catalog=lens_file_glass_catalog(candidate))
-            except ValueError:
-                pass
-        return None
+        return self._find_glass(name, catalog.lower())
 
     def _parse_glass_bare_name(self, token: str, upper: str) -> BaseMaterial | None:
         """Bare glass name lookup with hyphen normalization."""
-        for candidate in _glass_name_candidates(upper):
+        return self._find_glass(upper)
+
+    @staticmethod
+    def _find_glass(name: str, maker: str | None = None) -> BaseMaterial | None:
+        """Find a glass by name, or model it if only its nd and Vd are known."""
+        for candidate in _glass_name_candidates(name):
             try:
-                return Material(candidate, catalog=lens_file_glass_catalog(candidate))
+                return find_lens_file_glass(candidate, maker)
             except ValueError:
                 pass
-        return None
+        material = approximate_missing_glass(name)
+        if material is not None:
+            warnings.warn(
+                f"CODE V glass {name!r} uses approximate historical Abbe dispersion",
+                UserWarning,
+                stacklevel=2,
+            )
+        return material
 
     # ------------------------------------------------------------------
     # Finalizers

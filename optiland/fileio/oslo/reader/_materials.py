@@ -6,13 +6,13 @@ import warnings
 from copy import deepcopy
 from typing import Any
 
+from optiland.fileio._glass_names import approximate_missing_glass
 from optiland.fileio.oslo.constants import DEFAULT_WAVELENGTHS_UM
 from optiland.fileio.oslo.syntax import decode_text, tokenize
 from optiland.materials import (
     AbbeMaterial,
     DataMaterial,
     IdealMaterial,
-    MatchPolicy,
 )
 
 # ---------------------------------------------------------------------------
@@ -238,7 +238,7 @@ class _MaterialResolverMixin:
     def _database_glass(self, name: str) -> _Found | None:
         """Look the glass up directly in the material database."""
         try:
-            return self._material_lookup(name, match_policy=MatchPolicy.WARN), None
+            return self._material_lookup(name), None
         except ValueError:
             return None
 
@@ -274,9 +274,14 @@ class _MaterialResolverMixin:
             when the name is not listed.
         """
         entry = _OSLO_GLASS_FALLBACK.get(name.upper())
-        if entry is None:
+        material = (
+            approximate_missing_glass(name)
+            if entry is None
+            else AbbeMaterial(*entry, model="buchdahl")
+        )
+        if material is None:
             return None
         message = (
             f"OSLO glass {label or name!r} uses approximate historical Abbe dispersion"
         )
-        return AbbeMaterial(*entry, model="buchdahl"), message
+        return material, message
