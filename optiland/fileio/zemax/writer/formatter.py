@@ -262,7 +262,10 @@ class OpticToZemaxConverter:
     ) -> dict[str, Any]:
         """Build the raw Zemax surface dict for a single optic surface."""
         handler = get_handler_for_optiland_type(optiland_type)
-        raw = handler.format(surface)
+        try:
+            raw = handler.format(surface)
+        except NotImplementedError as exc:
+            raise NotImplementedError(f"Surface {output_idx}: {exc}") from None
 
         thickness = float(be.atleast_1d(be.array(surface.thickness)).ravel()[0])
         raw["DISZ"] = "INFINITY" if be.isinf(thickness) else thickness
