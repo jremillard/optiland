@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
 
+    from optiland._types import BEArray
+
 
 def _parabasal_step() -> float:
     """Pupil half-distance between the two rays of a parabasal pair.
@@ -126,28 +128,37 @@ class FieldCurvature(BaseAnalysis):
             plt.show()
         return current_fig, ax
 
-    def _image_surface_rays(self):
-        """The rays of the last trace at the image surface, in that surface's own axes.
+    def _image_surface_rays(self, wavelength: float) -> tuple[BEArray, ...]:
+        """The rays of the last trace as they reach the image surface, in its axes.
 
         Traced coordinates are stored in the global frame. After a fold mirror the
         image surface is rotated, global z no longer runs along the axis and the
         parabasal intersections below would be found in the wrong plane.
+
+        The rays recorded on the image surface have already refracted into that
+        surface's own material (air by default). They come to a focus in the medium
+        in front of it, so the last gap is travelled again from the surface before.
+
+        Args:
+            wavelength: The wavelength of the last trace, in microns.
 
         Returns:
             tuple: ``(x, y, z, L, M, N)``, each of shape ``(num rays,)``.
         """
         surfaces = self.optic.surfaces
         rays = RealRays(
-            surfaces.x[-1, :],
-            surfaces.y[-1, :],
-            surfaces.z[-1, :],
-            surfaces.L[-1, :],
-            surfaces.M[-1, :],
-            surfaces.N[-1, :],
-            be.ones_like(surfaces.x[-1, :]),
-            be.ones_like(surfaces.x[-1, :]),
+            surfaces.x[-2, :],
+            surfaces.y[-2, :],
+            surfaces.z[-2, :],
+            surfaces.L[-2, :],
+            surfaces.M[-2, :],
+            surfaces.N[-2, :],
+            be.ones_like(surfaces.x[-2, :]),
+            be.full_like(surfaces.x[-2, :], wavelength),
         )
-        self.optic.image_surface.geometry.cs.localize(rays)
+        image = self.optic.image_surface
+        image.geometry.localize(rays)
+        image.material_pre.propagation_model.propagate_to_surface(rays, image)
         return rays.x, rays.y, rays.z, rays.L, rays.M, rays.N
 
     def _generate_data(self):
@@ -193,7 +204,7 @@ class FieldCurvature(BaseAnalysis):
 
         self.optic.trace_generic(Hx, Hy, Px, Py, wavelength=wavelength)
 
-        _, y, z, _, M, N = self._image_surface_rays()
+        _, y, z, _, M, N = self._image_surface_rays(wavelength)
 
         M1, N1 = M[::2], N[::2]
         M2, N2 = M[1::2], N[1::2]
@@ -229,7 +240,7 @@ class FieldCurvature(BaseAnalysis):
 
         self.optic.trace_generic(Hx, Hy, Px, Py, wavelength=wavelength)
 
-        x, _, z, L, _, N = self._image_surface_rays()
+        x, _, z, L, _, N = self._image_surface_rays(wavelength)
 
         L1, N1 = L[::2], N[::2]
         L2, N2 = L[1::2], N[1::2]
