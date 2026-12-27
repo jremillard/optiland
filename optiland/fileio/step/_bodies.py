@@ -15,6 +15,7 @@ from optiland.fileio.step._profile import (
     is_rotationally_symmetric,
     sag_at,
 )
+from optiland.iso10110._beam import beam_semi_diameters, surface_placement
 from optiland.iso10110.elements import identify_elements
 from optiland.physical_apertures import RadialAperture
 
@@ -90,21 +91,13 @@ class Body:
     rotation: NDArray[np.floating]
 
 
-def _placement(surface: Surface) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
-    position, rotation = surface.geometry.cs.get_effective_transform()
-    return (
-        np.asarray(be.to_numpy(position), dtype=float).reshape(3),
-        np.asarray(be.to_numpy(rotation), dtype=float).reshape(3, 3),
-    )
-
-
 def _axial_positions(element: LensElement) -> list[float]:
     """Return the vertices of *element* along the axis of its first surface."""
-    origin, rotation = _placement(element.surfaces[0])
+    origin, rotation = surface_placement(element.surfaces[0])
     axis = rotation[:, 2]
     positions = []
     for index, surface in zip(element.surface_indices, element.surfaces, strict=True):
-        position, other = _placement(surface)
+        position, other = surface_placement(surface)
         offset = position - origin
         tilted = np.linalg.norm(other[:, 2] - axis) > _ALIGNMENT
         if tilted or np.linalg.norm(np.cross(axis, offset)) > _ALIGNMENT:
@@ -115,29 +108,6 @@ def _axial_positions(element: LensElement) -> list[float]:
             )
         positions.append(float(offset @ axis))
     return positions
-
-
-def _beam_semi_diameters(optic: Optic) -> NDArray[np.floating]:
-    """Return the height of the outermost ray on each surface over all fields.
-
-    Real rays are traced because paraxial heights are far off in wide-angle lenses.
-    """
-    placements = [_placement(surface) for surface in optic.surfaces]
-    size = np.zeros(len(placements))
-    for field in optic.fields.get_field_coords():
-        for wavelength in optic.wavelengths.get_wavelengths():
-            optic.trace(*field, wavelength, num_rays=6, distribution="hexapolar")
-            recorded = (optic.surfaces.x, optic.surfaces.y, optic.surfaces.z)
-            points = np.stack([be.to_numpy(v) for v in recorded], axis=-1)
-            reached = be.to_numpy(optic.surfaces.intensity) > 0
-            for i, (position, rotation) in enumerate(placements):
-                if not np.isfinite(position).all():
-                    continue  # an object at infinity
-                hits = points[i][reached[i]]
-                local = (hits[np.isfinite(hits).all(axis=1)] - position) @ rotation
-                if len(local):
-                    size[i] = max(size[i], np.max(np.hypot(local[:, 0], local[:, 1])))
-    return size
 
 
 def _is_sized(surface: Surface) -> bool:
@@ -162,7 +132,7 @@ def _clear_semi_diameters(
         if _is_sized(element.surfaces[local]):
             size = element.semi_aperture(local, optic)
         else:
-            beam = _beam_semi_diameters(optic) if beam is None else beam
+            beam = beam_semi_diameters(optic) if beam is None else beam
             size = float(beam[index])
         if fallback is not None and not size > 0:
             size = fallback
@@ -267,8 +237,8 @@ def _size_element(
 def _warn_about_collision(first: _SizedElement, second: _SizedElement) -> None:
     """Warn if two coaxial neighbours run into each other away from the axis."""
     rear, front = first.element.surfaces[-1], second.element.surfaces[0]
-    rear_position, rear_rotation = _placement(rear)
-    front_position, front_rotation = _placement(front)
+    rear_position, rear_rotation = surface_placement(rear)
+    front_position, front_rotation = surface_placement(front)
     axis = rear_rotation[:, 2]
     offset = front_position - rear_position
     if (
@@ -313,7 +283,7 @@ def _build_bodies(sized: _SizedElement, tolerance: float) -> list[Body]:
             )
             for j in (low, high)
         )
-        position, rotation = _placement(element.surfaces[low])
+        position, rotation = surface_placement(element.surfaces[low])
         suffix = chr(ord("a") + i) if element.is_cemented else ""
         bodies.append(
             Body(
