@@ -22,6 +22,8 @@ class BaseFieldDefinition(ABC):
     """Abstract base class for defining how fields map to ray properties."""
 
     _registry: ClassVar[dict[str, type[BaseFieldDefinition]]] = {}
+    # True if the field values are lengths, so they grow with a scaled system.
+    is_scalable: ClassVar[bool] = False
 
     def _reject_folded_use(self, optic: Optic) -> None:
         """Reject field definitions whose coordinate semantics are z-bound.

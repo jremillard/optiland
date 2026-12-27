@@ -15,6 +15,8 @@ from .base import BaseFieldDefinition
 class ObjectHeightField(BaseFieldDefinition):
     """Defines fields by height on the object surface."""
 
+    is_scalable = True
+
     def get_ray_origins(self, optic, Hx, Hy, Px, Py, vx, vy):
         """Calculate the initial positions for rays originating at the object.
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 import optiland.backend as be
 from optiland import optic
@@ -200,6 +201,55 @@ def test_scale_toroidal():
     # s^(1 - 2) = s^-1.
     expected = coeffs[0] * s ** (1 - 2 * (1))
     assert np.isclose(surface.geometry.coeffs_poly_y[0], expected)
+
+
+def _relay(field_type):
+    """A lens with a finite object and one off-axis field in x and y."""
+    lens = optic.Optic()
+    lens.surfaces.add(index=0, thickness=100.0)
+    lens.surfaces.add(index=1, radius=50, thickness=5, material="N-BK7", is_stop=True)
+    lens.surfaces.add(index=2, radius=-40, thickness=60)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 5)
+    lens.fields.set_type(field_type)
+    lens.fields.add(y=0)
+    lens.fields.add(y=4, x=3, vx=0.1, vy=0.2, weight=0.5)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize(
+    "field_type", ["object_height", "paraxial_image_height", "real_image_height"]
+)
+def test_scale_field_heights(set_test_backend, field_type):
+    """The scaled lens sees the scaled object, so no ray direction changes."""
+    lens = _relay(field_type)
+    before = lens.trace_generic(0.6, 0.8, 0.5, -0.5, 0.55)
+    lens.updater.scale_system(2.0)
+    after = lens.trace_generic(0.6, 0.8, 0.5, -0.5, 0.55)
+
+    for name in ("L", "M", "N"):
+        assert_allclose(getattr(after, name), getattr(before, name))
+    for name in ("x", "y"):
+        assert_allclose(getattr(after, name), 2.0 * getattr(before, name))
+    assert lens.fields[1].to_dict() == {
+        "x": 6.0,
+        "y": 8.0,
+        "vx": 0.1,
+        "vy": 0.2,
+        "weight": 0.5,
+    }
+
+
+def test_scale_keeps_field_angles(set_test_backend):
+    lens = _relay("angle")
+    before = lens.trace_generic(0.6, 0.8, 0.5, -0.5, 0.55)
+    lens.updater.scale_system(2.0)
+    after = lens.trace_generic(0.6, 0.8, 0.5, -0.5, 0.55)
+
+    assert (lens.fields[1].x, lens.fields[1].y) == (3, 4)
+    assert_allclose(after.M, before.M)
+    assert_allclose(after.y, 2.0 * before.y)
 
 
 def test_scale_plane():
