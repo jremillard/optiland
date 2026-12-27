@@ -210,7 +210,9 @@ class ScalarFFTPSF(BasePSF):
         2. Calculating a normalization factor to ensure consistent Strehl ratio
            (diffraction-limited peak = 100%).
         3. For each (padded) pupil:
-           a. Performing a 2D FFT and applying `fftshift` to center it.
+           a. Performing a 2D FFT and applying `fftshift` to center it. The
+              rows follow the local +y axis of the image surface and the
+              columns its +x axis, see `_reversed_axes`.
            b. Calculating the squared magnitude (intensity) of the result.
         4. Normalizing the final PSF using the pre-calculated factor.
 
@@ -231,13 +233,47 @@ class ScalarFFTPSF(BasePSF):
         pupils = self._pad_pupils()
         norm_factor = self._get_normalization()
 
+        reverse_x, reverse_y = self._reversed_axes()
         psf = []
         for pupil in pupils:
+            if reverse_y:
+                pupil = be.flip(pupil)
+            if reverse_x:
+                pupil = be.flip(pupil.T).T
             amp = be.fft.fftshift(be.fft.fft2(pupil))
             psf.append(be.real(amp * be.conj(amp)))
         psf = be.stack(psf)
 
         return be.real(be.sum(psf, axis=0)) / norm_factor * 100
+
+    def _reversed_axes(self) -> tuple[bool, bool]:
+        """Whether the pupil runs against its usual direction along x and y.
+
+        The kernel ``exp(-i 2 pi p u)`` of the FFT holds if rays from the +y side
+        of the pupil travel towards -y at the image, as in a system without an
+        intermediate image. An intermediate image inverts the beam, so that they
+        travel towards +y, and a fold can invert the axes of the image surface.
+        The diagonal of `pupil_direction_matrix` is positive in these cases.
+
+        The FFT cannot represent a pupil axis that maps mostly to the other image
+        axis, and the directions of a beam measured against a plane are all but
+        equal. Neither has an orientation to correct. The same holds if the edge
+        rays fail to trace, which leaves the PSF without a scale as well.
+
+        Returns:
+            tuple[bool, bool]: The flags of pupil X and pupil Y.
+        """
+        data = self.get_data(self.fields[0], self.wavelengths[0])
+        if data.reference_center is None:
+            return False, False
+        try:
+            matrix = be.to_numpy(self._spectrum.matrices[0])
+        except ValueError:
+            return False, False
+        return (
+            bool(matrix[0, 0] > abs(matrix[1, 0])),
+            bool(matrix[1, 1] > abs(matrix[0, 1])),
+        )
 
     def _compute_polychromatic_psf(self):
         """Computes the PSF of several wavelengths on one grid by matrix DFTs.

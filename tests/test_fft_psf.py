@@ -12,8 +12,10 @@ from matplotlib.figure import Figure
 import numpy as np
 import optiland.backend as be
 from optiland.mtf.fft import ScalarFFTMTF
+from optiland.optic import Optic
 from optiland.psf import FFTPSF, HuygensPSF
 from optiland.psf.fft import calculate_grid_size
+from optiland.rays import PolarizationState
 from optiland.samples.objectives import CookeTriplet
 from optiland.utils import get_working_FNO
 
@@ -337,3 +339,105 @@ def test_off_axis_fft_psf_matches_huygens_psf(set_test_backend):
     iso = 0.55 * fno * (fftpsf.num_rays - 1) / fftpsf.grid_size
     isotropic = _fft_psf_on_huygens_grid(fftpsf, huygens, iso, iso)
     assert _relative_residual(reference, isotropic) > 5e-2
+
+
+def _coma_lens(relayed, polarized=False):
+    """A 5 mm singlet with coma and astigmatism, optionally with a 1:-1 relay.
+
+    The relay images the focus of the singlet, so the light that reaches the image
+    from the top of the pupil travels upwards instead of downwards.
+    """
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    optic.surfaces.add(
+        index=1, radius=60, thickness=4, material="N-BK7", is_stop=True
+    )
+    if relayed:
+        optic.surfaces.add(index=2, radius=-200, thickness=190)
+        optic.surfaces.add(index=3, radius=50, thickness=5, material="N-BK7")
+        optic.surfaces.add(index=4, radius=-50, thickness=90)
+        optic.surfaces.add(index=5)
+    else:
+        optic.surfaces.add(index=2, radius=-200, thickness=90)
+        optic.surfaces.add(index=3)
+    optic.set_aperture("EPD", 5)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    if relayed:
+        optic.fields.add(x=0.2, y=0.5)
+    else:
+        optic.fields.add(x=2, y=5)
+    optic.wavelengths.add(0.55, is_primary=True)
+    optic.updater.image_solve()
+    if polarized:
+        optic.updater.set_polarization(PolarizationState(is_polarized=False))
+    return optic
+
+
+@pytest.mark.parametrize("polarized", [False, True])
+@pytest.mark.parametrize("relayed", [False, True])
+def test_orientation_matches_huygens_psf(set_test_backend, relayed, polarized):
+    """An intermediate image turns the PSF by 180 degrees.
+
+    HuygensPSF evaluates the diffraction integral at physical image points, so its
+    orientation does not depend on how the pupil maps to the image. Observed
+    residuals: 3e-3 or less, and 0.8 for the relay if the FFT PSF is not turned.
+    """
+    optic = _coma_lens(relayed, polarized)
+    fftpsf = FFTPSF(optic, (1, 1), 0.55, num_rays=48, grid_size=256)
+    huygens = HuygensPSF(
+        optic, (1, 1), 0.55, num_rays=48, image_size=33, pixel_pitch=2e-3
+    )
+    reference = np.asarray(be.to_numpy(huygens.psf), dtype=float)
+
+    dx, dy, _ = fftpsf._get_pixel_pitch()
+    model = _fft_psf_on_huygens_grid(fftpsf, huygens, dx, dy)
+    turned = model[::-1, ::-1]  # the grid is odd and centred on the chief ray
+
+    residual = _relative_residual(reference, model)
+    assert residual < 0.01
+    assert _relative_residual(reference, turned) > 10 * residual
+
+
+@pytest.mark.parametrize("grid_size", [96, 97])
+@pytest.mark.parametrize(
+    ("rotation", "reversed_axes"), [("rx", (0,)), ("ry", (1,)), ("rz", (0, 1))]
+)
+def test_psf_follows_the_axes_of_a_turned_image_surface(
+    set_test_backend, rotation, reversed_axes, grid_size
+):
+    """Half a turn of the image surface reverses its axes, but not the light."""
+    optic = _coma_lens(relayed=False)
+    field = (1, 1)
+    upright = be.to_numpy(FFTPSF(optic, field, 0.55, 32, grid_size).psf)
+
+    setattr(optic.image_surface.geometry.cs, rotation, be.array(np.pi))
+    turned = be.to_numpy(FFTPSF(optic, field, 0.55, 32, grid_size).psf)
+
+    # Sample k of an axis moves to -k, counted from sample grid_size // 2.
+    k = np.arange(grid_size) - grid_size // 2
+    order = (-k + grid_size // 2) % grid_size
+    expected = upright
+    for axis in reversed_axes:
+        expected = np.take(expected, order, axis=axis)
+    assert_allclose(turned, expected, atol=1e-3)
+    assert np.max(np.abs(turned - upright)) > 1
+
+
+def test_psf_without_traceable_edge_rays_is_still_computed(set_test_backend):
+    """Rays beyond 40% of the pupil miss the lens, so the edge gives no direction."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    optic.surfaces.add(
+        index=1, radius=4, thickness=2, material="N-BK7", is_stop=True
+    )
+    optic.surfaces.add(index=2, thickness=6)
+    optic.surfaces.add(index=3)
+    optic.set_aperture("EPD", 20)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.wavelengths.add(0.55, is_primary=True)
+
+    psf = FFTPSF(optic, (0, 0), 0.55, num_rays=32, grid_size=64)
+
+    assert float(be.to_numpy(be.max(psf.psf))) > 0
