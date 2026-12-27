@@ -152,5 +152,5 @@ class BaseInteractionModel(ABC):
                 nz=nz,
             )
         else:
-            rays.update()
+            rays.update(reflect=self.is_reflective)
         return rays
