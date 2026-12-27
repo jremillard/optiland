@@ -34,6 +34,7 @@ from optiland.optimization.variable.nurbs import (
     NurbsPointsVariable,
     NurbsWeightsVariable,
 )
+from optiland.optimization.variable.parameter import ParameterVariable
 from optiland.optimization.variable.polynomial_coeff import PolynomialCoeffVariable
 from optiland.optimization.variable.radius import RadiusVariable
 from optiland.optimization.variable.reciprocal_radius import ReciprocalRadiusVariable
@@ -121,6 +122,7 @@ class Variable:
             "first",
             "last",
             "pivot",
+            "name",
         }
 
     def _get_variable(self):
@@ -160,6 +162,7 @@ class Variable:
             "norm_radius": NormalizationRadiusVariable,
             "nurbs_control_point": NurbsPointsVariable,
             "nurbs_weight": NurbsWeightsVariable,
+            "parameter": ParameterVariable,
         }
 
         variable_class = variable_types.get(self.type)

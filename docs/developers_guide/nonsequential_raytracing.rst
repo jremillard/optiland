@@ -575,6 +575,26 @@ the Torch backend (``be.set_backend("torch")``):
     )
     history = problem.run(steps=60, lr=0.05)
 
+**The optimizers of the sequential engine** work on a scene too.
+``ParametricScene`` takes the place of the ``Optic`` in an
+``OptimizationProblem``: its named numbers are variables of type
+``"parameter"``, and the operands ``nsq_efficiency``, ``nsq_nonuniformity``,
+``nsq_image_error`` and ``nsq_rms_radius`` read its detectors. This needs no
+gradients, so it also works with the NumPy backend.
+
+.. code-block:: python
+
+    scene = ParametricScene(scene_fn, {"radius": 20.0, "conic": 0.0})
+    problem = OptimizationProblem()
+    problem.add_variable(scene, "parameter", name="conic")
+    problem.add_operand("nsq_rms_radius", target=0.0, input_data={"optic": scene})
+    LeastSquares(problem).optimize()
+
+An element of an array parameter is chosen with ``coeff_index``. All traces use
+the same seed, and the operands of one evaluation share a trace. A single RMS
+radius gives least squares one row only. With several variables, use a general
+minimizer such as ``OptimizerGeneric``, or add operands.
+
 .. _nsq_paths:
 
 17. Path signatures, filters and stray light (C4)

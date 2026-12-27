@@ -661,7 +661,11 @@ class OptimizationProblem:
         """Print information about the variables in the merit function."""
         data = {
             "Variable Type": [var.type for var in self.variables],
-            "Surface": [var.surface_number for var in self.variables],
+            "Surface": [
+                # A variable of a model without surfaces is known by its name.
+                getattr(var, "surface_number", getattr(var, "name", None))
+                for var in self.variables
+            ],
             "Value": [
                 self._to_item(var.variable.inverse_scale(var.value))
                 for var in self.variables

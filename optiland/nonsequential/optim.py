@@ -68,6 +68,21 @@ def _image(result: Any, detector: str | None) -> Any:
     return be.reshape(imap.data, (ny, nx))
 
 
+def detector_image(result: Any, detector: str | None = None) -> tuple[Any, Any, Any]:
+    """Image of an irradiance detector with its pixel coordinates.
+
+    Args:
+        result: ``SimulationResult`` or ``IrradianceMap``.
+        detector: Detector name (see :func:`target_irradiance_loss`).
+
+    Returns:
+        ``(image, x, y)``: the flux per pixel, shape ``(ny, nx)``, attached to
+        the autograd graph, and the pixel centers [mm].
+    """
+    imap = _irradiance_map(result, detector)
+    return _image(imap, None), imap.x_coords, imap.y_coords
+
+
 def _target_image(target: Any, shape: tuple[int, int]) -> Any:
     """Target as a backend array; ``target`` may be a callable ``(ny, nx) -> array``."""
     if callable(target):

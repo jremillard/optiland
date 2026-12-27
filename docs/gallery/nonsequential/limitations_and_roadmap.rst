@@ -151,8 +151,8 @@ Ordered by priority. Each item names the seam or reference paper.
    the single biggest physics limitation.
 2. **Optimization integration**: NSQ scenes have their own torch-based
    optimization loop (``NSQOptimizationProblem``, used in :doc:`caustic_freeform`).
-   Still open is connecting NSQ to the ``Variable`` / operand system and the optimizers of the
-   sequential engine.
+   ``ParametricScene`` connects a scene to the ``Variable`` / operand system and
+   the optimizers of the sequential engine.
 3. **Path Replay Backpropagation (PRB)**: constant-memory, unbiased gradients
    via the ``gradient_mode`` seam already present in ``TorchBackend`` (Vicini
    et al. 2021); lifts the ~1 × 10\ :sup:`5`-ray cap.
