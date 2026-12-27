@@ -668,6 +668,68 @@ class TestTraceByFieldAndPupil:
         # The first-order angle 0.55 / 5 acts over the 20 mm to the mirror.
         assert_allclose(y[3], [-5.0 + 2.2, 2.2, 5.0 + 2.2])
 
+    @staticmethod
+    def _lens_behind_flat_mirror(surface_type="paraxial", grating=False):
+        """Light meets an f = 100 mm lens along -z, 30 mm behind a flat mirror."""
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        if grating:
+            optic.surfaces.add(
+                index=1, thickness=10.0, surface_type="grating", grating_order=-1,
+                grating_period=5.0, groove_orientation_angle=0.0,
+            )
+        optic.surfaces.add(
+            index=1 + grating, material="mirror", thickness=-30.0, is_stop=True
+        )
+        optic.surfaces.add(
+            index=2 + grating, surface_type=surface_type, f=100.0, thickness=-50.0
+        )
+        optic.surfaces.add(index=3 + grating)
+        return _finish(optic)
+
+    @staticmethod
+    def _turned_glass_surface():
+        """A glass surface with its local z axis against the light."""
+        optic = Optic()
+        optic.surfaces.add(index=0, z=-be.inf)
+        optic.surfaces.add(index=1, z=0.0, is_stop=True)
+        optic.surfaces.add(index=2, z=10.0, radius=50.0, rx=math.pi, material="N-BK7")
+        optic.surfaces.add(index=3, z=40.0)
+        return _finish(optic)
+
+    @pytest.mark.parametrize("surface_type", ["paraxial", "abbe_lens"])
+    def test_ideal_lens_behind_a_mirror_converges(self, surface_type, set_test_backend):
+        y, _ = self._trace(self._lens_behind_flat_mirror(surface_type), field=0.0)
+        # Halfway to the focus, a collimated beam has half its height.
+        assert_allclose(y[3], [-2.5, 0.0, 2.5], atol=1e-12)
+
+    def test_two_mirrors_restore_the_direction_of_travel(self, set_test_backend):
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(index=1, material="mirror", thickness=-30.0, is_stop=True)
+        optic.surfaces.add(index=2, material="mirror", thickness=40.0)
+        optic.surfaces.add(index=3, surface_type="paraxial", f=100.0, thickness=50.0)
+        optic.surfaces.add(index=4)
+        y, _ = self._trace(_finish(optic), field=0.0)
+        assert_allclose(y[4], [-2.5, 0.0, 2.5], atol=1e-12)
+
+    @pytest.mark.parametrize(
+        "name", ["_lens_behind_flat_mirror", "_turned_glass_surface"]
+    )
+    def test_reversed_lens_matches_real_rays_near_the_axis(
+        self, name, set_test_backend
+    ):
+        optic = getattr(self, name)()
+        y, _ = self._trace(optic, field=0.0)
+        scale = 1e-4
+        optic.trace_generic(0.0, 0.0, 0.0, scale, 0.55)
+        real = be.to_numpy(optic.surfaces.y)[1:, 0] / scale
+        assert_allclose(y[1:, 2], real, rtol=1e-6)
+
+    def test_reversed_lens_with_a_grating_warns(self, set_test_backend):
+        with pytest.warns(ParaxialDomainWarning, match="side from which light meets"):
+            self._trace(self._lens_behind_flat_mirror(grating=True), field=0.0)
+
 
 # ---------------------------------------------------------------------------
 # 16.3 Unsupported-power rejection
