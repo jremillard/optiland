@@ -275,6 +275,21 @@ class TestHarveyShackSampling:
         expected = np.pi * 1e-2 * l0**2 * np.log(1.0 + 1.0 / l0**2)
         assert bsdf.total_integrated_scatter == pytest.approx(expected, rel=1e-3)
 
+    @pytest.mark.parametrize("l0", [1e-6, 1e-4, 1e-2, 1.0, 1e4])
+    def test_lobe_is_resolved_for_any_break_frequency(self, l0):
+        """TIS and median offset follow the closed form for s = 4.
+
+        The power within an offset beta is pi * b0 * l0^2 * atan(beta^2 / l0^2).
+        """
+        bsdf = HarveyShackBSDF(b0=1e-2, l0=l0, s=4.0)
+        full = np.arctan(1.0 / l0**2)
+        expected_tis = min(np.pi * 1e-2 * l0**2 * full, 1.0)
+        assert bsdf.total_integrated_scatter == pytest.approx(expected_tis, rel=1e-3)
+
+        dirs, _ = self._sample(bsdf)
+        median = np.median(np.hypot(dirs[:, 0], dirs[:, 1]))
+        assert median == pytest.approx(l0 * np.sqrt(np.tan(full / 2.0)), rel=1e-2)
+
     @pytest.mark.parametrize("angle", [0.0, 45.0, 80.0])
     def test_scattered_power_is_the_reachable_part_of_the_lobe(self, angle):
         """TIS times the mean weight is the ABg power inside the unit disk.

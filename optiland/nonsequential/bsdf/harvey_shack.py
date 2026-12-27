@@ -96,7 +96,10 @@ class HarveyShackBSDF(BaseBSDF):
         ``_BETA_MAX`` on one side, so the table continues that far; it is
         stored relative to TIS and exceeds 1 beyond ``beta = 1``.
         """
-        beta = np.linspace(0.0, _BETA_MAX, _TABLE_SIZE)
+        # Geometric spacing that starts well inside the lobe core resolves the
+        # lobe for any break frequency; a uniform grid misses small ones.
+        first = 1e-3 * min(self.l0, 1.0)
+        beta = np.concatenate([[0.0], np.geomspace(first, _BETA_MAX, _TABLE_SIZE - 1)])
         radial = self._abg(beta) * 2.0 * np.pi * beta
 
         # Cumulative trapezoidal integral.
