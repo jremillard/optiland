@@ -14,9 +14,12 @@ from typing import Any
 
 import optiland.backend as be
 from optiland.materials import (
+    AbbeMaterial,
     AGFMaterial,
     BaseMaterial,
+    IdealMaterial,
     Material,
+    ModelMaterial,
     OptilandMaterialWarning,
 )
 from optiland.materials.agf import find_agf_catalog, read_agf
@@ -134,28 +137,63 @@ def is_placeholder(surf: dict[str, Any]) -> bool:
 
 def model_glass_values(
     name: str, surf: dict[str, Any]
-) -> tuple[float | None, float | None, bool]:
-    """Get the nd, vd and model flag a glass is modelled from.
+) -> tuple[float | None, float | None, float, bool]:
+    """Get the nd, vd, dPgF and model flag a glass is modelled from.
 
     A MIL-number name (``517642`` means nd = 1.517, vd = 64.2) on a surface
-    that is not already a model glass supplies its own nd/vd.
+    that is not already a model glass supplies its own nd/vd, and has no dPgF.
 
     Args:
         name: The glass name.
         surf: The raw surface data with the GLAS line's index and abbe.
 
     Returns:
-        The index, the Abbe number (either may be None) and whether the glass
-        is a model glass.
+        The index, the Abbe number (either may be None), dPgF and whether the
+        glass is a model glass.
     """
-    index, abbe = surf.get("index"), surf.get("abbe")
+    index, abbe, dpgf = surf.get("index"), surf.get("abbe"), surf.get("dpgf", 0.0)
     model = surf.get("model_glass")
     mil = _MIL_NUMBER.fullmatch(name)
     if mil and not model:
         index = 1.0 + int(mil[1]) / 1000.0
         abbe = int(mil[2]) / 10.0
+        dpgf = 0.0
         model = True
-    return index, abbe, model
+    return index, abbe, dpgf, model
+
+
+def model_glass(
+    nd: float, vd: float, dpgf: float, wavelengths: list[float], surf_index: int
+) -> BaseMaterial:
+    """Build a glass from the numbers of a GLAS line.
+
+    Args:
+        nd: The index at the d line.
+        vd: The Abbe number; 0 stands for no dispersion.
+        dpgf: The deviation of the partial dispersion P_gF from the normal line.
+        wavelengths: The wavelengths of the file in um.
+        surf_index: The surface number, for the warning.
+
+    Returns:
+        An ``IdealMaterial`` without dispersion, a ``ModelMaterial`` where dPgF
+        is given, otherwise an ``AbbeMaterial``.
+    """
+    if vd <= 0.0:
+        return IdealMaterial(n=nd)
+    if dpgf != 0.0:
+        try:
+            glass = ModelMaterial(nd, vd, dpgf)
+            for wavelength in wavelengths:
+                glass.n(wavelength)
+            return glass
+        except ValueError as error:
+            warnings.warn(
+                f"Surface {surf_index}: dPgF = {dpgf} of the model glass "
+                f"nd = {nd}, vd = {vd} is ignored: {error}",
+                OptilandMaterialWarning,
+                stacklevel=6,
+            )
+    return AbbeMaterial(nd, vd, model="buchdahl")
 
 
 def closest_to_line(

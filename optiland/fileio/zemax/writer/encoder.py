@@ -348,7 +348,9 @@ class ZemaxFileEncoder:
             return "  GLAS MIRROR 0 0 0 0 0 0 0 0 0 0"
         if name == "MODEL" and "n" in glas and "V" in glas:
             # MODEL glass
-            return f"  GLAS MODEL 1 0 {_fmt(glas['n'])} {_fmt(glas['V'])} 0 0 0 0 0 0"
+            dpgf = _fmt(glas["dPgF"]) if "dPgF" in glas else "0"
+            nd_vd = f"{_fmt(glas['n'])} {_fmt(glas['V'])}"
+            return f"  GLAS MODEL 1 0 {nd_vd} {dpgf} 0 0 0 0 0"
         if "n" in glas and "V" in glas:
             # Catalog glass: record Nd/Vd so an ambiguous name (present in
             # multiple GCAT catalogs) can be disambiguated on reload.

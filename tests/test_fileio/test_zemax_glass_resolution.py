@@ -19,6 +19,7 @@ from optiland.materials import (
     AbbeMaterial,
     IdealMaterial,
     Material,
+    ModelMaterial,
     OptilandMaterialWarning,
 )
 from optiland.optic import Optic
@@ -72,8 +73,18 @@ def _catalog_file(material) -> str:
     return material.material_data["filename"]
 
 
+def _n(material, wavelength: float) -> float:
+    return float(be.to_numpy(be.atleast_1d(material.n(wavelength))).ravel()[0])
+
+
 def _nd(material) -> float:
-    return float(be.to_numpy(be.atleast_1d(material.n(_WL_D))).ravel()[0])
+    return _n(material, _WL_D)
+
+
+def _partial_dispersion(material) -> float:
+    """P_gF = (n_g - n_F) / (n_F - n_C)."""
+    n_g, n_f, n_c = (_n(material, w) for w in (0.4358343, 0.4861327, 0.6562725))
+    return (n_g - n_f) / (n_f - n_c)
 
 
 class TestCatalogGlasses:
@@ -204,6 +215,35 @@ class TestModelGlasses:
         assert type(glass) is IdealMaterial
         assert_allclose(_nd(glass), 1.5)
 
+    @pytest.mark.parametrize("dpgf", [0.03, -0.01])
+    def test_partial_dispersion_is_kept(self, dpgf, tmp_path, set_test_backend):
+        glass = _glass(_load(tmp_path, f"GLAS ___BLANK 1 0 1.6 60 {dpgf} 0 0 0 0 0"))
+        assert_allclose(_nd(glass), 1.6, atol=1e-6)
+        # dPgF is the distance from the normal line P_gF = 0.6438 - 0.001682 vd.
+        assert_allclose(
+            _partial_dispersion(glass), 0.6438 - 0.001682 * 60 + dpgf, atol=2e-4
+        )
+        assert_allclose(_n(glass, 0.4861327) - _n(glass, 0.6562725), 0.01, atol=1e-6)
+
+    @pytest.mark.parametrize(
+        "nd_vd, wavelength", [("1.6 60", "10.6"), ("1.6 60", "0.3"), ("1.6 5", "0.55")]
+    )
+    def test_partial_dispersion_outside_the_model_range_is_ignored(
+        self, nd_vd, wavelength, tmp_path, set_test_backend
+    ):
+        path = tmp_path / "range.zmx"
+        text = _PRESCRIPTION.format(gcat="", glas=f"GLAS ___BLANK 1 0 {nd_vd} 0.03")
+        path.write_text(
+            text.replace("WAVM 1 0.5875618", f"WAVM 1 {wavelength}"), encoding="utf-8"
+        )
+        with pytest.warns(OptilandMaterialWarning, match="dPgF = 0.03 .* is ignored"):
+            glass = _glass(load_zemax_file(str(path)))
+        assert type(glass) is AbbeMaterial
+
+    def test_mil_number_has_no_partial_dispersion(self, tmp_path, set_test_backend):
+        glass = _glass(_load(tmp_path, "GLAS 517642 0 0 1.7 30 0.03 0 0 0 0 0"))
+        assert type(glass) is AbbeMaterial
+
 
 class TestRoundTrip:
     def test_material_without_reference_reloads(self, tmp_path, set_test_backend):
@@ -230,3 +270,13 @@ class TestRoundTrip:
         assert "GCAT SCHOTT" in out.read_text(encoding="utf-16")
         glass = _glass(load_zemax_file(str(out)))
         assert _catalog_file(glass) == "glass/schott/N-BK7.yml"
+
+    def test_partial_dispersion_of_a_model_glass(self, tmp_path, set_test_backend):
+        source = _load(tmp_path, "GLAS ___BLANK 1 0 1.6 60 0.03 0 0 0 0 0")
+        out = tmp_path / "round_trip.zmx"
+        with pytest.warns(UserWarning, match="MODEL glass"):
+            save_zemax_file(source, str(out))
+        glass = _glass(load_zemax_file(str(out)))
+        assert type(glass) is ModelMaterial
+        expected = 0.6438 - 0.001682 * 60 + 0.03
+        assert_allclose(_partial_dispersion(glass), expected, atol=2e-4)

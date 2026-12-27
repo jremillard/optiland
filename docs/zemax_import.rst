@@ -10,7 +10,7 @@ it, never a different glass with a similar name.
 Resolution order
 ----------------
 
-For each ``GLAS <name> <solve> <?> <nd> <vd> ...`` line:
+For each ``GLAS <name> <solve> <?> <nd> <vd> <dPgF> ...`` line:
 
 1. **Model glasses.** A solve type of ``1`` or the name ``___BLANK`` marks an
    explicit model glass. It becomes an ``AbbeMaterial`` built from nd/vd,
@@ -37,6 +37,9 @@ glass, whatever the glass is. Beside a name, that pair counts as no nd/vd. An
 explicit model glass with those values is kept.
 
 A glass modelled with vd = 0 is undispersed and becomes an ``IdealMaterial``.
+If the line gives a dPgF other than 0, the glass becomes a ``ModelMaterial``,
+which has that partial dispersion. That model covers 0.365 to 2.3 um and vd from
+10 to 100; outside of these dPgF is ignored with a warning.
 
 A ``GCAT`` catalog that is not in the material database (see
 ``MaterialRegistry.instance().list_catalogs()``) is skipped with a warning, so
