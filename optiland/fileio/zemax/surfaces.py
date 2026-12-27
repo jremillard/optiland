@@ -85,6 +85,23 @@ def parse_on_read(raw: dict[str, Any]) -> dict[str, Any] | None:
     return handler.parse(raw)
 
 
+def parameter_length_power(optiland_type: str, number: int) -> int:
+    """The power of length in the units of a surface's ``PARM <number>``.
+
+    Args:
+        optiland_type: The Optiland surface type string (e.g. ``"even_asphere"``).
+        number: The parameter number in the file, from 1.
+
+    Returns:
+        1 for a length, -3 for an r^4 coefficient, and so on. 0 for a value
+        without a length unit, and for a surface type that has no handler.
+    """
+    for handler in _REGISTRY.values():
+        if handler.optiland_type == optiland_type:
+            return handler.parameter_length_power(number)
+    return 0
+
+
 # ---------------------------------------------------------------------------
 # Base handler
 # ---------------------------------------------------------------------------
@@ -103,6 +120,17 @@ class BaseSurfaceHandler(SurfaceHandlerBase):
 
     zemax_type: ClassVar[str]
     parsed_on_read: ClassVar[bool] = False
+
+    def parameter_length_power(self, number: int) -> int:
+        """The power of length in the units of ``PARM <number>``.
+
+        Args:
+            number: The parameter number in the file, from 1.
+
+        Returns:
+            The power; 0 for a parameter without a length unit.
+        """
+        return 0
 
 
 # ---------------------------------------------------------------------------
@@ -184,6 +212,10 @@ class ParaxialSurfaceHandler(BaseSurfaceHandler):
     zemax_type: ClassVar[str] = "PARAXIAL"
     optiland_type: ClassVar[str] = "paraxial"
 
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. PARM 1 is the focal length."""
+        return 1 if number == 1 else 0
+
     def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Parse a PARAXIAL surface raw dict.
 
@@ -252,6 +284,10 @@ class EvenAsphereSurfaceHandler(_PolyAsphereHandler):
     zemax_type: ClassVar[str] = "EVENASPH"
     optiland_type: ClassVar[str] = "even_asphere"
 
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. PARM n multiplies r^(2n)."""
+        return 1 - 2 * number
+
 
 @register
 class OddAsphereSurfaceHandler(_PolyAsphereHandler):
@@ -274,6 +310,10 @@ class OddAsphereSurfaceHandler(_PolyAsphereHandler):
             return get_handler("XOSPHERE").format(surface)
         return super().format(surface)
 
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. PARM n multiplies r^n."""
+        return 1 - number
+
 
 @register
 class CoordinateBreakSurfaceHandler(BaseSurfaceHandler):
@@ -290,6 +330,10 @@ class CoordinateBreakSurfaceHandler(BaseSurfaceHandler):
 
     zemax_type: ClassVar[str] = "COORDBRK"
     optiland_type: ClassVar[str] = "coordinate_break"
+
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. PARM 1 and 2 are the decenters."""
+        return 1 if number in (1, 2) else 0
 
     def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Parse a COORDBRK surface raw dict.
@@ -369,6 +413,10 @@ class ToroidalSurfaceHandler(BaseSurfaceHandler):
 
     zemax_type: ClassVar[str] = "TOROIDAL"
     optiland_type: ClassVar[str] = "toroidal"
+
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. PARM 1 is a radius, PARM n > 1 a y^(2n - 2) term."""
+        return 1 if number == 1 else 3 - 2 * number
 
     def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Parse a TOROIDAL surface raw dict.
