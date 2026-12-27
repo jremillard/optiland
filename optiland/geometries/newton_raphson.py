@@ -633,13 +633,11 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
         # ray near the rim of a strongly aspheric surface, where the
         # polynomial terms bend the surface away from its base sphere. Such
         # rays have no conic seed (NaN); they are seeded on the vertex
-        # tangent plane instead and kept only if the iteration converges to a
-        # root in front of the ray. Rays with a conic seed are unaffected.
+        # tangent plane instead. Rays with a conic seed are unaffected.
         no_seed = be.isnan(t)
-        plane_seeded = bool(be.any(no_seed))
-        if plane_seeded:
-            N_safe = be.where(be.abs(rays.N) > 1e-14, rays.N, 1e-14)
-            t = be.where(no_seed, -rays.z / N_safe, t)
+        N_safe = be.where(be.abs(rays.N) > 1e-14, rays.N, 1e-14)
+        plane = -rays.z / N_safe
+        t = be.where(no_seed, plane, t)
 
         # A ray lost at an earlier surface has a NaN direction. Its plane
         # seed, or the seed of a flat base, is -z / 1e-14, about 1e14, and
@@ -655,17 +653,30 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             loop = self._iterate_with_sag_and_normal
         t, f_t, converged, iterations, final = loop(t, rays, tol)
 
+        # The base conic can cross a ray where the surface does not, for example
+        # near its equator. Such a ray fails from its conic seed, but the surface
+        # can still cross it near the vertex plane, so it starts again there.
+        retry = be.isfinite(plane) & ~(converged | no_seed | be.isnan(rays.N))
+        if bool(be.any(retry)):
+            subset = _RaySubset(*(getattr(rays, name)[retry] for name in _RAY_FIELDS))
+            again = loop(plane[retry], subset, tol)
+            t, f_t, converged = (
+                _put(values, retry, part)
+                for values, part in zip((t, f_t, converged), again, strict=False)
+            )
+            iterations = iterations + again[3]
+            final = None if final is None else _TERMS_AT_THE_ROOTS
+
         # A ray that did not converge within max_iter is a ray failure, as a
         # ray that misses the base conic: its distance becomes NaN. Its last
         # iterate is not on the surface. A NaN residual never converges, so a
         # ray with a NaN residual is one of these rays.
         reached = converged
+        # A plane-seeded ray is also a miss when its root is behind it, unless
+        # the vertex plane is behind it too: that ray starts past the surface and
+        # travels back to it, as a ray with a conic seed does.
+        converged = converged & ((t > 0) | (plane < 0) | ~(no_seed | retry))
         dead = be.logical_not(converged)
-        if plane_seeded:
-            # A plane-seeded ray is also a miss when its root is behind it,
-            # as it was before the fallback.
-            dead = be.logical_or(dead, be.logical_and(no_seed, be.logical_not(t > 0)))
-            converged = be.logical_and(converged, be.logical_not(dead))
         t = be.where(dead, be.full_like(t, be.nan), t)
         return _DistanceSolveResult(
             t=t,

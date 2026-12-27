@@ -556,9 +556,12 @@ solve (``_newton`` in ``_trace_kernel.py``):
 - The seed is the distance to the base conic, as
   ``StandardGeometry.distance`` computes it: with ``geometry.radius``, not
   ``paraxial_radius``, and with the root preference of the aperture.
-- A ray that misses the base conic starts on the vertex plane z = 0. The
-  ray is kept only if the iteration converges to a root in front of it,
-  t > 0. Otherwise it misses the surface.
+- A ray that misses the base conic starts on the vertex plane z = 0. If
+  that plane is in front of the ray, the ray is kept only if the iteration
+  converges to a root in front of it, t > 0. Otherwise it misses the
+  surface.
+- A ray that fails from its conic seed starts again on the vertex plane, with
+  the same rule and another ``max_iter`` steps.
 - The rays of a block iterate together, with the rules of the generic
   solve: the residual F(t) = sag(x + t L, y + t M) - (z + t N), the slopes
   of the sag from r**2 and the conic root of the last sag evaluation (no

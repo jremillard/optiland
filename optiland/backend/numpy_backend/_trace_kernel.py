@@ -808,14 +808,14 @@ def _seed(
     row: np.ndarray,
     coef: np.ndarray,
     n_coef: int,
-    seed_stats: np.ndarray,
     m: int,
 ) -> None:
     """Start the iteration of a block: the seeds and the residual there.
 
     ``distance`` holds the distance to the base conic. A ray that misses the
     base conic (NaN) starts on the vertex plane z = 0 instead, as in
-    ``_solve_distance_primal``, and gets the flag _NO_SEED. Then the
+    ``_solve_distance_primal``. It gets the flag _NO_SEED if that plane is in
+    front of it, because its root must then be in front too. Then the
     residual at the seed decides which rays have converged.
 
     Args:
@@ -827,7 +827,6 @@ def _seed(
         row: The float row of the surface.
         coef: The row of ``coef`` of the surface.
         n_coef: The number of coefficients.
-        seed_stats: The row of ``seed_stats`` of the surface.
         m: The number of rays in the block.
     """
     bx, by, bz = position
@@ -841,11 +840,10 @@ def _seed(
         # A ray with a NaN direction gets a NaN seed, as in
         # _solve_distance_primal.
         t = math.nan if bN[j] != bN[j] else t
-        no_seed[j] = missing
+        no_seed[j] = missing & (not t < 0)
         distance[j] = t
         px[j] = bx[j] + t * bL[j]
         py[j] = by[j] + t * bM[j]
-    _add_seeds(distance, seed_stats, m)
     # _iterate_with_terms: F(t) = sag(x + t L, y + t M) - (z + t N).
     sag, residual = work[_SAG], work[_RESIDUAL]
     scratch = (work[_R2], work[_ROOT], work[_HORNER])
@@ -944,26 +942,34 @@ def _step(
 
 
 @njit(inline="always", error_model="numpy", cache=True)
-def _finish(distance: np.ndarray, flags: np.ndarray, m: int) -> None:
+def _finish(distance: np.ndarray, flags: np.ndarray, m: int) -> bool:
     """The rule of ``_solve_distance_primal`` for the rays that missed.
 
-    A ray that did not converge within MAX_ITER gets the distance NaN; a ray
-    with a NaN residual never converges. So does a ray without a conic seed
-    whose root is behind it (t <= 0).
+    A ray that did not converge within MAX_ITER missed; a ray with a NaN
+    residual never converges. So did a ray with the flag _NO_SEED whose root is
+    behind it (t <= 0). A ray without that flag gets the distance NaN: it can
+    start again on the vertex plane. The others get inf.
 
     Args:
-        distance: The distance of each ray. Receives NaN for a ray that
+        distance: The distance of each ray. Receives NaN or inf for a ray that
             missed.
         flags: The ray states. Reads _NO_SEED and _CONVERGED.
         m: The number of rays in the block.
+
+    Returns:
+        Whether a ray can start again.
     """
     no_seed, converged = flags[_NO_SEED], flags[_CONVERGED]
+    again = False
     for j in range(m):
         t = distance[j]
         dead = not converged[j]
         if no_seed[j]:
-            dead = dead or not t > 0
-        distance[j] = math.nan if dead else t
+            distance[j] = math.inf if dead or not t > 0 else t
+        elif dead:
+            distance[j] = math.nan
+            again = True
+    return again
 
 
 @njit(inline="always", error_model="numpy", cache=True)
@@ -985,10 +991,11 @@ def _newton(
     The rays of a block iterate together, until no ray is active or for
     MAX_ITER steps. In the generic solve, a converged ray takes a zero step,
     and a ray with a NaN residual keeps it. Here neither ray takes a step.
-    At the end, ``_finish`` sets NaN for a ray that did not converge, as the
-    generic solve does. A ray that stops iterating never starts again,
-    and other rays do not change its steps. So each ray takes the steps that
-    it takes in the generic solve.
+    At the end, a ray that did not converge gets NaN, as in the generic
+    solve. Before that, a ray that failed from its conic seed starts again
+    on the vertex plane; the others keep their distance. A ray that stops
+    iterating never starts again, and other rays do not change its steps. So
+    each ray takes the steps that it takes in the generic solve.
 
     The tolerance is TOL. The generic solve raises it to a round-off floor
     that depends on the seeds of all rays. The builder checks after the
@@ -1009,12 +1016,20 @@ def _newton(
         m: The number of rays in the block.
     """
     n_coef = int_row[NCOEF]
-    _seed(position, direction, distance, work, flags, row, coef, n_coef, seed_stats, m)
-    for _ in range(int_row[MAX_ITER]):
-        if _count_active(work, flags, m) == 0:
+    for start in range(2):
+        _seed(position, direction, distance, work, flags, row, coef, n_coef, m)
+        if start == 0:
+            _add_seeds(distance, seed_stats, m)
+        for _ in range(int_row[MAX_ITER]):
+            if _count_active(work, flags, m) == 0:
+                break
+            _step(
+                position, direction, distance, work, flags, row, coef, dcoef, n_coef, m
+            )
+        if not _finish(distance, flags, m):
             break
-        _step(position, direction, distance, work, flags, row, coef, dcoef, n_coef, m)
-    _finish(distance, flags, m)
+    for j in range(m):
+        distance[j] = distance[j] if abs(distance[j]) < math.inf else math.nan
 
 
 @njit(inline="always", error_model="numpy", cache=True)
