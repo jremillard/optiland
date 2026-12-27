@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
     from optiland.optic import Optic
     from optiland.paraxial_path import ParaxialPath
+    from optiland.raytrace.paraxial_ray_tracer import _ScalarParaxialSequence
     from optiland.surfaces import SurfaceGroup
 
 
@@ -768,50 +769,39 @@ class Paraxial:
         sequence = self._ray_tracer.prepare_scalar_sequence(
             wavelength, path=path, operation="ray transfer matrix assembly"
         )
-        R = sequence.radii
         n = sequence.refractive_indices
         pos = sequence.positions
 
-        matrix = self._interaction_matrix(
-            start, R, n, sequence.surfaces[start], sequence.focal_signs[start]
-        )
+        matrix = self._interaction_matrix(start, sequence)
         for k in range(start + 1, end + 1):
             transfer = self._transfer_matrix(pos[k] - pos[k - 1], n)
             matrix = be.matmul(
-                self._interaction_matrix(
-                    k, R, n, sequence.surfaces[k], sequence.focal_signs[k]
-                ),
+                self._interaction_matrix(k, sequence),
                 be.matmul(transfer, matrix),
             )
         return matrix
 
-    def _interaction_matrix(
-        self,
-        k: int,
-        R: BEArray,
-        n: BEArray,
-        surface,
-        focal_sign: float = 1.0,
-    ) -> BEArray:
+    def _interaction_matrix(self, k: int, sequence: _ScalarParaxialSequence) -> BEArray:
         """Build the ray-transfer matrix of a single surface interaction.
 
-        Receives already-effective values from the shared scalar sequence:
-        ``R`` carries the orientation-corrected radii, and ``focal_sign`` is
-        the per-surface orientation sign to apply to an explicit paraxial
-        focal length. No orientation logic is duplicated here.
+        The shared scalar sequence holds already-effective values: its radii,
+        focal signs and phase deflections carry the orientation of each surface.
+        No orientation logic is duplicated here.
 
         Args:
             k: Index of the surface.
-            R: Paraxial-effective radii of curvature of all surfaces.
-            n: Refractive indices following each surface.
-            surface: The surface object at index ``k``.
-            focal_sign: Orientation sign for an explicit paraxial surface's
-                focal length.
+            sequence: The scalar sequence of the system.
 
         Returns:
             The 2x2 ray-transfer matrix of the surface interaction.
 
         """
+        R = sequence.radii
+        n = sequence.refractive_indices
+        surface = sequence.surfaces[k]
+        focal_sign = sequence.focal_signs[k]
+        phase_deflection = sequence.phase_deflections[k]
+
         # Derive the constants from n so they carry the backend's dtype and
         # device. R is unsuitable, as it is infinite for a plane surface.
         zero = n[k] * 0.0
@@ -834,6 +824,9 @@ class Paraxial:
                 C = -one / (focal_sign * surface.interaction_model.f * n[k])
             else:
                 C = -((n[k] - n[k - 1]) / R[k]) / n[k]
+
+        if phase_deflection is not None:
+            C = C + phase_deflection
 
         return be.stack([be.stack([one, zero]), be.stack([C, D])])
 

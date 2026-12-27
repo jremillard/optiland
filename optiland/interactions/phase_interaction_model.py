@@ -11,6 +11,7 @@ from optiland.interactions.base import BaseInteractionModel
 from optiland.phase.base import BasePhaseProfile
 
 if typing.TYPE_CHECKING:
+    from optiland._types import BEArray
     from optiland.raytrace.rays import ParaxialRays, RealRays
 
 
@@ -184,6 +185,22 @@ class PhaseInteractionModel(BaseInteractionModel):
             rays.u = u_geom + grad_deflection / n2
 
         return rays
+
+    def paraxial_phase_deflection(self, wavelength: float) -> BEArray:
+        """First-order deflection by the phase, per unit of ray height.
+
+        This is the change of ``n * sin(angle)`` that the phase adds to a ray at
+        a height of 1 mm, without the constant part that deflects the axis. It is
+        ``-1 / f`` for the phase of a thin lens in air.
+
+        Args:
+            wavelength: The wavelength in micrometers.
+
+        Returns:
+            The deflection per unit of height, in 1/mm.
+        """
+        k0 = 2 * be.pi / (wavelength * 1e-3)  # convert to mm
+        return self.phase_profile.get_paraxial_curvature(wavelength) / k0
 
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.

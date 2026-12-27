@@ -123,5 +123,25 @@ class GridInterpolator:
     def height(self, x: be.Array, y: be.Array) -> be.Array:
         return self._height_fn(x, y)
 
+    def vertex_curvature_y(self) -> be.Array:
+        """Second derivative of the grid data in y at (0, 0).
+
+        It is the second difference of the three nodes around the vertex, which
+        is exact for a quadratic. The interpolant itself has no useful value here
+        on every backend: a bilinear surface has zero curvature in each cell.
+
+        Returns:
+            The second derivative, 0-d.
+        """
+        y_nodes = be.to_numpy(self.y_coords)
+        if len(y_nodes) < 3:
+            return be.array(0.0)
+        k = int(abs(y_nodes).argmin())
+        k = min(max(k, 1), len(y_nodes) - 2)
+        y = self.y_coords[k - 1 : k + 2]
+        h = self.height(be.zeros_like(y), y)
+        slopes = be.diff(h) / be.diff(y)
+        return 2 * (slopes[1] - slopes[0]) / (y[2] - y[0])
+
     def gradient(self, x: be.Array, y: be.Array) -> tuple[be.Array, be.Array]:
         return self._grad_fn(x, y)

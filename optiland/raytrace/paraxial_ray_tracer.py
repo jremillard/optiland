@@ -43,6 +43,8 @@ class _ScalarParaxialSequence:
             exactly). Authored geometry is never mutated.
         focal_signs: Per-surface orientation sign to apply to an explicit
             paraxial surface's focal length.
+        phase_deflections: Per-surface change of the slope per unit of height
+            by a phase profile, or None for a surface without one.
         refractive_indices: Refractive index following each surface.
         surfaces: The surface objects, in trace order.
     """
@@ -51,8 +53,43 @@ class _ScalarParaxialSequence:
     positions: BEArray
     radii: BEArray
     focal_signs: tuple
+    phase_deflections: tuple
     refractive_indices: BEArray
     surfaces: tuple
+
+
+def _phase_deflections(
+    surfaces: tuple, parity: tuple, n: BEArray, wavelength: float, reverse: bool
+) -> tuple:
+    """First-order deflection by the phase profile of each surface.
+
+    A phase acts in the same way on light from both sides, so its sign follows the
+    direction of travel, unlike the power of a curved surface.
+
+    Args:
+        surfaces: The surface objects, in trace order.
+        parity: Reflection parity before each surface, in forward order.
+        n: Refractive index following each surface, in trace order.
+        wavelength: Wavelength in micrometers.
+        reverse: Whether the trace order is the reversed one.
+
+    Returns:
+        For each surface, the change of the slope per unit of height, or None if
+        the surface has no phase profile.
+    """
+    deflections = []
+    for k, surface in enumerate(surfaces):
+        model = surface.interaction_model
+        if getattr(model, "interaction_type", None) != "phase":
+            deflections.append(None)
+            continue
+        # Light leaves a mirror with the parity after it, which is the parity
+        # before it for the reversed light.
+        sign = parity[-1 - k] if reverse else parity[k]
+        if model.is_reflective and not reverse:
+            sign = -sign
+        deflections.append(sign * model.paraxial_phase_deflection(wavelength) / n[k])
+    return tuple(deflections)
 
 
 class ParaxialRayTracer(BaseRayTracer):
@@ -178,6 +215,10 @@ class ParaxialRayTracer(BaseRayTracer):
                 else:
                     u_ = (n[k - 1] * u_ - y_ * power[k]) / n[k]
 
+            # The phase acts at the same height as the surface, y_ is unchanged.
+            if sequence.phase_deflections[k] is not None:
+                u_ = u_ + sequence.phase_deflections[k] * y_
+
             heights.append(be.copy(y_))
             slopes.append(be.copy(u_))
 
@@ -212,7 +253,8 @@ class ParaxialRayTracer(BaseRayTracer):
            infinities exactly -- genuinely oblique surfaces are never
            re-signed by a heuristic. Refracting thin lenses and Abbe lenses
            have the same power from both sides, so their focal lengths take
-           the sign of the travel direction (``path.parity_before``) instead;
+           the sign of the travel direction (``path.parity_before``) instead,
+           as does the deflection by a phase profile;
         5. the reverse transformation is applied exactly once when
            requested.
 
@@ -297,6 +339,9 @@ class ParaxialRayTracer(BaseRayTracer):
             positions=pos,
             radii=R,
             focal_signs=f_signs,
+            phase_deflections=_phase_deflections(
+                surfaces, path.parity_before, n, wavelength, reverse
+            ),
             refractive_indices=n,
             surfaces=surfaces,
         )

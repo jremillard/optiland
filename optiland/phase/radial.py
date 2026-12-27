@@ -101,6 +101,18 @@ class RadialPhaseProfile(BasePhaseProfile):
 
         return d_phi_dr * be.sign(y)
 
+    def get_paraxial_curvature(self, wavelength: be.Array = None) -> be.Array:
+        """Calculates the second derivative d2_phi/dy2 at the vertex.
+
+        Args:
+            wavelength: Unused; the coefficients hold at every wavelength.
+
+        Returns:
+            The phase curvature at the vertex, 2 * a_2, in rad/mm^2.
+        """
+        a_2 = self.coefficients[0] if len(self.coefficients) > 0 else 0.0
+        return 2 * be.array(a_2)
+
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.
 
