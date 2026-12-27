@@ -437,6 +437,9 @@ def as_built(
     try:
         tolerancing.reset()
         refresh_semi_apertures(optic)
+        # The lens is cut to its nominal diameter, whatever beam a trial has.
+        for surface in optic.surfaces:
+            surface.set_semi_aperture(surface.semi_aperture)
         trials, tested, not_tested = _prepare(spec, tolerancing)
         study = MonteCarlo(trials)
         # A compensator that is set up wrongly must not look like a zero yield.

@@ -8,7 +8,13 @@ optimize systems.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import optiland.backend as be
+
+if TYPE_CHECKING:
+    from optiland._types import ScalarOrArray
+    from optiland.optic import Optic
 
 
 class LensOperand:
@@ -39,6 +45,11 @@ class LensOperand:
     def edge_thickness(optic, surface_number):
         """Calculates the edge thickness between two surfaces.
 
+        It is measured at the larger semi-aperture of the two surfaces. A
+        semi-aperture that was not set by hand is taken from the paraxial beam
+        through the lens as it is now, so it follows changes of the fields, the
+        aperture and the lens, also during an optimization.
+
         Args:
             optic: The optic object.
             surface_number: The number of the first surface.
@@ -50,12 +61,9 @@ class LensOperand:
 
         surface1 = optic.surfaces[surface_number]
         surface2 = optic.surfaces[surface_number + 1]
-        semi_apt_1 = surface1.semi_aperture
-        semi_apt_2 = surface2.semi_aperture
-
         # Lazily initialize missing semi-apertures so users do not need to
         # manually call paraxial updates before optimization.
-        if semi_apt_1 is None or semi_apt_2 is None:
+        if surface1.semi_aperture is None or surface2.semi_aperture is None:
             try:
                 optic.updater.update_paraxial()
             except Exception as exc:
@@ -65,8 +73,8 @@ class LensOperand:
                     "semi_apertures explicitly."
                 ) from exc
 
-            semi_apt_1 = surface1.semi_aperture
-            semi_apt_2 = surface2.semi_aperture
+        semi_apt_1 = LensOperand._current_semi_aperture(optic, surface_number)
+        semi_apt_2 = LensOperand._current_semi_aperture(optic, surface_number + 1)
 
         if semi_apt_1 is None or semi_apt_2 is None:
             raise ValueError(
@@ -90,3 +98,21 @@ class LensOperand:
         # array of shape (1,), and the unbatched residuals join the operand
         # values with be.stack, which needs equal shapes.
         return be.ravel(edge_thickness)[0]
+
+    @staticmethod
+    def _current_semi_aperture(optic: Optic, surface_number: int) -> ScalarOrArray:
+        """Returns the semi-aperture of a surface for the lens as it is now.
+
+        Args:
+            optic: The optic object.
+            surface_number: The number of the surface.
+
+        Returns:
+            The value set by hand, or the paraxial beam size. The stored value of
+            a derived semi-aperture is not used: it belongs to the state of the
+            lens at the last paraxial update.
+        """
+        surface = optic.surfaces[surface_number]
+        if surface.semi_aperture_is_derived:
+            return optic.updater.paraxial_semi_apertures()[surface_number]
+        return surface.semi_aperture

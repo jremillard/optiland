@@ -183,8 +183,9 @@ A limit left as ``None`` is not applied. There are also ``max_center_glass``,
 ``max_center_air``, ``max_edge_glass`` and ``max_edge_air`` (keyword-only) to
 treat glass and air differently. The gap from the object and the gap to the
 image are never limited. Edge thickness is measured at the semi-apertures of the two
-surfaces, which Optiland computes from the paraxial trace when they are not
-set; check them with ``lens.info()``.
+surfaces. Where they are not set, Optiland computes them from the paraxial trace
+each time it evaluates the limit, so they follow the beam while the lens changes;
+check them with ``lens.info()``.
 
 ``mode="constraint"`` (default) emits hard constraints for the ``"dls"``
 optimizer. ``mode="penalty"`` emits ordinary operands with ``min_val`` /
