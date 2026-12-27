@@ -14,8 +14,9 @@ from optiland.rays import RealRays
 
 from .utils import assert_allclose
 
-# The last lens surface of a phone lens (US 8,654,242, design 1). Its rim bends
-# back into rays that come from the axis at 30 degrees.
+# Surface 11 of Numerical Example 1 of US 8,654,242 B2, the last lens surface of a
+# phone lens. Its rim bends back into rays that come from the axis at 30 degrees.
+# test_patent_steep_asphere.py traces the whole lens.
 RADIUS, CONIC = 2.216, -13.055
 COEFFICIENTS = [
     0.0,
