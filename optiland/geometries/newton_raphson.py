@@ -28,7 +28,7 @@ from __future__ import annotations
 import contextlib
 import warnings
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
 import optiland.backend as be
@@ -36,6 +36,11 @@ from optiland import _trace_probe
 from optiland.backend._torch import loaded_torch
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries._derivatives import requires_grad_in, reverse_mode_only
+from optiland.geometries._earlier_crossing import (
+    Residual,
+    earlier_crossing,
+    leaves_conic,
+)
 from optiland.geometries.standard import StandardGeometry
 from optiland.utils import machine_eps
 
@@ -676,6 +681,42 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             reached=reached,
         )
 
+    def _residual_dt_at_roots(self, result, rays):
+        """``_surface_residual_dt`` at the roots, from the kept terms if any."""
+        final = result.final
+        if final is None:
+            return self._surface_residual_dt(result.t, rays)
+        if final is _TERMS_AT_THE_ROOTS:
+            # The loop went on with the active rays only and kept no terms.
+            # At the roots, x and y have the bits of the last evaluation of
+            # each ray, so the terms have them too.
+            x = rays.x + result.t * rays.L
+            y = rays.y + result.t * rays.M
+            final = (x, y, self._sag_and_terms(x, y)[1])
+        return _residual_dt_from_slopes(*self._slopes_from_terms(*final), rays)
+
+    def _leave_far_side(self, result, rays, aperture):
+        """Move rays that came out of the surface back to where they went in.
+
+        See :mod:`optiland.geometries._earlier_crossing`. The compiled trace
+        leaves such rays to this method (``_mark_far_side`` in its kernel).
+        """
+        slope = self._residual_dt_at_roots(result, rays)[0]
+        far = be.logical_and(result.t > 0, slope * rays.N > 0)
+        if aperture is not None and bool(be.any(far)):
+            seed = super().distance(rays, aperture=aperture)
+            far = far & ~leaves_conic(seed, rays, self.radius, self.k)
+        if not bool(be.any(far)):
+            return result
+        subset = _RaySubset(*(getattr(rays, name)[far] for name in _RAY_FIELDS))
+        tol = _effective_tolerance(self.tol, result.t)
+        residual = Residual(self._surface_residual, self._surface_residual_dt, tol)
+        new = earlier_crossing(residual, result.t[far], subset, aperture)
+        t = _put(result.t, far, new)
+        return replace(
+            result, t=t, residual=self._surface_residual(t, rays), final=None
+        )
+
     def _iterate_with_sag_and_normal(self, t, rays, tol, budget=None):
         """The Newton-Raphson loop of ``_solve_distance_primal``.
 
@@ -852,20 +893,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             final-root ``dF/dt``.
         """
         t = result.t
-        final = result.final
-        if final is _TERMS_AT_THE_ROOTS:
-            # The loop went on with the active rays only and kept no terms.
-            # At the roots, x and y have the bits of the last evaluation of
-            # each ray, so the terms have them too.
-            x = rays.x + t * rays.L
-            y = rays.y + t * rays.M
-            final = (x, y, self._sag_and_terms(x, y)[1])
-        if final is None:
-            df_dt, scale, nz_regular = self._surface_residual_dt(t, rays)
-        else:
-            x, y, terms = final
-            fx, fy = self._slopes_from_terms(x, y, terms)
-            df_dt, scale, nz_regular = _residual_dt_from_slopes(fx, fy, rays)
+        df_dt, scale, nz_regular = self._residual_dt_at_roots(result, rays)
 
         finite = _all_finite(
             t,
@@ -1096,6 +1124,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
 
         with ctx:
             result = self._solve_distance_primal(rays, aperture=aperture)
+            result = self._leave_far_side(result, rays, aperture)
             state = self._classify_final_roots(result, rays) if use_torch_diff else None
 
         if not use_torch_diff:

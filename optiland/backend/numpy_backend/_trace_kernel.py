@@ -107,7 +107,7 @@ conic and refines it with the Newton-Raphson iteration of
 the asphere and the products i * C_i, the coefficients of d(sag)/d(r**2),
 for Horner's method. The rows of other surfaces are zero. ``seed_stats``
 has one row per surface, with the columns SEED_NAN and SEED_MAX (see
-``_add_seeds``).
+``_add_seeds``), and FAR_SIDE (see ``_mark_far_side``).
 
 ``ray_values`` has one row per material value that differs from ray to ray,
 for example the refractive index of a glass in a bundle of several
@@ -192,7 +192,8 @@ FLOAT_COLUMNS = 33
 # Columns of ``seed_stats``.
 SEED_NAN = 0
 SEED_MAX = 1
-SEED_COLUMNS = 2
+FAR_SIDE = 2
+SEED_COLUMNS = 3
 
 # Rows of ``work``, the buffers of the Newton-Raphson iteration of a block.
 # _R2 and _ROOT hold r**2 and the conic root of the last ``_asphere_sag``.
@@ -773,6 +774,38 @@ def _asphere_normal(
 
 
 @njit(inline="always", error_model="numpy", cache=True)
+def _mark_far_side(
+    ray: tuple, work: np.ndarray, row: np.ndarray, aperture: int, m: int
+) -> bool:
+    """True if a ray needs ``_leave_far_side``, which only the generic trace has.
+
+    ``ray`` holds the position, direction, distance and normal buffers.
+    """
+    (bx, by, bz), (bL, bM, bN), distance, (bnx, bny, bnz) = ray
+    count = 0
+    for j in range(m):
+        slope = bnx[j] * bL[j] + bny[j] * bM[j] + bnz[j] * bN[j]
+        count += (slope * bN[j] > 0) & (distance[j] > 0)
+    if count == 0 or aperture == NO_APERTURE:
+        return count > 0
+    # leaves_conic, at the seeds that the aperture chose.
+    x, y, z, seed = work[_PX], work[_PY], work[_SAG], work[_T_NEXT]
+    for j in range(m):
+        t = distance[j]
+        x[j], y[j], z[j] = bx[j] - t * bL[j], by[j] - t * bM[j], bz[j] - t * bN[j]
+    _conic_distance_in_aperture((x, y, z), (bL, bM, bN), seed, row, aperture, m)
+    for j in range(m):
+        t = seed[j]
+        axial = row[ONE_PLUS_K] * (z[j] + t * bN[j]) - row[RADIUS]
+        along = (x[j] + t * bL[j]) * bL[j] + (y[j] + t * bM[j]) * bM[j] + axial * bN[j]
+        slope = bnx[j] * bL[j] + bny[j] * bM[j] + bnz[j] * bN[j]
+        far = slope * bN[j] > 0 and distance[j] > 0
+        if far and not along * row[RADIUS] * bN[j] > 0:
+            return True
+    return False
+
+
+@njit(inline="always", error_model="numpy", cache=True)
 def _add_seeds(distance: np.ndarray, seed_stats: np.ndarray, m: int) -> None:
     """Add the seeds of a block to the seed summary of the surface.
 
@@ -1259,6 +1292,9 @@ def _trace_blocks(
                     # Also without coefficients: EvenAsphere.surface_normal never
                     # flips nz past the widest point, and _conic_normal does.
                     _asphere_normal(position, normal, work, row, dcoef[s], n_coef, m)
+                    ray = (position, direction, bdist, normal)
+                    if _mark_far_side(ray, work, row, aperture, m):
+                        seed_stats[s, FAR_SIDE] = 1.0
                 else:
                     _conic_normal(position, normal, row, m)
                 # RefractiveReflectiveModel.interact_real_rays.
@@ -1325,11 +1361,10 @@ def trace_plan(
             before that surface.
         clipped: One row per aperture. Row CLIP_ROW of a surface receives
             True for each ray that its aperture clips.
-        seed_stats: One row per surface, with the columns SEED_NAN and
-            SEED_MAX. The kernel adds the seeds of each even asphere to its
-            row and never resets a row, so a row accumulates over the blocks
-            and over calls. The caller fills the table with zeros. Without
-            an asphere, a table without rows.
+        seed_stats: One row per surface, with the columns SEED_NAN,
+            SEED_MAX and FAR_SIDE. The kernel never resets the row of an even
+            asphere, so it accumulates over the blocks and over calls. The
+            caller fills the table with zeros. No rows without an asphere.
         rays_out: Receive x, y, z, L, M, N, i and opd after the last surface,
             then L0, M0 and N0: the direction of each ray before the last
             refraction or reflection, in the local frame of that surface.

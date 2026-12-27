@@ -325,8 +325,8 @@ A trace with a plan has four steps:
    step, the propagation past the image surface (see below).
 2. Only if a surface is an even asphere: ``_floor_applies`` checks the
    tolerance of its Newton-Raphson iteration (see "Even aspheres" below).
-   If the generic code would raise the tolerance, ``trace_with_plan``
-   returns False.
+   If the generic code would raise the tolerance, or if a ray came out of
+   the surface instead of into it, ``trace_with_plan`` returns False.
 3. Only if a medium absorbs: the kernel writes the exponent
    ``-alpha * t * 1e3`` of each ray in each absorbing medium, with the
    absorption coefficient of the medium or of the ray, and the clip mask of
@@ -597,6 +597,12 @@ It is above ``tol`` only if a seed is above ``tol / (8 * eps)``: about
 5.6e4 mm for the default ``tol = 1e-10``, and 563 mm for ``tol = 1e-12``.
 Then ``trace_with_plan`` returns False and the generic trace runs, so such
 a trace pays for both traces.
+
+The same happens if a ray ends where it comes out of an asphere. The rim of a
+steep asphere can bend back into the rays, and the iteration can end at that
+second crossing. ``_mark_far_side`` finds these rays from the normal, and
+only the generic solve moves them back to where they went in
+(``optiland.geometries._earlier_crossing``).
 
 Rules for compiled code
 ~~~~~~~~~~~~~~~~~~~~~~~
