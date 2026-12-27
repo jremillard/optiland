@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import matplotlib
+import numpy as np
 import pytest
 
 matplotlib.use("Agg")  # ensure non-interactive backend for testing
@@ -94,6 +95,38 @@ class TestGeometricMTF:
         freq = be.to_numpy(m.freq)
         assert freq[0] == 0
         assert freq[-1] == pytest.approx(1 / (0.55e-3 * 8))
+
+    @pytest.mark.parametrize("image_distance", [150.0, 200.0, 400.0])
+    def test_cutoff_and_mtf_of_perfect_finite_conjugate_lens(
+        self, set_test_backend, image_distance
+    ):
+        """A perfect lens at finite conjugates has the cutoff ``2 NA / wavelength``
+        of its image cone, and the MTF of a clear circular pupil."""
+        object_distance = 1 / (1 / 100 - 1 / image_distance)
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=object_distance)
+        lens.surfaces.add(
+            index=1,
+            surface_type="paraxial",
+            f=100,
+            thickness=image_distance,
+            is_stop=True,
+        )
+        lens.surfaces.add(index=2)
+        lens.set_aperture(aperture_type="EPD", value=10)
+        lens.fields.set_type(field_type="object_height")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+
+        m = GeometricMTF(lens, num_rays=20, num_points=33)
+
+        cutoff = 2 * np.sin(np.arctan(5 / image_distance)) / 0.55e-3
+        assert be.to_numpy(m.cutoff_freq) == pytest.approx(cutoff, rel=1e-5)
+        u = np.linspace(0, 1, 33)
+        expected = 2 / np.pi * (np.arccos(u) - u * np.sqrt(1 - u**2))
+        # Rays of a perfect lens meet in a point, so only diffraction is left.
+        for mtf in m.mtf[0]:
+            np.testing.assert_allclose(be.to_numpy(mtf), expected, atol=2e-3)
 
 
 class TestFFTMTF:
