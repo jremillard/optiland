@@ -270,13 +270,14 @@ def test_object_semi_aperture_and_mirror_thickness_survive_save_and_load(
 
 
 def _reload(lens, tmp_path, *, older_file=False):
-    """Save a lens and load it, optionally as a file without surface types."""
+    """Save a lens and load it, optionally as a file of an earlier version."""
     filepath = tmp_path / "lens.json"
     save_optiland_file(lens, filepath)
     if older_file:
         data = json.loads(filepath.read_text(encoding="utf-8"))
         for surface in data["surface_group"]["surfaces"]:
             surface.pop("surface_type", None)
+            surface["geometry"].pop("normalization_mode", None)
         filepath.write_text(json.dumps(data), encoding="utf-8")
     return load_optiland_file(filepath)
 
@@ -351,18 +352,17 @@ def test_surface_type_survives_save_and_load(
     assert loaded.surfaces[1].surface_type == surface["surface_type"]
 
 
-@pytest.mark.parametrize("older_file", [False, True])
-def test_update_keeps_the_shape_of_a_reloaded_zernike_surface(
-    set_test_backend, tmp_path, older_file
+def test_update_keeps_the_shape_of_a_zernike_surface_from_an_older_file(
+    set_test_backend, tmp_path
 ):
-    # A file holds the normalization radius as a number, so it is a fixed value
-    # after loading: the update that a Zernike surface asks for must keep it.
+    # An older file holds the normalization radius as a number only, so it is a
+    # fixed value after loading: the update that the surface asks for must keep it.
     lens = _single_surface_lens(
         surface_type="zernike", radius=50, coefficients=[0, 0, 0, 0, 1e-3]
     )
     lens.updater.update()
     sag = lens.surfaces[1].geometry.sag(3.0, 4.0)
-    loaded = _reload(lens, tmp_path, older_file=older_file)
+    loaded = _reload(lens, tmp_path, older_file=True)
     loaded.set_aperture("EPD", 20)
     loaded.updater.update()
     assert_allclose(loaded.surfaces[1].geometry.sag(3.0, 4.0), sag)

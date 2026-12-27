@@ -570,6 +570,8 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
                 "norm_y": self.norm_y,
             },
         )
+        if self.normalization_mode == "auto":
+            geometry_dict["normalization_mode"] = "auto"
 
         return geometry_dict
 
@@ -593,7 +595,7 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
 
         cs = CoordinateSystem.from_dict(data["cs"])
 
-        return cls(
+        geometry = cls(
             cs,
             data["radius"],
             data.get("conic", 0.0),
@@ -603,3 +605,6 @@ class ChebyshevPolynomialGeometry(NewtonRaphsonGeometry):
             data.get("norm_x", 1),
             data.get("norm_y", 1),
         )
+        # Files of earlier versions do not tell that the norms were automatic.
+        geometry.normalization_mode = data.get("normalization_mode", "manual")
+        return geometry
