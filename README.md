@@ -223,7 +223,8 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 
 ### Optimization & Algorithms
 - [x] **Global Optimization** (differential evolution, dual annealing, SHGO, basin hopping)
-  - [ ] Additional global strategies (genetic algorithms, etc.)
+  - [ ] Additional global strategies
+    - [x] Genetic algorithm
 - [ ] **Generative starting-point generator** (flow-matching model that proposes initial designs from specs)
 - [ ] **End-to-end computational imaging examples** (lens and reconstruction network)
 
