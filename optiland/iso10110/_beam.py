@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -30,10 +31,17 @@ def beam_semi_diameters(optic: Optic) -> NDArray[np.floating]:
     """Return the height of the outermost ray on each surface over all fields.
 
     Real rays are traced because paraxial heights are far off in wide-angle lenses.
+    Without a field type, only the on-axis beam is known.
     """
+    # Tracing records the rays on the surfaces, where the caller's own may be
+    optic = copy.deepcopy(optic)
+    fields = optic.fields.get_field_coords()
+    if optic.fields.field_definition is None:
+        optic.fields.set_type("angle")
+        fields = [(0.0, 0.0)]
     placements = [surface_placement(surface) for surface in optic.surfaces]
     size = np.zeros(len(placements))
-    for field in optic.fields.get_field_coords():
+    for field in fields:
         for wavelength in optic.wavelengths.get_wavelengths():
             optic.trace(*field, wavelength, num_rays=6, distribution="hexapolar")
             recorded = (optic.surfaces.x, optic.surfaces.y, optic.surfaces.z)
