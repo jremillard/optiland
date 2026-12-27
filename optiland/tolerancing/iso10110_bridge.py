@@ -8,7 +8,8 @@ Field mapping, drawing to tolerance (surface numbers are the optic's):
 
 - ``SurfaceSpec.r_tolerance`` (mm) to ``"radius"``, in lens units (mm).
   ``"±a"`` or a bare number ``a`` gives ``[-a, +a]``; ``"+a/-b"`` gives
-  ``[-b, +a]``. Flat surfaces are skipped.
+  ``[-b, +a]``. Both limits may have the same sign, as in ``"+a/+b"``.
+  Flat surfaces are skipped.
 - ``3/ A(B/C)`` (ISO 10110-5): ``sag_tolerance`` (A) to ``"fringes"``,
   ``irregularity`` (B) to ``"irregularity"`` with ``kind="B"`` and
   ``rotationally_symmetric`` (C) to ``"irregularity"`` with ``kind="C"``,
@@ -72,14 +73,20 @@ _ARCMIN_PER_DEGREE = 60.0
 
 def _limits(tol: str | float) -> tuple[float, float]:
     """Return ``(minus, plus)`` of a drawing tolerance: ``"±a"``, ``a`` or
-    ``"+a/-b"``."""
+    ``"+a/-b"``.
+
+    A signed limit keeps its sign. A second limit without a sign is negative, as
+    it is on the drawing.
+    """
     s = str(tol).strip().replace("−", "-").replace("+-", "±")
     if s.startswith("±"):
         a = abs(float(s[1:]))
         return -a, a
     if "/" in s:
-        hi, lo = s.split("/", 1)
-        return -abs(float(lo)), abs(float(hi))
+        first, second = (part.strip() for part in s.split("/", 1))
+        sign = 1.0 if second.startswith("+") else -1.0
+        minus, plus = sorted((float(first), sign * abs(float(second))))
+        return minus, plus
     a = abs(float(s))
     return -a, a
 

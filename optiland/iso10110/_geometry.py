@@ -188,6 +188,12 @@ def _surf_r(surface) -> float:
         return math.inf
 
 
+def _signed_lower(lower: str, minus: str) -> str:
+    """Return the lower limit with its sign; one without a sign is negative."""
+    lower = lower.strip()
+    return lower if lower.startswith("+") else minus + lower.lstrip("-\u2212")
+
+
 def _parse_tol(tol) -> tuple[str, str]:
     """Return (hi_str, lo_str) from a tolerance specification."""
     MINUS = "\u2212"
@@ -199,8 +205,7 @@ def _parse_tol(tol) -> tuple[str, str]:
         return f"+{v}", f"{MINUS}{v}"
     if "/" in s:
         hi, lo = s.split("/", 1)
-        lo = lo.strip().lstrip("-")
-        return hi.strip(), f"{MINUS}{lo}"
+        return hi.strip(), _signed_lower(lo, MINUS)
     try:
         v = abs(float(s))
         return f"+{v:.3f}", f"{MINUS}{v:.3f}"
@@ -218,8 +223,7 @@ def _tol_math(tol) -> str:
         return f"^{{+{v}}}_{{-{v}}}"
     if "/" in s:
         hi, lo = s.split("/", 1)
-        lo = lo.strip().lstrip("-\u2212")
-        return f"^{{{hi.strip()}}}_{{-{lo}}}"
+        return f"^{{{hi.strip()}}}_{{{_signed_lower(lo, '-')}}}"
     try:
         v = abs(float(s))
         return f"^{{+{v:.3f}}}_{{-{v:.3f}}}"

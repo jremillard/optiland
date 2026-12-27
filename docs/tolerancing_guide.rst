@@ -624,7 +624,8 @@ ISO 10110 drawings
    * - Drawing field
      - Tolerance
    * - ``r_tolerance`` (``±a``, ``a`` or ``+a/-b``, mm)
-     - ``"radius"``. Flat surfaces are skipped.
+     - ``"radius"``. Both limits may have the same sign (``+a/+b``). Flat
+       surfaces are skipped.
    * - ``3/A(B/C)``: ``sag_tolerance`` (A), ``irregularity`` (B),
        ``rotationally_symmetric`` (C)
      - ``"fringes"``, ``"irregularity"`` kind B, ``"irregularity"`` kind C,
