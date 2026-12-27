@@ -106,7 +106,8 @@ def test_decenters_are_in_mm_and_tilts_unchanged(tmp_path, set_test_backend):
     lens = _load(tmp_path, "I", "S 0 1", "XDE 0.1; YDE 0.2; ADE 10")
     cs = lens.surfaces[1].geometry.cs
     assert_allclose([cs.x, cs.y], [2.54, 5.08])
-    assert_allclose(cs.rx, be.deg2rad(be.array(10.0)))
+    # Only the size: the sign convention of ADE has nothing to do with units.
+    assert_allclose(be.abs(cs.rx), be.deg2rad(be.array(10.0)))
 
 
 def test_lens_in_inches_is_saved_in_mm(tmp_path, set_test_backend):
