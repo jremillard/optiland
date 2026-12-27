@@ -28,9 +28,18 @@ from dataclasses import dataclass
 from dataclasses import field as _dc_field
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 if TYPE_CHECKING:
+    from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.scene import NSQScene
     from optiland.optic.optic import Optic
+
+
+# How far the faces of one element may be off its axis before the conversion is
+# refused. Wide enough for float32 systems and for poses typed in by hand.
+_MAX_FACE_DECENTER_MM = 1e-4
+_MAX_FACE_TILT = 1e-5
 
 
 class ConversionError(Exception):
@@ -172,7 +181,8 @@ def sequential_to_nonsequential(
     The image surface is converted to an IrradianceDetector. Each sequential
     field is mapped to one NSQ source (CollimatedSource for angle fields,
     PointSource for object-height fields). Consecutive refractive surfaces are
-    grouped into Lens or Doublet compound components.
+    grouped into Lens or Doublet compound components. Elements and the detector
+    keep the position and tilt of their surfaces.
 
     Args:
         optic: Sequential optical system to convert.
@@ -198,7 +208,9 @@ def sequential_to_nonsequential(
     Raises:
         ConversionError: If any surface has an unsupported geometry type
             (coordinate breaks, diffraction gratings, toroids, or lens
-            elements with more than 3 surfaces). Zernike, polynomial,
+            elements with more than 3 surfaces), or if the faces of one lens
+            element are tilted or decentered relative to each other: a Lens or
+            Doublet has a single axis. Zernike, polynomial,
             Chebyshev, B-spline and grid-sag surfaces are converted through
             :class:`~optiland.nonsequential.components.geometry.adapter.SequentialGeometryAdapter`.
 
@@ -470,6 +482,62 @@ def _surface_z(surf) -> float:
         return float(z_gcs)
 
 
+def _surface_cs(surf) -> CoordinateSystem:
+    """Return the position and tilt of a surface, as plain floats.
+
+    Args:
+        surf: Sequential Surface object.
+
+    Returns:
+        A new CoordinateSystem at the surface vertex.
+    """
+    from optiland.nonsequential.components.volume import (  # noqa: PLC0415
+        _detached_cs,
+    )
+
+    return _detached_cs(surf.geometry.cs)
+
+
+def _face_distances(faces: list, indices: list[int]) -> list[float]:
+    """Return the vertex distances of an element's faces from its front face.
+
+    Args:
+        faces: Sequential surfaces of the element, front first.
+        indices: Sequential surface indices matching ``faces``.
+
+    Returns:
+        For each face behind the front one, its distance [mm] along the local
+        z-axis of the front face.
+
+    Raises:
+        ConversionError: If a face is tilted or decentered relative to the
+            front face.
+    """
+    from optiland.nonsequential.components.base import _get_transform  # noqa: PLC0415
+
+    origin, axes = _get_transform(faces[0].geometry.cs)
+    distances = []
+    for face, index in zip(faces[1:], indices[1:], strict=True):
+        vertex, face_axes = _get_transform(face.geometry.cs)
+        *decenter, distance = axes.T @ (vertex - origin)
+        # A roll about the element's axis matters only to a freeform face.
+        first_axis = 2 if _freeform_geometry(face) is None else 0
+        tilt = (face_axes - axes)[:, first_axis:]
+        if (
+            np.max(np.abs(decenter)) > _MAX_FACE_DECENTER_MM
+            or np.max(np.abs(tilt)) > _MAX_FACE_TILT
+        ):
+            raise ConversionError(
+                f"Surface {index} is tilted or decentered relative to surface "
+                f"{indices[0]}, the front of the same lens element. The faces of "
+                "an NSQ lens share one axis, so such an element cannot be "
+                "converted. To move or tilt the whole element, give its faces "
+                "the same tilt and put their vertices on one axis."
+            )
+        distances.append(float(distance))
+    return distances
+
+
 def _surface_radius(surf) -> float:
     """Return the radius of curvature of a surface.
 
@@ -590,11 +658,9 @@ def _add_mirror(scene, optic, surf, elem_idx: int, report: ConversionReport) -> 
         elem_idx: Element index (used for naming).
         report: ConversionReport to record fidelity notes into.
     """
-    from optiland.coordinate_system import CoordinateSystem  # noqa: PLC0415
     from optiland.nonsequential.components.configs import MirrorConfig  # noqa: PLC0415
 
     name = f"M{elem_idx}"
-    z = _surface_z(surf)
     radius = _surface_radius(surf)
     conic = _surface_conic(surf)
     ap_r, ap_estimated = _surface_semi_diameter(surf, optic, elem_idx)
@@ -612,7 +678,7 @@ def _add_mirror(scene, optic, surf, elem_idx: int, report: ConversionReport) -> 
         surface_cfg = SurfaceConfig(geometry=geometry)
         report.freeform_surfaces.append(name)
 
-    cs = CoordinateSystem(z=z)
+    cs = _surface_cs(surf)
     config = MirrorConfig(
         radius=radius,
         reflectance=reflectance,
@@ -675,14 +741,11 @@ def _add_lens(
         elem_indices: Sequential surface indices matching ``element_surfaces``.
         report: ConversionReport to record fidelity notes into.
     """
-    from optiland.coordinate_system import CoordinateSystem  # noqa: PLC0415
     from optiland.nonsequential.components.configs import LensConfig  # noqa: PLC0415
 
     s_front, s_back = element_surfaces
     idx_front, idx_back = elem_indices
-    z_front = _surface_z(s_front)
-    z_back = _surface_z(s_back)
-    thickness = z_back - z_front
+    (thickness,) = _face_distances(element_surfaces, elem_indices)
 
     front_ap, front_estimated = _surface_semi_diameter(s_front, optic, idx_front)
     back_ap, back_estimated = _surface_semi_diameter(s_back, optic, idx_back)
@@ -693,7 +756,7 @@ def _add_lens(
     if back_estimated:
         report.estimated_apertures.append(back_name)
 
-    cs = CoordinateSystem(z=z_front)
+    cs = _surface_cs(s_front)
     config = LensConfig(
         r1=_surface_radius(s_front),
         r2=_surface_radius(s_back),
@@ -752,17 +815,12 @@ def _add_doublet(
         elem_indices: Sequential surface indices matching ``element_surfaces``.
         report: ConversionReport to record fidelity notes into.
     """
-    from optiland.coordinate_system import CoordinateSystem  # noqa: PLC0415
     from optiland.nonsequential.components.configs import DoubletConfig  # noqa: PLC0415
 
     s_front, s_cement, s_back = element_surfaces
     idx_front, idx_cement, idx_back = elem_indices
-    z_front = _surface_z(s_front)
-    z_cement = _surface_z(s_cement)
-    z_back = _surface_z(s_back)
-
-    thickness1 = z_cement - z_front
-    thickness2 = z_back - z_cement
+    thickness1, back_distance = _face_distances(element_surfaces, elem_indices)
+    thickness2 = back_distance - thickness1
 
     front_ap, front_est = _surface_semi_diameter(s_front, optic, idx_front)
     cement_ap, cement_est = _surface_semi_diameter(s_cement, optic, idx_cement)
@@ -781,7 +839,7 @@ def _add_doublet(
 
     ap_r = max(front_ap, cement_ap, back_ap)
 
-    cs = CoordinateSystem(z=z_front)
+    cs = _surface_cs(s_front)
     config = DoubletConfig(
         r1=_surface_radius(s_front),
         r2=_surface_radius(s_cement),
@@ -810,8 +868,6 @@ def _build_spectrum(optic) -> object:
     Returns:
         Spectrum instance.
     """
-    import numpy as np  # noqa: PLC0415
-
     from optiland.nonsequential.sources.base import Spectrum  # noqa: PLC0415
 
     wls_um = [w.value for w in optic.wavelengths.wavelengths]
@@ -901,6 +957,7 @@ def _add_sources(
         ParaxialImageHeightField,
         RealImageHeightField,
     )
+    from optiland.nonsequential.components.base import _get_transform  # noqa: PLC0415
     from optiland.nonsequential.sources.configs import (  # noqa: PLC0415
         CollimatedSourceConfig,
         PointSourceConfig,
@@ -926,6 +983,9 @@ def _add_sources(
                 total_flux=1.0,
                 aperture_radius=epd / 2.0,
             )
+            # The sequential beam follows a decentered first surface.
+            vertex, _ = _get_transform(optic.surfaces[1].geometry.cs)
+            cs.x, cs.y = cs.x + vertex[0], cs.y + vertex[1]
             scene.add_source(f"S{i}", cs, config)
 
         elif isinstance(field_def, ObjectHeightField):
@@ -969,13 +1029,9 @@ def _add_detector(
         detector_height: Semi-height override [mm] or None.
         detector_pixels: (num_pixels_x, num_pixels_y).
     """
-    from optiland.coordinate_system import CoordinateSystem  # noqa: PLC0415
     from optiland.nonsequential.detectors.configs import (  # noqa: PLC0415
         IrradianceDetectorConfig,
     )
-
-    img_surf = optic.image_surface
-    z_img = _surface_z(img_surf)
 
     if detector_width is not None:
         width = detector_width
@@ -994,7 +1050,7 @@ def _add_detector(
     height = detector_height if detector_height is not None else width
     nx, ny = detector_pixels
 
-    cs = CoordinateSystem(z=z_img)
+    cs = _surface_cs(optic.image_surface)
     config = IrradianceDetectorConfig(
         width=width,
         height=height,
