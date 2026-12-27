@@ -126,6 +126,10 @@ its index at the d line (587.6 nm) and its Abbe number, whatever the primary
 wavelength is. A glass without an index at the d, F and C lines, such as an
 infrared-only material, raises ``NotImplementedError``.
 
+A surface that does more than refract or reflect, such as a phase profile, a
+grating or an Abbe lens, raises ``NotImplementedError``. A thin lens is written
+as a ``PARAXIAL`` surface.
+
 A surface aperture with no Zemax record, such as a ``PolygonAperture`` or the
 union of a disc and a rectangle, raises ``NotImplementedError`` and no file is
 written.

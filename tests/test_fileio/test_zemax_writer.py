@@ -918,3 +918,66 @@ class TestModelGlassIndex:
         with pytest.raises(NotImplementedError, match="Surface 1: .*d, F and C"):
             save_zemax_file(self._optic(germanium, 10.6), str(path))
         assert not path.exists()
+
+
+# ---------------------------------------------------------------------------
+# Surfaces that do more than refract or reflect
+# ---------------------------------------------------------------------------
+
+
+class TestInteractionModels:
+    """A surface is never saved as its base shape without its optical power."""
+
+    @staticmethod
+    def _optic(**surface) -> Optic:
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(index=1, thickness=100, is_stop=True, **surface)
+        optic.surfaces.add(index=2)
+        optic.set_aperture("EPD", 4)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0)
+        optic.wavelengths.add(0.55, is_primary=True)
+        return optic
+
+    @staticmethod
+    def _marginal_height(optic: Optic):
+        return optic.trace_generic(0, 0, 0, 1, 0.55).y[0]
+
+    def _assert_refused(self, optic: Optic, tmp_path, match: str) -> None:
+        path = tmp_path / "refused.zmx"
+        with pytest.raises(NotImplementedError, match=match):
+            save_zemax_file(optic, str(path))
+        assert not path.exists()
+
+    @pytest.mark.parametrize("material", ["air", "mirror"])
+    def test_phase_lens_is_refused(self, material, tmp_path, set_test_backend):
+        from optiland.phase import RadialPhaseProfile
+
+        # Phase of a thin lens with f = 100 mm: -pi r^2 / (wavelength f).
+        profile = RadialPhaseProfile([-math.pi / (0.55e-3 * 100)])
+        optic = self._optic(phase_profile=profile, material=material)
+        if material == "air":
+            # A plane without power would leave this ray at y = 2 mm.
+            assert_allclose(self._marginal_height(optic), 0.0, atol=1e-3)
+        self._assert_refused(optic, tmp_path, "Surface 1: interaction type 'phase'")
+
+    def test_abbe_lens_is_refused(self, tmp_path, set_test_backend):
+        optic = self._optic(surface_type="abbe_lens", f=100)
+        self._assert_refused(
+            optic, tmp_path, "Surface 1: interaction type 'abbe_lens'"
+        )
+
+    def test_grating_is_refused(self, tmp_path, set_test_backend):
+        optic = self._optic(
+            surface_type="grating",
+            grating_order=1,
+            grating_period=10.0,
+            groove_orientation_angle=0.0,
+        )
+        self._assert_refused(optic, tmp_path, "Surface 1: .*[Gg]rating")
+
+    def test_thin_lens_is_still_written(self, tmp_path, set_test_backend):
+        path = str(tmp_path / "thin.zmx")
+        save_zemax_file(self._optic(surface_type="paraxial", f=100), path)
+        assert_allclose(self._marginal_height(load_zemax_file(path)), 0.0, atol=1e-9)
