@@ -283,3 +283,74 @@ def test_flip_coating_swaps_its_media(set_test_backend):
     stack = coating.stack
     assert (stack.incident_material, stack.substrate_material) == (glass, air)
     assert coating.jones.stack is stack
+
+
+def _bare_plate(polarization, aperture=None):
+    """A plate of index 1.5 with bare surfaces, lit at 40 degrees in the yz plane."""
+    system = optic.Optic()
+    system.surfaces.add(index=0, thickness=np.inf)
+    system.surfaces.add(
+        index=1,
+        thickness=6,
+        material=materials.IdealMaterial(n=1.5),
+        is_stop=True,
+        coating="fresnel",
+        aperture=aperture,
+    )
+    system.surfaces.add(index=2, thickness=5, coating="fresnel")
+    system.surfaces.add(index=3)
+    system.set_aperture(aperture_type="EPD", value=2)
+    system.fields.set_type("angle")
+    system.fields.add(y=0)
+    system.fields.add(y=40)
+    system.wavelengths.add(0.55, is_primary=True)
+    system.updater.set_polarization(rays.create_polarization(polarization))
+    return system
+
+
+def _plate_transmission(polarization):
+    """Transmission of the plate at 40 degrees, without multiple reflections.
+
+    The light is incident in the yz plane, so H (along x) is s-polarized. Both
+    surfaces transmit the same fraction (Stokes relations).
+    """
+    power = {
+        pol: abs(_fresnel_reference(1.0, 1.5, np.radians(40.0), pol)[1]) ** 4
+        for pol in ("s", "p")
+    }
+    unpolarized = (power["s"] + power["p"]) / 2
+    return {"H": power["s"], "V": power["p"], "unpolarized": unpolarized}[polarization]
+
+
+@pytest.mark.parametrize("polarization", ["H", "V", "unpolarized"])
+def test_trace_generic_includes_the_coating_losses(set_test_backend, polarization):
+    system = _bare_plate(polarization)
+    result = system.trace_generic(0.0, 1.0, 0.0, np.array([0.0, 0.5]), 0.55)
+    expected = _plate_transmission(polarization)
+    assert_allclose(result.i, np.full(2, expected), rtol=1e-9)
+
+    full = system.trace(0.0, 1.0, 0.55, 3, "hexapolar")
+    assert_allclose(full.i, np.full(37, expected), rtol=1e-9)
+
+
+def test_resumed_trace_includes_the_coating_losses(set_test_backend):
+    system = _bare_plate("unpolarized")
+    expected = _plate_transmission("unpolarized")
+    tracer = system.ray_tracer
+    result, snapshot = tracer._trace(0.0, 1.0, 0.0, 0.5, 0.55)
+    assert_allclose(result.i, expected, rtol=1e-9)
+    for start in range(len(snapshot)):
+        resumed = tracer._trace_from(start, snapshot)
+        assert_allclose(resumed.i, expected, rtol=1e-9)
+
+
+def test_trace_generic_of_a_sequence_includes_the_coating_losses(set_test_backend):
+    sequence = _bare_plate("H").add_sequence("direct", steps=[0, 1, 2, 3])
+    result = sequence.trace_generic(0.0, 1.0, 0.0, 0.5, 0.55)
+    assert_allclose(result.i, _plate_transmission("H"), rtol=1e-9)
+
+
+def test_trace_generic_keeps_clipped_polarized_rays_dark(set_test_backend):
+    system = _bare_plate("H", aperture=1.0)
+    result = system.trace_generic(0.0, 1.0, 0.0, np.array([0.2, 1.0]), 0.55)
+    assert_allclose(result.i, [_plate_transmission("H"), 0.0], rtol=1e-9)
