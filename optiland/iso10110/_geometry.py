@@ -596,50 +596,44 @@ class _Geo:
 # ── ISO 10110-11 general tolerance defaults ──────────────────────────────────
 
 
+_ISO10110_11_EDITION = "ISO 10110-11:2016"
+
+# Table 1 of that edition: largest size in mm, then the defaults. Its last
+# column ends at 300 mm and is also used for larger elements.
+_ISO10110_11_KEYS = (
+    "diameter",
+    "thickness",
+    "form_error",
+    "centration",
+    "imperfections",
+    "chamfer",
+)
+_ISO10110_11_TABLE = (
+    (10, "+0/-0.15", 0.1, "3/ 5", "4/ 20\u2032", "5/ 3\u00d70.16", "0.1-0.3"),
+    (30, "+0/-0.15", 0.2, "3/ 5", "4/ 10\u2032", "5/ 5\u00d70.25", "0.3-0.5"),
+    (100, "+0/-0.75", 0.4, "3/ 5 (all Ø30)", "4/ 10\u2032", "5/ 5\u00d70.4", "0.3-0.8"),
+    (
+        300,
+        "+0.2/-1.5",
+        0.8,
+        "3/ 8 (all Ø60)",
+        "4/ 10\u2032",
+        "5/ 5\u00d70.63",
+        "0.8-1.6",
+    ),
+)
+
+
 def _iso10110_11_defaults(element_size: float) -> dict:
-    """Return ISO 10110-11:2019 Table 1 default tolerances for *element_size*.
+    """Return the ISO 10110-11 default tolerances for *element_size*.
 
     Args:
         element_size: Largest dimension of the element in mm.  For lenses this
             is the physical outer diameter; for prisms use the diagonal.
-            ISO 10110-11 §4.1: "The default tolerances are determined by the
-            largest dimension of the element."
     """
-    if element_size <= 10:
-        return dict(
-            diameter=0.1,
-            thickness=0.1,
-            form_error="3/ 5",
-            centration="4/ 3\u2032",
-            imperfections="5/ 2\u00d70.04",
-            chamfer="0.1-0.3",
-        )
-    if element_size <= 30:
-        return dict(
-            diameter=0.1,
-            thickness=0.15,
-            form_error="3/ 5",
-            centration="4/ 3\u2032",
-            imperfections="5/ 2\u00d70.063",
-            chamfer="0.3-0.5",
-        )
-    if element_size <= 100:
-        return dict(
-            diameter=0.2,
-            thickness=0.2,
-            form_error="3/ 5",
-            centration="4/ 5\u2032",
-            imperfections="5/ 3\u00d70.10",
-            chamfer="0.3-0.8",
-        )
-    return dict(
-        diameter=0.5,
-        thickness=0.5,
-        form_error="3/ 10",
-        centration="4/ 5\u2032",
-        imperfections="5/ 5\u00d70.16",
-        chamfer="0.8-1.6",
-    )
+    fitting = (row for row in _ISO10110_11_TABLE if element_size <= row[0])
+    _, *values = next(fitting, _ISO10110_11_TABLE[-1])
+    return dict(zip(_ISO10110_11_KEYS, values, strict=True))
 
 
 # ═══════════════════════════════════════════════════════════════════════════════

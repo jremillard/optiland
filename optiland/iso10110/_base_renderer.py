@@ -18,6 +18,7 @@ import optiland.backend as be
 from optiland.iso10110._dimension import _LinearDimension
 from optiland.iso10110._geometry import (
     _BOT_H,
+    _ISO10110_11_EDITION,
     _LAMBDA_R,
     _SPEC_H,
     _SYM_ARM,
@@ -619,18 +620,17 @@ class _BaseRenderer:
         )
         general_tol = espec.general_tolerances
         if general_tol is None:
-            # ISO 10110-11 §4.1: defaults are based on the largest dimension of
-            # the element — for a lens that is its physical outer diameter.
             defs = _iso10110_11_defaults(phys_d)
             general_tol = (
-                f"GENERAL TOL. PER ISO 10110-11\n"
-                f"Ø±{defs['diameter']:.2f}  CT±{defs['thickness']:.2f}  "
-                f"{defs['form_error']}  {defs['centration']}  "
-                f"{defs['imperfections']}"
+                f"GENERAL TOL. PER {_ISO10110_11_EDITION}\n"
+                f"Ø{defs['diameter']}  CT±{defs['thickness']:.2f}  "
+                f"{defs['centration']}\n"
+                f"{defs['form_error']}  {defs['imperfections']}"
             )
         if general_tol:
             self._prim_text(
-                (std_text_cx, cy_r2),
+                # A third line needs room below the units label
+                (std_text_cx, cy_r2 - (1.2 if general_tol.count("\n") > 1 else 0)),
                 general_tol,
                 ha="center",
                 va="center",

@@ -1463,7 +1463,7 @@ class TestGeneralToleranceNote:
         return list(doc.modelspace().query("TEXT"))
 
     def test_default_note_unchanged(self, tmp_path):
-        """With the field unset, today's built-in two-line note is drawn."""
+        """With the field unset, the built-in three-line note is drawn."""
         from optiland.iso10110 import DrawingSpec
 
         spec = DrawingSpec(_make_singlet())
@@ -1471,16 +1471,17 @@ class TestGeneralToleranceNote:
             t for t in self._mpl_texts(spec) if t.startswith("GENERAL TOL")
         ]
         assert len(notes) == 1
-        header, values = notes[0].split("\n")
-        assert header == "GENERAL TOL. PER ISO 10110-11"
-        assert values.startswith("Ø±") and "CT±" in values
+        header, sizes, codes = notes[0].split("\n")
+        assert header == "GENERAL TOL. PER ISO 10110-11:2016"
+        assert sizes.startswith("Ø+0/-") and "CT±" in sizes
+        assert codes.startswith("3/ ") and "5/ " in codes
 
         lines = [
             e.dxf.text
             for e in self._dxf_texts(spec, tmp_path)
-            if e.dxf.text.startswith("GENERAL TOL") or e.dxf.text.startswith("Ø±")
+            if e.dxf.text in notes[0].split("\n")
         ]
-        assert lines == [header, values]
+        assert lines == [header, sizes, codes]
 
     def test_empty_string_omits_note(self, tmp_path):
         """An empty string draws no general-tolerance note at all."""
@@ -3071,11 +3072,12 @@ class TestIso1011Defaults:
         texts = [t.get_text() for ax in fig.axes for t in ax.texts]
         plt.close(fig)
         combined = " ".join(texts)
-        # ≤30 mm category: Ø±0.10  CT±0.15
-        assert "0.10" in combined, (
-            "Expected Ø±0.10 from ISO 10110-11 ≤30 mm category")
-        assert "0.15" in combined, (
-            "Expected CT±0.15 from ISO 10110-11 ≤30 mm category")
+        # ≤30 mm category of the edition named in the note
+        assert (
+            "GENERAL TOL. PER ISO 10110-11:2016\n"
+            "Ø+0/-0.15  CT±0.20  4/ 10\u2032\n"
+            "3/ 5  5/ 5\u00d70.25"
+        ) in combined
 
     def test_default_code_format_includes_space(self):
         """ISO code strings in defaults must use 'code/ value' (space after /) format."""
@@ -3098,19 +3100,19 @@ class TestIso1011Defaults:
         d10  = _iso10110_11_defaults(10.0)
         d10p = _iso10110_11_defaults(10.001)
         assert d10["thickness"]  == 0.10, f"≤10 mm CT should be ±0.10, got {d10['thickness']}"
-        assert d10p["thickness"] == 0.15, f">10 to ≤30 mm CT should be ±0.15, got {d10p['thickness']}"
+        assert d10p["thickness"] == 0.20, f">10 to ≤30 mm CT should be ±0.20, got {d10p['thickness']}"
 
         # Boundary at 30 mm: exactly 30 must be ≤30, 30.001 must be >30 to ≤100
         d30  = _iso10110_11_defaults(30.0)
         d30p = _iso10110_11_defaults(30.001)
-        assert d30["thickness"]  == 0.15, f"≤30 mm CT should be ±0.15, got {d30['thickness']}"
-        assert d30p["thickness"] == 0.20, f">30 to ≤100 mm CT should be ±0.20, got {d30p['thickness']}"
+        assert d30["thickness"]  == 0.20, f"≤30 mm CT should be ±0.20, got {d30['thickness']}"
+        assert d30p["thickness"] == 0.40, f">30 to ≤100 mm CT should be ±0.40, got {d30p['thickness']}"
 
         # Boundary at 100 mm: exactly 100 must be ≤100, 100.001 must be >100
         d100  = _iso10110_11_defaults(100.0)
         d100p = _iso10110_11_defaults(100.001)
-        assert d100["thickness"]  == 0.20, f"≤100 mm CT should be ±0.20, got {d100['thickness']}"
-        assert d100p["thickness"] == 0.50, f">100 mm CT should be ±0.50, got {d100p['thickness']}"
+        assert d100["thickness"]  == 0.40, f"≤100 mm CT should be ±0.40, got {d100['thickness']}"
+        assert d100p["thickness"] == 0.80, f">100 mm CT should be ±0.80, got {d100p['thickness']}"
 
 
 # ---------------------------------------------------------------------------
