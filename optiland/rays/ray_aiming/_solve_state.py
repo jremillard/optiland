@@ -36,6 +36,12 @@ def max_abs_residual(ex: Any, ey: Any) -> float:
     return float(finite.max()) if finite.size else float("inf")
 
 
+def is_mirrored(jacobian: tuple) -> np.ndarray:
+    """Mask of the rays whose Jacobian ``(J11, J12, J21, J22)`` mirrors the stop."""
+    J11, J12, J21, J22 = (be.to_numpy(entry).reshape(-1) for entry in jacobian)
+    return J11 * J22 < J12 * J21
+
+
 @dataclass(frozen=True)
 class StopTarget:
     """The problem of one solve: the stop points to hit, and how.
@@ -237,6 +243,7 @@ class SolveState:
             fallback_used=self.fallback_used,
             jacobian_refreshes=self.jacobian_refreshes,
             converged_mask=converged_mask,
+            mirrored_mask=is_mirrored(self.jacobian),
         )
         launch = self.bound.launch(self.xi, self.eta)
         return *launch, converged, self.had_initial_nan, report

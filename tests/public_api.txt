@@ -3490,13 +3490,14 @@ optiland.rays.ray_aiming.parameterization.LaunchParameterization.for_optic: clas
 optiland.rays.ray_aiming.parameterization.LaunchParameterization.is_infinite: field
 optiland.rays.ray_aiming.parameterization.LaunchParameterization.u: field
 optiland.rays.ray_aiming.parameterization.LaunchParameterization.v: field
-optiland.rays.ray_aiming.parameterization.SolveReport: class() dataclass(frozen=True) [seed_residual, final_residual, converged, iterations, num_rays, num_converged, fallback_used, jacobian_refreshes, converged_mask]
+optiland.rays.ray_aiming.parameterization.SolveReport: class() dataclass(frozen=True) [seed_residual, final_residual, converged, iterations, num_rays, num_converged, fallback_used, jacobian_refreshes, converged_mask, mirrored_mask]
 optiland.rays.ray_aiming.parameterization.SolveReport.converged: field
 optiland.rays.ray_aiming.parameterization.SolveReport.converged_mask: field = field(default=None, compare=False, repr=False)
 optiland.rays.ray_aiming.parameterization.SolveReport.fallback_used: field = False
 optiland.rays.ray_aiming.parameterization.SolveReport.final_residual: field
 optiland.rays.ray_aiming.parameterization.SolveReport.iterations: field
 optiland.rays.ray_aiming.parameterization.SolveReport.jacobian_refreshes: field = 0
+optiland.rays.ray_aiming.parameterization.SolveReport.mirrored_mask: field = field(default=None, compare=False, repr=False)
 optiland.rays.ray_aiming.parameterization.SolveReport.num_converged: field
 optiland.rays.ray_aiming.parameterization.SolveReport.num_rays: field
 optiland.rays.ray_aiming.parameterization.SolveReport.seed_residual: field
