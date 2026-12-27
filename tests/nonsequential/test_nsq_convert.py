@@ -405,6 +405,87 @@ def test_roll_of_a_round_face_is_accepted():
     assert scene.component_registry.get("L1")._config.thickness == 5.0
 
 
+def _use_angle_field(optic, x_deg, y_deg):
+    """Replace the fields of ``optic`` by one angle field."""
+    optic.fields.fields.clear()
+    optic.fields.set_type("angle")
+    optic.fields.add(x=x_deg, y=y_deg)
+    return optic
+
+
+@pytest.mark.parametrize("angles", [(0.0, 0.0), (0.0, 3.0), (-2.0, 0.0), (2.0, 3.0)])
+def test_angle_field_with_finite_object_is_a_point_source(set_test_backend, angles):
+    """The source is where the chief ray of that angle leaves the object plane.
+
+    The stop is the first surface, at the origin, so an angle ``a`` belongs to the
+    height ``-200 tan(a)`` in the object plane at z = -200 mm.
+    """
+    from optiland.nonsequential.sources.point import PointSource
+
+    optic = _use_angle_field(_thin_lens_at_2f((0.0, 0.0)), *angles)
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(optic)
+    source = scene.sources[0]
+    assert isinstance(source, PointSource)
+    position, axis = (
+        [be.to_numpy(v).item() for v in vector] for vector in source.cs.frame_in_gcs
+    )
+    slopes = np.tan(np.radians(angles))
+    assert position == pytest.approx([*(-200.0 * slopes), -200.0])
+    expected = np.array([*slopes, 1.0]) / np.sqrt(1.0 + np.sum(slopes**2))
+    assert axis == pytest.approx(expected, abs=1e-9)
+
+
+def test_angle_field_with_finite_object_is_imaged_to_a_point(set_test_backend):
+    """A thin lens at 2f images the object point at -1x, in focus."""
+    optic = _use_angle_field(_thin_lens_at_2f((0.0, 0.0)), 1.0, 2.0)
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(
+            optic, detector_width=20.0, detector_pixels=(101, 101)
+        )
+    irradiance = scene.trace(num_rays=5000, seed=1).detectors["D1"]
+    weights = be.to_numpy(irradiance.irradiance)
+    centroid, spread = [], []
+    for v in np.meshgrid(irradiance.x_coords, irradiance.y_coords):
+        centroid.append((v * weights).sum() / weights.sum())
+        spread.append(
+            np.sqrt(((v - centroid[-1]) ** 2 * weights).sum() / weights.sum())
+        )
+    expected = 200.0 * np.tan(np.radians([1.0, 2.0]))
+    assert centroid == pytest.approx(list(expected), abs=0.15)
+    # Collimated light would cover the 4 mm pupil here: 1 mm rms in x and y.
+    assert max(spread) < 0.3
+
+
+def test_angle_field_with_a_telecentric_object_is_refused():
+    """There is no chief-ray angle to place the object point with."""
+    optic = _use_angle_field(_thin_lens_at_2f((0.0, 0.0)), 0.0, 2.0)
+    optic.fields.set_telecentric(True)
+    with pytest.raises(ConversionError, match="telecentric"):
+        sequential_to_nonsequential(optic, half_angle_deg=0.5)
+
+
+def test_angle_field_with_finite_object_and_tilted_mirror_still_converts():
+    """The paraxial pupil only seeds the source, as in the sequential trace."""
+    from optiland.optic import Optic
+    from optiland.paraxial_path import ParaxialDomainWarning
+
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=100.0)
+    optic.surfaces.add(
+        index=1, radius=-100.0, rx=0.2, material="mirror", is_stop=True, thickness=0
+    )
+    optic.surfaces.add(index=2, z=-50.0)
+    optic.set_aperture("EPD", 4.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=1.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    with pytest.warns(ParaxialDomainWarning):
+        scene = sequential_to_nonsequential(optic)
+    y = be.to_numpy(scene.sources[0].cs.y).item()
+    assert y == pytest.approx(-100.0 * np.tan(np.radians(1.0)))
+
+
 def test_beam_diameter_override():
     """Passing beam_diameter=5.0 must set aperture_radius = 2.5 on CollimatedSource."""
     optic = _singlet_optic()

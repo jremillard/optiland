@@ -191,10 +191,10 @@ def sequential_to_nonsequential(
     """Convert a sequential Optic to a non-sequential NSQScene.
 
     The image surface is converted to an IrradianceDetector. Each sequential
-    field is mapped to one NSQ source (CollimatedSource for angle fields,
-    PointSource for object-height fields). Consecutive refractive surfaces are
-    grouped into Lens or Doublet compound components. Elements and the detector
-    keep the position and tilt of their surfaces.
+    field is mapped to one NSQ source: a PointSource at the object if that is at
+    a finite distance, a CollimatedSource if it is at infinity. Consecutive
+    refractive surfaces are grouped into Lens or Doublet compound components.
+    Elements and the detector keep the position and tilt of their surfaces.
 
     Args:
         optic: Sequential optical system to convert.
@@ -969,11 +969,16 @@ def _object_space_pupil_z(optic) -> float:
 
     Returns:
         Axial position of the entrance pupil [mm]; ``inf`` for an object-space
-        telecentric system.
+        telecentric system. For geometries outside the paraxial domain, such as
+        a tilted powered mirror, it is approximate, with a warning, as in the
+        sequential trace.
     """
+    from optiland.paraxial_path import paraxial_seed_scope  # noqa: PLC0415
+
     if optic.fields.telecentric:
         return math.inf
-    return as_float(optic.paraxial.entrance_pupil_axial_position())
+    with paraxial_seed_scope():
+        return as_float(optic.paraxial.entrance_pupil_axial_position())
 
 
 def _point_source_cs(x_height: float, y_height: float, obj_z: float, pupil_z: float):
@@ -1001,6 +1006,36 @@ def _point_source_cs(x_height: float, y_height: float, obj_z: float, pupil_z: fl
     return CoordinateSystem(x=x_height, y=y_height, z=obj_z, rx=rx, ry=ry)
 
 
+def _object_point_of_angle(
+    x_angle_deg: float, y_angle_deg: float, obj_z: float, pupil_z: float
+) -> tuple[float, float]:
+    """Return the object heights of an angle field with the object at a finite z.
+
+    The field angle is that of the chief ray, from the object point to the centre
+    of the entrance pupil, as in the sequential engine.
+
+    Args:
+        x_angle_deg: Field angle in the X direction [degrees].
+        y_angle_deg: Field angle in the Y direction [degrees].
+        obj_z: Global z of the object plane [mm].
+        pupil_z: Global z of the entrance pupil [mm].
+
+    Returns:
+        The x and y heights of the object point [mm].
+
+    Raises:
+        ConversionError: If the entrance pupil is at infinity.
+    """
+    if math.isinf(pupil_z):
+        raise ConversionError(
+            "Angle fields do not define an object point in a system that is "
+            "telecentric in object space. Switch to 'object_height' fields."
+        )
+    distance = pupil_z - obj_z
+    x_slope, y_slope = (math.tan(math.radians(a)) for a in (x_angle_deg, y_angle_deg))
+    return -x_slope * distance, -y_slope * distance
+
+
 def _marginal_ray_angle_at_object(optic) -> float:
     """Compute the paraxial marginal-ray half-angle at the object plane.
 
@@ -1010,7 +1045,10 @@ def _marginal_ray_angle_at_object(optic) -> float:
     Returns:
         Half-angle of the marginal ray in degrees.
     """
-    ya, ua = optic.paraxial.marginal_ray()
+    from optiland.paraxial_path import paraxial_seed_scope  # noqa: PLC0415
+
+    with paraxial_seed_scope():
+        _, ua = optic.paraxial.marginal_ray()
     try:
         u0 = float(ua[0].item())
     except AttributeError:
@@ -1057,7 +1095,7 @@ def _add_sources(
     epd = beam_diameter if beam_diameter is not None else float(optic.paraxial.EPD())
 
     for i, field in enumerate(optic.fields.fields):
-        if isinstance(field_def, AngleField):
+        if isinstance(field_def, AngleField) and optic.object_surface.is_infinite:
             cs = _collimated_source_cs(
                 field.y,
                 field.x,
@@ -1075,7 +1113,7 @@ def _add_sources(
             cs.x, cs.y = cs.x + vertex[0], cs.y + vertex[1]
             scene.add_source(f"S{i}", cs, config)
 
-        elif isinstance(field_def, ObjectHeightField):
+        elif isinstance(field_def, AngleField | ObjectHeightField):
             obj_surf = optic.object_surface
             obj_z = _surface_z(obj_surf) if obj_surf is not None else -1e9
 
@@ -1085,7 +1123,11 @@ def _add_sources(
                 else _marginal_ray_angle_at_object(optic)
             )
 
-            cs = _point_source_cs(field.x, field.y, obj_z, _object_space_pupil_z(optic))
+            pupil_z = _object_space_pupil_z(optic)
+            point = (field.x, field.y)
+            if isinstance(field_def, AngleField):
+                point = _object_point_of_angle(*point, obj_z, pupil_z)
+            cs = _point_source_cs(*point, obj_z, pupil_z)
             config = PointSourceConfig(
                 spectrum=spectrum,
                 total_flux=1.0,
