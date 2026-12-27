@@ -70,6 +70,7 @@ class TorchBackend(TracerBackend):
     """
 
     supports_paths = True
+    supports_soft_edges = True
 
     def __init__(
         self,
@@ -283,7 +284,7 @@ class TorchBackend(TracerBackend):
         # any multiplication: the discarded branch of be.where still
         # backpropagates 0 * inf = NaN into the ray directions.
         det_t_safe = be.where(det_first, det_t_min, be.zeros_like(det_t_min))
-        return BounceHits(
+        hits = BounceHits(
             t_min=t_min,
             normals=hit_normals,
             n_geom=hit_n_geom,
@@ -296,6 +297,9 @@ class TorchBackend(TracerBackend):
             any_det_hit=any_det_hit_np,
             det_first_be=det_first,
         )
+        if ctx.intersector.soft_edges is not None:
+            ctx.intersector.soft_edges.apply_weights(rays, hits)
+        return hits
 
     def _attenuate_bulk(
         self, rays: NSQRayBundle, hits: BounceHits, stats: TraceStats

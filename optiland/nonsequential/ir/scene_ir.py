@@ -302,12 +302,20 @@ class SamplingPolicy:
             :func:`optiland.nonsequential.sampling.russian_roulette`).
             Replaces the old biased hard kill below ``min_flux`` on
             both backends.
+        edge_width: Width [mm] of the edges of open surfaces: stops, mirrors
+            and faces that do not belong to a closed body. ``0`` = sharp, with
+            no gradient for the light that an edge lets through or blocks. A
+            positive width blurs the edges and gives that gradient; the width
+            is measured across the surface's own z axis. Choose it small
+            against the features of the scene, but wide enough that many rays
+            meet it.
     """
 
     reflect_prob: float | Literal["fresnel", "auto"] = "fresnel"
     split_depth: int = 0
     split_budget: float = 4.0
     rr_start_flux: float = 1e-3
+    edge_width: float = 0.0
 
 
 @dataclass(frozen=True)

@@ -131,17 +131,24 @@ def ir_requires_grad(ir: SceneIR) -> bool:
     return walk(ir)
 
 
-def _check_paths(backend: TracerBackend, needs_paths: bool) -> list[Unsupported]:
-    if not needs_paths or backend.supports_paths:
-        return []
-    return [Unsupported("paths", "path signatures and path filters are not supported")]
+def _check_features(
+    backend: TracerBackend, scene: NSQScene, needs_paths: bool
+) -> list[Unsupported]:
+    problems = []
+    if needs_paths and not backend.supports_paths:
+        reason = "path signatures and path filters are not supported"
+        problems.append(Unsupported("paths", reason))
+    if scene.sampling_policy.edge_width and not backend.supports_soft_edges:
+        reason = "soft edges are not supported"
+        problems.append(Unsupported("sampling.edge_width", reason))
+    return problems
 
 
 def _check(
-    backend: TracerBackend, ir: SceneIR, requires_grad: bool, needs_paths: bool
+    backend: TracerBackend, scene: NSQScene, ir: SceneIR, needs_paths: bool
 ) -> list[Unsupported]:
     lo, hi = backend.supported_ir_versions
-    problems = _check_paths(backend, needs_paths)
+    problems = _check_features(backend, scene, needs_paths)
     if not lo <= ir.schema_version <= hi:
         problems.append(
             Unsupported(
@@ -150,7 +157,7 @@ def _check(
                 f"range [{lo}, {hi}]",
             )
         )
-    return problems + list(backend.unsupported(ir, requires_grad=requires_grad))
+    return problems + list(backend.unsupported(ir, requires_grad=ir_requires_grad(ir)))
 
 
 def _overrides_check(backend: TracerBackend) -> bool:
@@ -231,9 +238,9 @@ def resolve_backend_with_ir(
         from optiland.nonsequential.ir.lower import lower  # noqa: PLC0415
 
         ir = lower(scene, strict=False)
-        problems = _check(instance, ir, ir_requires_grad(ir), needs_paths)
+        problems = _check(instance, scene, ir, needs_paths)
     else:
-        problems = _check_paths(instance, needs_paths)
+        problems = _check_features(instance, scene, needs_paths)
     label = backend if named else type(instance).__name__
     if problems:
         raise UnsupportedSceneError(label, problems)
@@ -260,7 +267,7 @@ def _resolve_auto(
         key=lambda item: -item[1].priority,
     )
     for name, candidate in candidates:
-        problems = _check(candidate, ir, grad, needs_paths)
+        problems = _check(candidate, scene, ir, needs_paths)
         if not problems:
             skipped_txt = f"; skipped: {'; '.join(skipped)}" if skipped else ""
             return candidate, f"{name} (auto{skipped_txt})", ir

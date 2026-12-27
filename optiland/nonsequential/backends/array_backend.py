@@ -96,6 +96,7 @@ class ArrayBackend(TracerBackend):
     """Abstract base class for array-based tracing backends."""
 
     supports_paths = True
+    supports_soft_edges = True
 
     def _maybe_compact(self, rays: NSQRayBundle) -> NSQRayBundle:
         """Post-bounce hook: optionally compact dead rays from the bundle.
@@ -262,7 +263,7 @@ class ArrayBackend(TracerBackend):
         # before multiplying by a direction: inf * 0 is NaN, which
         # the be.where below discards but not before NumPy warns.
         det_t_safe = np.where(det_first, det_t_min, 0.0)
-        return BounceHits(
+        hits = BounceHits(
             t_min=t_min,
             normals=hit_normals,
             n_geom=hit_n_geom,
@@ -274,6 +275,9 @@ class ArrayBackend(TracerBackend):
             any_comp_hit=any_comp_hit,
             any_det_hit=any_det_hit,
         )
+        if ctx.intersector.soft_edges is not None:
+            ctx.intersector.soft_edges.apply_weights(rays, hits)
+        return hits
 
     def _attenuate_bulk(
         self, rays: NSQRayBundle, hits: BounceHits, stats: TraceStats

@@ -65,9 +65,11 @@ from optiland.nonsequential.components.geometry.analytic.sphere import (
 if TYPE_CHECKING:
     from collections.abc import Hashable, Sequence
 
+    from optiland.nonsequential.backends._soft_edges import SoftEdges
     from optiland.nonsequential.components.geometry.base import ComponentGeometry
     from optiland.nonsequential.ir.scene_ir import SceneIR
     from optiland.nonsequential.ray_bundle import NSQRayBundle
+    from optiland.nonsequential.rng import NSQRng
 
 # Bounding spheres are padded by this relative and absolute margin [mm], far
 # above the rounding error of any hit point, so culling never drops a pair
@@ -833,6 +835,7 @@ class SceneIntersector:
 
     Attributes:
         components: The scene's components, in IR primitive order.
+        soft_edges: The scene's soft edges, or None if all are sharp.
     """
 
     def __init__(
@@ -840,6 +843,7 @@ class SceneIntersector:
         components: Sequence[BaseComponent],
         kinds: Sequence[str | None],
         transforms: Sequence[tuple[np.ndarray, np.ndarray]],
+        soft_edges: SoftEdges | None = None,
     ) -> None:
         """Group the primitives and cache their transforms and parameters.
 
@@ -849,7 +853,9 @@ class SceneIntersector:
                 fallback path).
             transforms: Cached ``(translation, rotation)`` local-to-global
                 transform of each component.
+            soft_edges: The scene's soft edges, or None if all are sharp.
         """
+        self.soft_edges = soft_edges
         self.components = list(components)
         self._transforms = list(transforms)
         members: dict[tuple[str, Hashable], list[int]] = {}
@@ -857,6 +863,8 @@ class SceneIntersector:
         for i, comp in enumerate(self.components):
             kernel = batched_kernel(kinds[i]) if kinds[i] is not None else None
             key = None
+            if soft_edges is not None and i in soft_edges:
+                kernel = None
             if kernel is not None and type(comp).intersect is BaseComponent.intersect:
                 key = kernel.group_key(comp.geometry)
             if key is None:
@@ -881,7 +889,10 @@ class SceneIntersector:
 
     @classmethod
     def from_ir(
-        cls, ir: SceneIR, components: Sequence[BaseComponent]
+        cls,
+        ir: SceneIR,
+        components: Sequence[BaseComponent],
+        soft_edges: SoftEdges | None = None,
     ) -> SceneIntersector:
         """Build from a lowered scene: kinds and transforms come from the IR.
 
@@ -889,6 +900,7 @@ class SceneIntersector:
             ir: The scene IR (``ir.primitives[i]`` lowered from
                 ``components[i]``).
             components: ``scene.surfaces``.
+            soft_edges: The scene's soft edges, or None if all are sharp.
 
         Returns:
             The intersector.
@@ -898,7 +910,7 @@ class SceneIntersector:
             (np.asarray(p.to_world[:3, 3]), np.asarray(p.to_world[:3, :3]))
             for p in ir.primitives
         ]
-        return cls(components, kinds, transforms)
+        return cls(components, kinds, transforms, soft_edges)
 
     @classmethod
     def from_components(cls, components: Sequence[BaseComponent]) -> SceneIntersector:
@@ -921,11 +933,14 @@ class SceneIntersector:
         transforms = [_get_transform(comp.cs) for comp in components]
         return cls(components, kinds, transforms)
 
-    def intersect(self, rays: NSQRayBundle) -> tuple[Any, Any, np.ndarray, Any]:
+    def intersect(
+        self, rays: NSQRayBundle, rng: NSQRng | None = None
+    ) -> tuple[Any, Any, np.ndarray, Any]:
         """Find each ray's nearest component hit.
 
         Args:
             rays: Current ray bundle.
+            rng: Keyed RNG. Needed only if the scene has soft edges.
 
         Returns:
             ``(t_min, hit_normals, component_indices, hit_n_geom)``, as the
@@ -940,9 +955,13 @@ class SceneIntersector:
             for group in self._groups:
                 group.evaluate(frame, hits)
 
+        if self.soft_edges is not None:
+            self.soft_edges.start_bounce()
         for i in self._fallback:
             comp = self.components[i]
-            if type(comp).intersect is BaseComponent.intersect:
+            if self.soft_edges is not None and i in self.soft_edges:
+                out = self.soft_edges.intersect(i, comp, rays, self._transforms[i], rng)
+            elif type(comp).intersect is BaseComponent.intersect:
                 out = comp._intersect_with_transform(rays, *self._transforms[i])
             else:
                 out = comp.intersect(rays)

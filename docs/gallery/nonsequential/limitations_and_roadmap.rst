@@ -14,7 +14,8 @@ NSQ is part of Optiland since v0.6.3, but it is still marked pre-release: its
 API may change between versions without a deprecation cycle, unlike the rest of
 Optiland. Pin your Optiland version if you build on it. Gradients are correct
 for rays that keep hitting the same refractive and reflective surfaces;
-**visibility gradients are not yet supported** (see Limitations).
+**visibility gradients** are zero unless you give the edges a width (see
+Limitations).
 
 Capability envelope
 --------------------
@@ -92,18 +93,25 @@ Physics coverage, as of this page:
    * - Polarization
      - Not implemented (roadmap item 6).
    * - Visibility gradients
-     - Zero (roadmap item 1). See Limitations below.
+     - With ``SamplingPolicy.edge_width``, for the edges of stops, mirrors and
+       other open surfaces. Zero otherwise (roadmap item 1). See Limitations
+       below.
 
 Limitations
 ------------
 
-1. **Visibility gradients are zero.** This is the biggest physics gap. When a ray
+1. **Visibility gradients are zero by default.** This is the biggest physics gap. When a ray
    silhouette moves across a surface boundary (vignetting, occlusion,
    which-surface-hit), that boundary contributes **no** gradient. The
    detached-sample / attached-weight estimator differentiates interior
    interactions (Fresnel, refraction, dispersion, BSDF lobes, absorption)
    but not the discrete visibility decision. Reparameterization (roadmap #1)
-   closes this gap. A dedicated test
+   closes this gap. Until then, ``scene.sampling_policy =
+   SamplingPolicy(edge_width=0.5)`` blurs the edges of stops, mirrors and other
+   open surfaces over 0.5 mm, and the gradient of that blurred scene is right.
+   Faces of a closed body, the outline of a curved body and the border of a
+   detector keep sharp edges. Positions and tilts of components carry no
+   gradient at all. A dedicated test
    (``tests/nonsequential/test_nsq_geometric_gradients.py``) explicitly
    asserts this behaviour.
 2. **Mesh geometry is forward-only.** Analytic conics
@@ -147,8 +155,8 @@ Ordered by priority. Each item names the seam or reference paper.
 
 1. **Reparameterization for visibility gradients**: warped-area
    reparameterization (Loubet et al. 2019; Bangaru et al. 2020) so
-   silhouette / vignetting / which-surface-hit gradients become correct. Closes
-   the single biggest physics limitation.
+   silhouette / vignetting / which-surface-hit gradients become correct for
+   every edge and without blur. ``edge_width`` covers open surfaces today.
 2. **Optimization integration**: NSQ scenes have their own torch-based
    optimization loop (``NSQOptimizationProblem``, used in :doc:`caustic_freeform`).
    Still open is connecting NSQ to the ``Variable`` / operand system and the optimizers of the
