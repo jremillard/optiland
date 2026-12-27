@@ -253,6 +253,17 @@ def _conic_lines(g, attr: str, symbol: str = "κ") -> list[str]:
     return [f"{symbol} = {value:+.4g}"] if value != 0.0 else []
 
 
+def _power_series_lines(coefficients, step: int) -> list[str]:
+    """Return ``["A<n> = <value>"]`` for the non-zero power series coefficients.
+
+    Args:
+        coefficients: The coefficients in ascending order of power.
+        step: Exponent of the first term and distance between the exponents.
+    """
+    values = [_to_float(c) for c in coefficients]
+    return [f"A{step * i} = {c:+.4e}" for i, c in enumerate(values, 1) if c != 0.0]
+
+
 def _fmt_radius_value(r: float) -> str:
     """Format a radius for the spec table: signed, 3 decimals, or ``∞``."""
     return "∞" if math.isinf(r) else f"{r:+.3f}"
@@ -317,15 +328,8 @@ def _asphere_header(g, r_val, sspec, is_rear, plain_text) -> list[str]:
     lines.extend(_conic_lines(g, "k"))
     # EvenAsphere: C_i * r^{2i}, coefficients[i] -> ISO A_{2(i+1)}
     # OddAsphere:  C_i * r^i,    coefficients[i] -> ISO A_{i+1}
-    is_odd = isinstance(g, OddAsphere)
-    try:
-        for i, ci in enumerate(g.coefficients):
-            c_val = _to_float(ci)
-            if c_val != 0.0:
-                exp = (i + 1) if is_odd else (2 * (i + 1))
-                lines.append(f"A{exp} = {c_val:+.4e}")
-    except AttributeError:
-        pass
+    step = 1 if isinstance(g, OddAsphere) else 2
+    lines.extend(_power_series_lines(getattr(g, "coefficients", ()), step))
     # ISO 10110-12 has no dedicated Forbes notation: show ρmax + non-zero a_m.
     try:
         radial_terms = g.radial_terms
@@ -341,12 +345,17 @@ def _asphere_header(g, r_val, sspec, is_rear, plain_text) -> list[str]:
 
 
 def _toroidal_header(g, r_val, sspec, is_rear, plain_text) -> list[str]:
-    """Toroidal surfaces; one infinite radius makes them cylindrical (CYL)."""
+    """Toroidal surfaces; one infinite radius makes them cylindrical (CYL).
+
+    κ and the coefficients ``A<n>`` (of y^n) describe the y-z profile.
+    """
     r_rot = _to_float(g.R_rot)
     r_yz = _to_float(g.R_yz)
+    # C_i * y^{2(i+1)}, coeffs_poly_y[i] -> A_{2(i+1)}
+    polynomial = _power_series_lines(g.coeffs_poly_y, 2)
     if math.isinf(r_rot):
         if math.isinf(r_yz):
-            return ["CYL", f"R {_fmt_radius_value(r_yz)}"]
+            return ["CYL", f"R {_fmt_radius_value(r_yz)}", *polynomial]
         lines = ["CYL", _radius_line(_fmt_radius_value(r_yz), sspec, plain_text)]
     else:
         lines = [
@@ -354,7 +363,7 @@ def _toroidal_header(g, r_val, sspec, is_rear, plain_text) -> list[str]:
             f"Rx {r_rot:+.3f}",
             f"Ry {_fmt_radius_value(r_yz)}",
         ]
-    return lines + _conic_lines(g, "k_yz")
+    return lines + _conic_lines(g, "k_yz") + polynomial
 
 
 def _biconic_header(g, r_val, sspec, is_rear, plain_text) -> list[str]:
