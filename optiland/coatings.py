@@ -287,6 +287,11 @@ class BaseCoatingPolarized(BaseCoating, ABC):
 
     """
 
+    # Whether the Jones matrix is written for light polarized perpendicular (s)
+    # and parallel (p) to the plane of incidence. The default suits matrices that
+    # build their own basis from the ray directions, as the linear polarizer does.
+    _in_plane_of_incidence = False
+
     @property
     @abstractmethod
     def jones(self) -> BaseJones:
@@ -314,7 +319,8 @@ class BaseCoatingPolarized(BaseCoating, ABC):
         """
         aoi = self._compute_aoi(rays, nx, ny, nz)
         jones = self.jones.calculate_matrix(rays, reflect=True, aoi=aoi)
-        rays.update(jones)
+        normal = (nx, ny, nz) if self._in_plane_of_incidence else None
+        rays.update(jones, normal)
         return rays
 
     def transmit(
@@ -338,7 +344,8 @@ class BaseCoatingPolarized(BaseCoating, ABC):
         """
         aoi = self._compute_aoi(rays, nx, ny, nz)
         jones = self.jones.calculate_matrix(rays, reflect=False, aoi=aoi)
-        rays.update(jones)
+        normal = (nx, ny, nz) if self._in_plane_of_incidence else None
+        rays.update(jones, normal)
         return rays
 
     def to_dict(self) -> dict[str, Any]:  # pragma: no cover
@@ -466,6 +473,8 @@ class FresnelCoating(BaseCoatingPolarized):
             Jones matrices for given ray properties.
 
     """
+
+    _in_plane_of_incidence = True
 
     def __init__(self, material_pre: BaseMaterial, material_post: BaseMaterial):
         self.material_pre = material_pre
@@ -663,6 +672,8 @@ class ThinFilmCoating(BaseCoatingPolarized):
         material_post: Material after the stack (substrate of the stack).
         layers: Optional list of (material, thickness_nm, name) to build the stack.
     """
+
+    _in_plane_of_incidence = True
 
     def __init__(
         self,
