@@ -5,6 +5,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import copy
 import math
 from typing import TYPE_CHECKING
 
@@ -15,6 +16,7 @@ from optiland.prescription.sections.base import BaseSection
 from optiland.surfaces._thickness import current_thickness
 
 if TYPE_CHECKING:
+    from optiland._types import ScalarOrArray
     from optiland.optic.optic import Optic
     from optiland.surfaces.standard_surface import Surface
 
@@ -111,6 +113,9 @@ class SurfaceMaterialTableSection(BaseSection):
     def build(self, optic: Optic) -> Section:
         """Build the Surface Materials table section.
 
+        A semi-diameter that was not set by hand is that of the paraxial beam
+        through the lens as it is now. The optic is not changed.
+
         Args:
             optic: The optical system to describe.
 
@@ -118,13 +123,14 @@ class SurfaceMaterialTableSection(BaseSection):
             Section containing a TableBlock of surface material data.
         """
         surfaces = optic.surfaces.surfaces
+        semi_apertures = _current_semi_apertures(optic)
         rows = []
 
         for i, s in enumerate(surfaces):
             mat_name = _material_name(s)
             nd_str = _nd_str(s)
             vd_str = _vd_str(s)
-            semi_str = _semi_aperture_str(s)
+            semi_str = _semi_aperture_str(semi_apertures[i])
             coat_str = _coating_str(s)
             rows.append([str(i), mat_name, nd_str, vd_str, semi_str, coat_str])
 
@@ -185,11 +191,36 @@ def _vd_str(surface: Surface) -> str:
     return safe_eval(lambda: BaseMaterial._abbe_number(mat), infinity=False)
 
 
-def _semi_aperture_str(surface: Surface) -> str:
-    val = getattr(surface, "semi_aperture", None)
-    if val is None:
+def _current_semi_apertures(optic: Optic) -> list[ScalarOrArray | None]:
+    """Semi-apertures of all surfaces for the lens as it is now.
+
+    A stored value that was derived from the beam belongs to the state of the lens
+    at the last paraxial update, so it is derived again. This is done on a copy,
+    because the update can also change the normalization of a surface shape.
+
+    Args:
+        optic: The optical system to describe.
+
+    Returns:
+        One value per surface, None where it is not known.
+    """
+    work = copy.deepcopy(optic)
+    try:
+        work.updater.update_paraxial()
+    except (ValueError, ArithmeticError, LookupError):
+        # No paraxial beam, for example without an aperture: only the values set
+        # by hand are valid.
+        return [
+            None if s.semi_aperture_is_derived else s.semi_aperture
+            for s in optic.surfaces.surfaces
+        ]
+    return [s.semi_aperture for s in work.surfaces.surfaces]
+
+
+def _semi_aperture_str(value: ScalarOrArray | None) -> str:
+    if value is None:
         return "—"
-    return safe_eval(lambda: val, infinity=False)
+    return safe_eval(lambda: value, infinity=False)
 
 
 def _coating_str(surface: Surface) -> str:

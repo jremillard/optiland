@@ -241,6 +241,78 @@ class TestSurfaceMaterialTableSection:
             assert nd not in ("N/A", "—"), f"Expected nd for glass, got {nd!r}"
 
 
+class TestSemiDiameterColumn:
+    @staticmethod
+    def _lens(field, gap):
+        """A stop, and a flat window of index 1.5 and thickness 6 behind it."""
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        lens.surfaces.add(index=1, thickness=gap, is_stop=True)
+        lens.surfaces.add(index=2, thickness=6, material=IdealMaterial(1.5))
+        lens.surfaces.add(index=3, thickness=20)
+        lens.surfaces.add(index=4)
+        lens.set_aperture("EPD", 10.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.fields.add(y=field)
+        lens.wavelengths.add(0.55, is_primary=True)
+        return lens
+
+    @staticmethod
+    def _column(lens):
+        table = SurfaceMaterialTableSection().build(lens).blocks[0]
+        column = table.headers.index("Semi-Diameter (mm)")
+        return [row[column] for row in table.rows]
+
+    def _values(self, lens):
+        return [float(cell) for cell in self._column(lens)[1:]]
+
+    @staticmethod
+    def _by_hand(field, gap):
+        """Beam radius 5 plus the chief-ray height at every surface."""
+        slope = np.tan(np.radians(field))
+        front = gap * slope
+        back = front + 6 * slope / 1.5
+        return [5.0, 5 + front, 5 + back, 5 + back + 20 * slope]
+
+    def test_new_lens(self, set_test_backend, monkeypatch):
+        # The report cannot format tensors that track gradients.
+        if be.get_backend() == "torch":
+            monkeypatch.setattr(be.grad_mode, "requires_grad", False)
+        lens = self._lens(field=10.0, gap=8.0)
+        assert_allclose(self._values(lens), self._by_hand(10.0, 8.0), atol=1e-4)
+
+    def test_follows_edits_after_a_paraxial_update(self, set_test_backend, monkeypatch):
+        if be.get_backend() == "torch":
+            monkeypatch.setattr(be.grad_mode, "requires_grad", False)
+        lens = self._lens(field=10.0, gap=8.0)
+        lens.updater.update_paraxial()
+        lens.fields.add(y=25.0)
+        lens.updater.set_thickness(12.0, 1)
+        assert_allclose(self._values(lens), self._by_hand(25.0, 12.0), atol=1e-4)
+
+    def test_value_set_by_hand_is_kept(self):
+        lens = self._lens(field=10.0, gap=8.0)
+        lens.surfaces[2].set_semi_aperture(9.25)
+        lens.updater.update_paraxial()
+        lens.fields.add(y=25.0)
+        expected = self._by_hand(25.0, 8.0)
+        expected[1] = 9.25
+        assert_allclose(self._values(lens), expected, atol=1e-4)
+
+    def test_report_does_not_change_the_lens(self):
+        lens = self._lens(field=10.0, gap=8.0)
+        self._column(lens)
+        assert all(surface.semi_aperture is None for surface in lens.surfaces)
+
+    def test_without_a_beam_only_values_set_by_hand_are_shown(self):
+        lens = self._lens(field=10.0, gap=8.0)
+        lens.updater.update_paraxial()
+        lens.surfaces[2].set_semi_aperture(9.25)
+        lens.aperture = None
+        assert self._column(lens) == ["—", "—", "9.2500", "—", "—"]
+
+
 class TestSurfaceMaterialTableAbbeMaterial:
     @pytest.mark.parametrize("kind", ["abbe_material", "abbe_material_e"])
     def test_vd_is_shown_for_abbe_material(self, set_test_backend, monkeypatch, kind):
