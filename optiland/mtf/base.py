@@ -10,11 +10,12 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 import abc
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
+from optiland.analysis.base import ResultsDictMixin, _to_list
 from optiland.psf._polychromatic import reference_index, resolve_spectrum
 from optiland.utils import get_working_FNO, resolve_fields
 
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     from optiland._types import BEArray
 
 
-class BaseMTF(abc.ABC):
+class BaseMTF(ResultsDictMixin, abc.ABC):
     """Base class for MTF computations based on a PSF calculation.
 
     The MTF of several wavelengths is that of the polychromatic PSF, whose weights
@@ -110,6 +111,39 @@ class BaseMTF(abc.ABC):
     def _calculate_psf(self):
         """Calculates and potentially stores the Point Spread Function."""
         pass
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the MTF results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``frequency_tangential``, ``tangential``,
+            ``frequency_sagittal`` and ``sagittal``, each with one list per
+            field. The two frequency axes differ, because the pupil seen from
+            an off-axis image point is not a circle.
+        """
+        return {
+            "frequency_tangential": [_to_list(freq) for freq in self.freq_tang],
+            "tangential": [_to_list(curves[0]) for curves in self.mtf],
+            "frequency_sagittal": [_to_list(freq) for freq in self.freq_sag],
+            "sagittal": [_to_list(curves[1]) for curves in self.mtf],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the MTF results."""
+        return {
+            "frequency_tangential": "cycles/mm",
+            "tangential": "1",
+            "frequency_sagittal": "cycles/mm",
+            "sagittal": "1",
+        }
+
+    def _results_fields(self) -> list[list[float]]:
+        """Return the normalized fields of the MTF curves."""
+        return [_to_list(field) for field in self.resolved_fields]
+
+    def _results_wavelengths(self) -> list[float]:
+        """Return the wavelengths in um that contribute to the MTF."""
+        return [float(value) for value in self._wavelength_values()]
 
     def view(
         self,

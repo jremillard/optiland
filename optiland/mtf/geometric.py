@@ -8,13 +8,13 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
 from optiland.analysis import SpotDiagram
-from optiland.analysis.base import BaseAnalysis
+from optiland.analysis.base import _to_list
 from optiland.psf._polychromatic import resolve_spectrum
 
 from ._polychromatic import (
@@ -85,10 +85,6 @@ class GeometricMTF(SpotDiagram):
 
     """
 
-    # SpotDiagram's results do not describe this analysis.
-    _results_dict = BaseAnalysis._results_dict
-    _results_units = BaseAnalysis._results_units
-
     def __init__(
         self,
         optic: Optic,
@@ -119,6 +115,29 @@ class GeometricMTF(SpotDiagram):
 
         self.freq = be.linspace(0, self.max_freq, num_points)
         self.mtf, self.diff_limited_mtf = self._generate_mtf_data()
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the MTF results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``frequency``, ``tangential`` and ``sagittal``,
+            one list per field, matching ``frequency``, and
+            ``diffraction_limit``, which also matches ``frequency``. The limit
+            is None with ``scale=False``, which does not compute it.
+        """
+        return {
+            "frequency": _to_list(self.freq),
+            "tangential": [_to_list(curves[0]) for curves in self.mtf],
+            "sagittal": [_to_list(curves[1]) for curves in self.mtf],
+            "diffraction_limit": (
+                _to_list(self.diff_limited_mtf) if self.scale else None
+            ),
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the MTF results."""
+        modulation = ("tangential", "sagittal", "diffraction_limit")
+        return {"frequency": "cycles/mm", **dict.fromkeys(modulation, "1")}
 
     def view(
         self,

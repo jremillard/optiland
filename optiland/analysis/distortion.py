@@ -13,9 +13,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 import optiland.backend as be
-from optiland.fields import AngleField
 
-from .base import BaseAnalysis, _to_list
+from .base import BaseAnalysis, _to_list, field_unit
 from .distortion_strategies import DistortionModel, create_distortion_model
 
 if TYPE_CHECKING:
@@ -139,9 +138,7 @@ class Distortion(BaseAnalysis):
 
     def _results_units(self) -> dict[str, str]:
         """Return the units of the distortion results."""
-        definition = self.optic.fields.require_definition()
-        angle = isinstance(definition, AngleField)
-        return {"field": "deg" if angle else "mm", "distortion": "%"}
+        return {"field": field_unit(self.optic), "distortion": "%"}
 
     def _generate_data(self):
         """Generate data for analysis.

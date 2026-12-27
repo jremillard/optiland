@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -19,7 +19,7 @@ import optiland.backend as be
 from optiland.geometries import Plane
 
 from ._plotting import finalize_figure, prepare_axes
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -178,6 +178,33 @@ class RelativeIllumination(BaseAnalysis):
 
         finalize_figure(current_fig, is_gui_embedding, show)
         return current_fig, ax
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``Hy`` (normalized field coordinates), and
+            ``relative_illumination``, ``irradiance`` and ``reliable``, one
+            list per wavelength, matching ``Hy``. ``reliable`` holds booleans.
+        """
+        return {
+            "Hy": _to_list(self.data["Hy"]),
+            "relative_illumination": [
+                _to_list(v) for v in self.data["relative_illumination"]
+            ],
+            "irradiance": [_to_list(v) for v in self.data["irradiance"]],
+            "reliable": [
+                be.to_numpy(v).astype(bool).tolist() for v in self.data["reliable"]
+            ],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {
+            "Hy": "normalized",
+            "relative_illumination": "1",
+            "irradiance": "sr",
+        }
 
     def _generate_data(self) -> dict:
         """Computes the relative illumination for each wavelength.

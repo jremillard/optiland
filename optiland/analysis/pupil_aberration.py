@@ -17,7 +17,7 @@ import numpy as np
 
 import optiland.backend as be
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 
 if TYPE_CHECKING:
     from matplotlib.figure import Figure
@@ -178,6 +178,34 @@ class PupilAberration(BaseAnalysis):
         if show and not is_gui_embedding:
             plt.show()
         return current_fig, axs
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``Px``, ``Py`` (normalized pupil coordinates) and
+            ``aberrations``, indexed as [field][wavelength], where each entry
+            has ``x`` (matching ``Px``) and ``y`` (matching ``Py``). Vignetted
+            rays are None.
+        """
+        return {
+            "Px": _to_list(self.data["Px"]),
+            "Py": _to_list(self.data["Py"]),
+            "aberrations": [
+                [
+                    {
+                        axis: _to_list(self.data[f"{field.coord}"][f"{wp.value}"][axis])
+                        for axis in ("x", "y")
+                    }
+                    for wp in self.wavelengths
+                ]
+                for field in self.fields
+            ],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {"Px": "normalized", "Py": "normalized", "aberrations": "%"}
 
     def _generate_data(self) -> dict[str, Any]:
         """Generate the real pupil aberration data.

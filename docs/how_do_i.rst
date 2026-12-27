@@ -318,8 +318,9 @@ Interoperate with other tools
      - :doc:`gallery/analysis/prescription`
    * - let an AI assistant load a lens and run analyses without code?
      - :ref:`mcp_server`
-   * - get spot, ray fan or distortion results as JSON-ready numbers?
-     - ``SpotDiagram(lens).to_dict()``; also ``RayFan`` and ``Distortion``
+   * - get analysis results as JSON-ready numbers?
+     - ``SpotDiagram(lens).to_dict()``; also the ray fan, distortion, field
+       curvature, RMS against field, MTF and most other curve analyses
 
 ----
 
