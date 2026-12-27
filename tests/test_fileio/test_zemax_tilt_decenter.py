@@ -44,8 +44,11 @@ def _plane(index: int, thickness: str, *extra: str) -> str:
     )
 
 
-def _break(index: int, thickness: str, dx=0.0, dy=0.0, tx=0.0, ty=0.0, tz=0.0) -> str:
-    params = [f"PARM {i} {v}" for i, v in enumerate((dx, dy, tx, ty, tz, 0), start=1)]
+def _break(
+    index: int, thickness: str, dx=0.0, dy=0.0, tx=0.0, ty=0.0, tz=0.0, order=0
+) -> str:
+    values = (dx, dy, tx, ty, tz, order)
+    params = [f"PARM {i} {v}" for i, v in enumerate(values, start=1)]
     return _surf(index, "TYPE COORDBRK", *params, f"DISZ {thickness}")
 
 
@@ -165,21 +168,26 @@ def test_scbd_pickup_or_reverse_after_surface_warns(
     assert f"SCBD status {status}" in messages[0]
 
 
-@pytest.mark.parametrize(
-    "before, after, surface",
-    [
-        ("SCBD 1 1 0 0 -0.37 45 0 0", "SCBD 2 0 0 0 0 -45 0 0", 2),
-        ("SCBD 1 0 0 0 0 45 0 0", "SCBD 2 1 0 0 0 -45 10 0", 3),
-    ],
-)
-def test_scbd_tilt_then_decenter_warns(
-    tmp_path, set_test_backend, before, after, surface
-):
-    messages = _scbd_warnings(_with_scbd(tmp_path, before, after))
+def test_scbd_tilt_then_decenter_is_like_a_coordinate_break(tmp_path, set_test_backend):
+    values = (0.5, -0.37, 45.0, 10.0, 5.0)
+    before = "SCBD 1 1 0 " + " ".join(map(str, values))
+    path = _with_scbd(tmp_path, before, "SCBD 2 0 0 0 0 0 0 0")
+    scbd = load_zemax_file(path)
+    breaks = load_zemax_file(
+        _write(
+            tmp_path,
+            "coordbrk",
+            _plane(0, "INFINITY"),
+            _plane(1, "10", "STOP"),
+            _break(2, "0", *values, order=1),
+            _plane(3, "5", _GLASS),
+            _plane(4, "20"),
+            _plane(5, "0"),
+        )
+    )
 
-    assert len(messages) == 1
-    assert messages[0].startswith(f"Surface {surface}:")
-    assert "SCBD order 1" in messages[0]
+    assert _scbd_warnings(path) == []
+    assert_allclose(_image_points(scbd), _image_points(breaks), atol=1e-9)
 
 
 def test_scbd_line_of_another_kind_warns(tmp_path, set_test_backend):
