@@ -8,9 +8,12 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+import numpy as np
+
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
 
+    from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.components.compound import CompoundComponent
 
 
@@ -56,3 +59,23 @@ class ComponentRenderer3D(ABC):
             renderer: VTK renderer to add actors to.
             theme: Optional theme object.
         """
+
+
+def _revolved_actor(r: np.ndarray, z: np.ndarray, cs: CoordinateSystem):
+    """Revolve a local (r, z) contour about its own axis and place the body.
+
+    Args:
+        r: Distances from the local z axis [mm], shape (N,).
+        z: Local z coordinates [mm], shape (N,).
+        cs: Coordinate system of the component.
+
+    Returns:
+        The VTK actor. Its user matrix holds the placement.
+    """
+    from optiland.visualization.system.utils import (  # noqa: PLC0415
+        _place_actor,
+        revolve_contour,
+    )
+
+    # revolve_contour turns about z, so the placement has to come after it.
+    return _place_actor(revolve_contour(np.zeros_like(r), r, z), cs)
