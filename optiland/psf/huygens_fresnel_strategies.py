@@ -39,6 +39,27 @@ def _require_sphere(data: WavefrontData) -> WavefrontData:
     return data
 
 
+def _moved_to_center(grid: tuple, data: WavefrontData) -> tuple:
+    """Translate one-point image grids to the centre of the reference sphere.
+
+    Without optical path differences the Huygens sum peaks at that centre. It is
+    the vertex of the image surface only if the surface is centred on the image.
+    `WavefrontData` holds the centre as plain floats, so the grids supply the
+    dependence on the image position for automatic differentiation.
+
+    Args:
+        grid (tuple): The global x, y and z of the point, shape ``(1, 1)`` each.
+        data (WavefrontData): Wavefront data with a spherical reference.
+
+    Returns:
+        tuple: The global x, y and z of the centre, shape ``(1, 1)`` each.
+    """
+    return tuple(
+        axis + (center - float(be.to_numpy(axis)[0, 0]))
+        for axis, center in zip(grid, data.reference_center, strict=True)
+    )
+
+
 class HuygensFresnelSummation(ABC):
     """Abstract base class for Huygens-Fresnel summation strategies."""
 

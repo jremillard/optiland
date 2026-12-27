@@ -307,8 +307,11 @@ corrupt.
 Huygens PSF normalization
 -------------------------
 
-The scalar and vectorial Huygens PSF normalize against the full 3-D image
-surface vertex through one shared, gradient-safe construction
+The scalar and vectorial Huygens PSF normalize against the ideal field at the
+3-D center of the reference sphere of the on-axis field, which is its image
+point. The image surface vertex need not be there: moving the vertex within the
+image plane does not change the PSF. The point is built from the vertex
+through one shared, gradient-safe construction
 (:func:`optiland.psf.huygens_fresnel.image_vertex_grid`): the vertex is
 broadcast onto the image grid instead of passed through ``be.full``,
 whose torch implementation extracts a Python scalar and would silently

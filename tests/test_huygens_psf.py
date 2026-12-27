@@ -674,6 +674,46 @@ def _perfect_parabola():
     return optic
 
 
+def _move_image_vertex(optic, dx, dy):
+    """Shift the vertex of a flat image surface within the image plane."""
+    cs = optic.image_surface.geometry.cs
+    cs.x = be.array(dx)
+    cs.y = be.array(dy)
+
+
+@pytest.mark.parametrize("vertex", [(0.0, 0.0), (0.0, 0.003), (-0.02, 0.05)])
+def test_perfect_mirror_has_unit_strehl_for_any_image_vertex(set_test_backend, vertex):
+    """The vertex of a flat detector does not affect the light that falls on it."""
+    optic = _perfect_parabola()
+    _move_image_vertex(optic, *vertex)
+
+    psf = HuygensPSF(optic, (0, 0), 0.55, num_rays=32, image_size=9)
+
+    assert_allclose(psf.strehl_ratio(), 1.0, rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize("strategy", ["chief_ray", "centroid_sphere", "best_fit_sphere"])
+def test_defocused_mirror_has_the_strehl_of_a_defocused_pupil(
+    set_test_backend, strategy
+):
+    """Defocus W waves at the pupil edge gives (sin(pi W) / (pi W))^2 on axis.
+
+    The PSF is that on the image surface, also if the wavefront is measured
+    against a sphere that is centred at the focus. The remaining 4% is the
+    sampling of the round pupil by 32 x 32 rays.
+    """
+    optic = _perfect_parabola()
+    defocus = 0.2  # mm
+    optic.image_surface.geometry.cs.z = be.array(-100 + defocus)
+
+    psf = HuygensPSF(
+        optic, (0, 0), 0.55, num_rays=32, image_size=9, strategy=strategy
+    )
+
+    waves = defocus / (8 * 10**2) / 0.55e-3  # F/10
+    assert_allclose(psf.strehl_ratio(), np.sinc(waves) ** 2, rtol=0.06, atol=0)
+
+
 def _airy_best_fit_scale(psf):
     """Scale s of the analytic Airy pattern 100 * (2 J1(v) / v)^2 that best fits
     the PSF, with v = pi r / (lambda N_w s) and r measured from pixel N // 2.
