@@ -3950,6 +3950,7 @@ optiland.surfaces.factories.surface_factory.SurfaceFactory.__init__: (self, surf
 optiland.surfaces.factories.surface_factory.SurfaceFactory.create_surface: (self, surface_type, comment, index, is_stop, material, **kwargs)
 optiland.surfaces.factories.surface_factory.SurfaceFactory.forced_interaction: classmethod (cls, surface_type)
 optiland.surfaces.factories.surface_factory.SurfaceFactory.register_surface_interaction: classmethod (cls, surface_type, interaction_type, *, overwrite=False)
+optiland.surfaces.factories.surface_factory.infer_surface_type: (surface)
 optiland.surfaces.image_surface.ImageSurface: class(Surface)
 optiland.surfaces.image_surface.ImageSurface.__init__: (self, previous_surface, geometry, material_post, aperture=None)
 optiland.surfaces.object_surface.ObjectSurface: class(Surface)

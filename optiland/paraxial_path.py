@@ -647,8 +647,8 @@ class ParaxialPath:
 def _is_abbe_lens(surface) -> bool:
     """Whether a surface is an Abbe lens.
 
-    The check uses the interaction model, because ``surface_type`` is not
-    restored when a system is loaded from a file.
+    The check uses the interaction model, because ``surface_type`` can be
+    missing on a surface that was not made by the factory.
     """
     model = getattr(surface, "interaction_model", None)
     return getattr(model, "interaction_type", None) == "abbe_lens"

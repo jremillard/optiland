@@ -175,3 +175,102 @@ def test_load_lens_file_with_legacy_material_filename(set_test_backend, tmp_path
         assert getattr(mat_loaded, "name", None) == getattr(mat, "name", None)
         assert_allclose(mat_loaded.n(0.55), mat.n(0.55))
     assert_allclose(loaded.paraxial.f2(), lens.paraxial.f2())
+
+
+def _reload(lens, tmp_path, *, older_file=False):
+    """Save a lens and load it, optionally as a file without surface types."""
+    filepath = tmp_path / "lens.json"
+    save_optiland_file(lens, filepath)
+    if older_file:
+        data = json.loads(filepath.read_text(encoding="utf-8"))
+        for surface in data["surface_group"]["surfaces"]:
+            surface.pop("surface_type", None)
+        filepath.write_text(json.dumps(data), encoding="utf-8")
+    return load_optiland_file(filepath)
+
+
+def _single_surface_lens(**surface):
+    """A stop surface of any type, with collimated light and an image plane."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=30, is_stop=True, **surface)
+    lens.surfaces.add(index=2)
+    lens.set_aperture("EPD", 10)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize("older_file", [False, True])
+def test_reloaded_thin_lenses_keep_their_paraxial_power(
+    set_test_backend, tmp_path, older_file
+):
+    f1, f2, gap = 100.0, 50.0, 30.0
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, surface_type="paraxial", f=f1, thickness=gap, is_stop=True
+    )
+    lens.surfaces.add(index=2, surface_type="paraxial", f=f2, thickness=40)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("imageFNO", 5)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+
+    loaded = _reload(lens, tmp_path, older_file=older_file)
+
+    # Gullstrand's equation for two thin lenses in air.
+    focal_length = 1 / (1 / f1 + 1 / f2 - gap / (f1 * f2))
+    assert_allclose(loaded.paraxial.f2(), focal_length)
+    assert_allclose(loaded.paraxial.EPD(), focal_length / 5)
+    matrix = loaded.paraxial.ray_transfer_matrix(1, 2, 0.55)
+    assert_allclose(matrix[1, 0], -1 / focal_length)
+
+
+@pytest.mark.parametrize("older_file", [False, True])
+def test_reloaded_thin_mirror_keeps_its_paraxial_power(
+    set_test_backend, tmp_path, older_file
+):
+    lens = _single_surface_lens(surface_type="paraxial", f=-60.0, material="mirror")
+    loaded = _reload(lens, tmp_path, older_file=older_file)
+    _, slopes = loaded.paraxial.trace_generic(1.0, 0.0, -1.0, 0.55)
+    assert_allclose(be.abs(slopes[-1, 0]), 1 / 60)
+    assert_allclose(slopes, lens.paraxial.trace_generic(1.0, 0.0, -1.0, 0.55)[1])
+
+
+@pytest.mark.parametrize("older_file", [False, True])
+@pytest.mark.parametrize(
+    "surface",
+    [
+        {"surface_type": "even_asphere", "radius": 50, "coefficients": [0, 1e-6]},
+        {"surface_type": "zernike", "radius": 50, "coefficients": [0, 0, 1e-3]},
+        {"surface_type": "biconic", "radius_x": 50, "radius_y": 40},
+        {"surface_type": "paraxial", "f": 50},
+        {"surface_type": "abbe_lens", "f": 50},
+    ],
+    ids=lambda surface: surface["surface_type"],
+)
+def test_surface_type_survives_save_and_load(
+    set_test_backend, tmp_path, surface, older_file
+):
+    loaded = _reload(_single_surface_lens(**surface), tmp_path, older_file=older_file)
+    assert loaded.surfaces[1].surface_type == surface["surface_type"]
+
+
+@pytest.mark.parametrize("older_file", [False, True])
+def test_update_keeps_the_shape_of_a_reloaded_zernike_surface(
+    set_test_backend, tmp_path, older_file
+):
+    # A file holds the normalization radius as a number, so it is a fixed value
+    # after loading: the update that a Zernike surface asks for must keep it.
+    lens = _single_surface_lens(
+        surface_type="zernike", radius=50, coefficients=[0, 0, 0, 0, 1e-3]
+    )
+    lens.updater.update()
+    sag = lens.surfaces[1].geometry.sag(3.0, 4.0)
+    loaded = _reload(lens, tmp_path, older_file=older_file)
+    loaded.set_aperture("EPD", 20)
+    loaded.updater.update()
+    assert_allclose(loaded.surfaces[1].geometry.sag(3.0, 4.0), sag)

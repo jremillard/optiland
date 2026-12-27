@@ -14,7 +14,10 @@ from optiland.surfaces.factories.geometry_configs import (
     config_registry,
     descriptor_for_type,
 )
-from optiland.surfaces.factories.surface_factory import SurfaceFactory
+from optiland.surfaces.factories.surface_factory import (
+    SurfaceFactory,
+    infer_surface_type,
+)
 
 #: Semi-diameter assumed when the surface has none yet.
 FALLBACK_SEMI_DIAMETER = 10.0
@@ -90,32 +93,6 @@ def interaction_for(new_type: str, current: str) -> str | None:
     if any(SurfaceFactory.forced_interaction(t) == current for t in config_registry):
         return DEFAULT_INTERACTION
     return None
-
-
-def infer_surface_type(surface: Any) -> str | None:
-    """Infer the type key of a surface whose ``surface_type`` was lost.
-
-    The type is not part of the serialized surface, so an undo, a redo or a
-    loaded file brings every surface back with ``surface_type=None``.
-
-    Args:
-        surface: An optiland surface.
-
-    Returns:
-        The type key, or ``None`` for an ordinary standard/plane surface.
-    """
-    model = getattr(surface, "interaction_model", None)
-    interaction = getattr(model, "interaction_type", "")
-    geometry = type(surface.geometry).__name__
-    by_geometry = None
-    for surface_type in config_registry:
-        descriptor = descriptor_for_type(surface_type)
-        if descriptor.by_interaction:
-            if SurfaceFactory.forced_interaction(surface_type) == interaction:
-                return surface_type
-        elif by_geometry is None and geometry in descriptor.geometries:
-            by_geometry = surface_type
-    return by_geometry
 
 
 def ensure_surface_type(surface: Any) -> None:
