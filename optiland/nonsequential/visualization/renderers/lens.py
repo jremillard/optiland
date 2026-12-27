@@ -12,6 +12,7 @@ import numpy as np
 from optiland.nonsequential.visualization.renderers.base import (
     ComponentRenderer2D,
     ComponentRenderer3D,
+    _revolved_actor,
 )
 
 if TYPE_CHECKING:
@@ -238,8 +239,7 @@ class LensRenderer3D(ComponentRenderer3D):
     ) -> None:
         """Add VTK actors for the lens to *renderer*.
 
-        For rotationally symmetric lenses, revolves the 2D YZ cross-section
-        contour using :func:`~optiland.visualization.system.utils.revolve_contour`.
+        The cross-section contour is revolved about the axis of the lens.
 
         Args:
             component: A Lens CompoundComponent.
@@ -251,22 +251,7 @@ class LensRenderer3D(ComponentRenderer3D):
         if not isinstance(component, Lens):
             return
 
-        try:
-            from optiland.visualization.system.utils import (  # noqa: PLC0415
-                revolve_contour,
-            )
-        except ImportError:
-            return
-
         cfg = component._config
-        cs = component._cs
-
-        from optiland.nonsequential.components.base import (
-            _get_transform,  # noqa: PLC0415
-        )
-
-        translation, rot = _get_transform(cs)
-
         back_r = cfg.back_aperture_radius or cfg.front_aperture_radius
         front_r = cfg.front_aperture_radius
         n_pts = 64
@@ -295,16 +280,8 @@ class LensRenderer3D(ComponentRenderer3D):
 
         y_contour = np.concatenate([r_front, y_edge, r_back[::-1], [0.0]])
         z_contour = np.concatenate([z_front, z_edge, z_back[::-1], [0.0]])
-        x_contour = np.zeros_like(y_contour)
 
-        # Transform contour points to global
-        pts_local = np.stack([x_contour, y_contour, z_contour], axis=1)
-        pts_global = pts_local @ rot.T + translation
-        xg = pts_global[:, 0]
-        yg = pts_global[:, 1]
-        zg = pts_global[:, 2]
-
-        actor = revolve_contour(xg, yg, zg)
+        actor = _revolved_actor(y_contour, z_contour, component.coordinate_system)
 
         # Configure material matching Sequential Lens3D
         color = (0.9, 0.9, 1.0)
@@ -337,22 +314,7 @@ class DoubletRenderer3D(ComponentRenderer3D):
         if not isinstance(component, Doublet):
             return
 
-        try:
-            from optiland.visualization.system.utils import (  # noqa: PLC0415
-                revolve_contour,
-            )
-        except ImportError:
-            return
-
         cfg = component._config
-        cs = component._cs
-
-        from optiland.nonsequential.components.base import (
-            _get_transform,  # noqa: PLC0415
-        )
-
-        translation, rot = _get_transform(cs)
-
         r = cfg.aperture_radius
         n_pts = 64
         rs = np.linspace(0.0, r, n_pts)
@@ -369,13 +331,8 @@ class DoubletRenderer3D(ComponentRenderer3D):
         y_c2 = np.concatenate([rs, [r], rs[::-1], [0.0]])
         z_c2 = np.concatenate([z2, [z3[-1]], z3[::-1], [0.0]])
 
-        def build_actor(y_c, z_c):
-            pts_local = np.stack([np.zeros_like(y_c), y_c, z_c], axis=1)
-            pts_global = pts_local @ rot.T + translation
-            return revolve_contour(pts_global[:, 0], pts_global[:, 1], pts_global[:, 2])
-
-        actor1 = build_actor(y_c1, z_c1)
-        actor2 = build_actor(y_c2, z_c2)
+        actor1 = _revolved_actor(y_c1, z_c1, component.coordinate_system)
+        actor2 = _revolved_actor(y_c2, z_c2, component.coordinate_system)
 
         # Style matching Sequential Lens3D
         color = (0.9, 0.9, 1.0)

@@ -364,3 +364,67 @@ def test_optic_viewer_backward_compat():
     assert len(result) == 3
     fig, ax, im = result
     plt.close(fig)
+
+
+# ---------------------------------------------------------------------------
+# NSQViewer3D: placement of the drawn components
+# ---------------------------------------------------------------------------
+
+
+def _drawn_bounds_3d(scene):
+    """Global (xmin, xmax, ymin, ymax, zmin, zmax) of all drawn actors."""
+    vtk = pytest.importorskip("vtk")
+    from optiland.nonsequential.visualization import NSQViewer3D
+
+    renderer = vtk.vtkRenderer()
+    NSQViewer3D(scene)._plot_scene(renderer, num_rays=0)
+    return renderer.ComputeVisiblePropBounds()
+
+
+def _plano_scene(kind, **cs):
+    """A scene with one flat-faced part of radius 10 mm.
+
+    The faces of the lens and of the doublet are 6 mm apart.
+    """
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.nonsequential import (
+        DoubletConfig,
+        LensConfig,
+        MirrorConfig,
+        NSQScene,
+    )
+
+    scene = NSQScene()
+    cs = CoordinateSystem(**cs)
+    if kind == "lens":
+        scene.add_lens("L", cs, LensConfig(0.0, 0.0, 6.0, "N-BK7", 10.0))
+    elif kind == "doublet":
+        config = DoubletConfig(0.0, 0.0, 0.0, 4.0, 2.0, "N-BK7", "N-SF6", 10.0)
+        scene.add_doublet("L", cs, config)
+    else:
+        scene.add_mirror("M", cs, MirrorConfig(0.0, 1.0, aperture_radius=10.0))
+    return scene
+
+
+@pytest.mark.parametrize(
+    "kind, thickness", [("lens", 6.0), ("doublet", 6.0), ("mirror", 0.0)]
+)
+def test_3d_view_draws_components_where_they_are(set_test_backend, kind, thickness):
+    """Extents by hand: a disk of radius 10 mm, on axis, decentered and turned."""
+    centered = _drawn_bounds_3d(_plano_scene(kind, z=20.0))
+    assert centered == pytest.approx((-10, 10, -10, 10, 20, 20 + thickness), abs=5e-3)
+
+    decentered = _drawn_bounds_3d(_plano_scene(kind, x=-5.0, y=30.0, z=20.0))
+    assert decentered == pytest.approx((-15, 5, 20, 40, 20, 20 + thickness), abs=5e-3)
+
+    # A quarter turn about y points the local +z axis along global +x.
+    turned = _drawn_bounds_3d(_plano_scene(kind, x=3.0, z=20.0, ry=np.pi / 2))
+    assert turned == pytest.approx((3, 3 + thickness, -10, 10, 10, 30), abs=5e-3)
+
+
+def test_3d_view_draws_a_fold_mirror_as_a_tilted_disk(set_test_backend):
+    """A flat 20 mm mirror at 45 deg about x is 20 cos(45 deg) long in y and z."""
+    half = 10.0 * np.cos(np.pi / 4)
+    bounds = _drawn_bounds_3d(_plano_scene("mirror", z=50.0, rx=np.pi / 4))
+    expected = (-10, 10, -half, half, 50 - half, 50 + half)
+    assert bounds == pytest.approx(expected, abs=5e-3)

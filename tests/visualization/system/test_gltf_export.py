@@ -7,10 +7,16 @@ import json
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 import vtk
 
-from optiland.nonsequential import sequential_to_nonsequential
+from optiland.coordinate_system import CoordinateSystem
+from optiland.nonsequential import (
+    MirrorConfig,
+    NSQScene,
+    sequential_to_nonsequential,
+)
 from optiland.nonsequential.visualization import NSQViewer3D
 from optiland.samples.objectives import CookeTriplet
 from optiland.visualization.base import BaseViewer3D
@@ -126,3 +132,20 @@ class TestNSQViewer3DGltfExport:
         modes = _modes(_gltf(written))
         assert modes.count(TRIANGLES) > 0
         assert (modes.count(LINES) > 0) is has_lines
+
+    def test_decentered_mirror_is_exported_where_it_is(self, tmp_path):
+        """A flat 20 mm mirror centered at y = 30 mm spans y = 20 to 40 mm."""
+        scene = NSQScene()
+        config = MirrorConfig(radius=0.0, reflectance=1.0, aperture_radius=10.0)
+        scene.add_mirror("M", CoordinateSystem(y=30.0, z=5.0), config)
+        gltf = _gltf(NSQViewer3D(scene).export_gltf(tmp_path / "m", num_rays=0))
+        (node,) = (n for n in gltf["nodes"] if "mesh" in n)
+        (primitive,) = gltf["meshes"][node["mesh"]]["primitives"]
+        accessor = gltf["accessors"][primitive["attributes"]["POSITION"]]
+        # glTF stores matrices by columns, so this is the transpose.
+        matrix = np.reshape(node.get("matrix", np.eye(4)), (4, 4))
+        low, high = (
+            (np.append(accessor[end], 1.0) @ matrix)[:3] for end in ("min", "max")
+        )
+        assert low == pytest.approx([-10.0, 20.0, 5.0], abs=1e-3)
+        assert high == pytest.approx([10.0, 40.0, 5.0], abs=1e-3)
