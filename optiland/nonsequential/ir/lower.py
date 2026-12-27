@@ -520,6 +520,7 @@ def _lower_detector(idx: int, detector: object, resolve_name: NameResolver) -> S
     elif isinstance(detector, FarFieldDetector):
         kind = "far_field"
         params = {
+            "theta_max_deg": detector.theta_max_deg,
             "num_bins_theta": detector.num_bins_theta,
             "num_bins_phi": detector.num_bins_phi,
         }

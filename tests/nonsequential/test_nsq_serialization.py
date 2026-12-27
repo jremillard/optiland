@@ -30,6 +30,13 @@ from optiland.nonsequential import (
     PointSourceConfig,
     Spectrum,
 )
+from optiland.nonsequential.components.geometry.analytic.plane import (
+    FinitePlaneGeometry,
+)
+from optiland.nonsequential.components.geometry.analytic.sphere import SphereGeometry
+from optiland.nonsequential.detectors.far_field import FarFieldDetector
+from optiland.nonsequential.detectors.ray_database import RayDatabaseDetector
+from optiland.nonsequential.detectors.spectral import SpectralDetector
 from optiland.nonsequential.serialization import (
     NSQ_SCHEMA_VERSION,
     scene_from_dict,
@@ -431,3 +438,109 @@ class TestUnsupportedComponentRaisesTypeError:
         with pytest.raises(TypeError) as excinfo:
             scene_to_dict(scene)
         assert "Only Lens, Mirror, and Doublet are supported" in str(excinfo.value)
+
+
+class TestDetectorSettingsRoundTrip:
+    """Every setting of a detector survives, and older files keep the defaults."""
+
+    @staticmethod
+    def _reload(detector, tmp_path, *, drop=()):
+        """Save a scene with a 20 deg point source and one detector, and load it."""
+        scene = NSQScene()
+        scene.add_source(
+            "source",
+            CoordinateSystem(),
+            PointSourceConfig(
+                spectrum=Spectrum.monochromatic(0.55), half_angle_deg=20.0
+            ),
+        )
+        scene.detector_registry.add("detector", detector)
+        path = tmp_path / "scene.json"
+        scene.to_json(path)
+        data = json.loads(path.read_text(encoding="utf-8"))
+        for key in drop:
+            del data["detectors"][0][key]
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return NSQScene.from_json(path)
+
+    def test_far_field_limit_survives(self, tmp_path):
+        detector = FarFieldDetector(CoordinateSystem(z=10), 30.0, 30, 12)
+        loaded = self._reload(detector, tmp_path)
+        pattern = loaded.trace(num_rays=2000, seed=1).detectors["detector"]
+        # Bins of 1 deg up to 30 deg, of which the light of 20 deg fills 20.
+        np.testing.assert_allclose(pattern.theta, np.arange(30) + 0.5)
+        assert np.count_nonzero(np.asarray(pattern.flux).sum(axis=1)) == 20
+
+    def test_far_field_aperture_survives(self, tmp_path):
+        distance, radius = 10.0, 1.0
+        detector = FarFieldDetector(
+            CoordinateSystem(z=distance), 90.0, 90, 12, aperture_radius=radius
+        )
+        loaded = self._reload(detector, tmp_path)
+        pattern = loaded.trace(num_rays=2000, seed=1).detectors["detector"]
+        filled = np.asarray(pattern.flux).sum(axis=1) > 0
+        limit = math.degrees(math.atan(radius / distance))
+        assert pattern.num_rays_hit > 0
+        assert pattern.theta[filled].max() < limit + 0.5
+
+    def test_uneven_wavelength_bins_survive(self, tmp_path):
+        edges = [0.4, 0.5, 0.52, 0.7]
+        detector = SpectralDetector(CoordinateSystem(z=10), 5, 5, 4, 4, edges)
+        loaded = self._reload(detector, tmp_path)
+        bins = loaded.detector_registry.get("detector").wavelength_bins
+        np.testing.assert_array_equal(bins, edges)
+
+    @pytest.mark.parametrize(
+        ("store_rays", "max_rays", "stored"), [(True, 100, 100), (False, None, 0)]
+    )
+    def test_ray_database_storage_survives(
+        self, tmp_path, store_rays, max_rays, stored
+    ):
+        detector = RayDatabaseDetector(
+            CoordinateSystem(z=10),
+            FinitePlaneGeometry(width=50, height=50),
+            store_rays=store_rays,
+            max_rays=max_rays,
+        )
+        loaded = self._reload(detector, tmp_path)
+        database = loaded.trace(num_rays=2000, seed=1).detectors["detector"]
+        assert len(database.x) == stored
+
+    def test_round_ray_database_survives(self, tmp_path):
+        detector = RayDatabaseDetector(
+            CoordinateSystem(z=10), FinitePlaneGeometry(aperture_radius=2.0)
+        )
+        loaded = self._reload(detector, tmp_path)
+        database = loaded.trace(num_rays=2000, seed=1).detectors["detector"]
+        assert len(database.x) > 0
+        assert np.hypot(database.x, database.y).max() <= 2.0
+
+    def test_ray_database_on_another_geometry_is_refused(self, tmp_path):
+        detector = RayDatabaseDetector(CoordinateSystem(z=10), SphereGeometry(5.0))
+        with pytest.raises(TypeError, match="'detector'.*SphereGeometry"):
+            self._reload(detector, tmp_path)
+
+    def test_older_files_load_with_the_defaults(self, tmp_path):
+        far_field = self._reload(
+            FarFieldDetector(CoordinateSystem(z=10), 30.0, 30, 12),
+            tmp_path,
+            drop=("theta_max_deg", "aperture_radius"),
+        ).detector_registry.get("detector")
+        assert far_field.theta_max_deg == 90.0
+        assert far_field.geometry.aperture_radius == 1e6
+
+        spectral = self._reload(
+            SpectralDetector(CoordinateSystem(), 5, 5, 4, 4, [0.4, 0.5, 0.6]),
+            tmp_path,
+            drop=("wavelength_bins",),
+        ).detector_registry.get("detector")
+        np.testing.assert_allclose(spectral.wavelength_bins, [0.4, 0.5, 0.6])
+
+        database = self._reload(
+            RayDatabaseDetector(CoordinateSystem(), FinitePlaneGeometry(5, 6)),
+            tmp_path,
+            drop=("aperture_radius", "store_rays", "max_rays"),
+        ).detector_registry.get("detector")
+        assert database.store_rays
+        assert database.max_rays is None
+        assert (database.geometry.width, database.geometry.height) == (5, 6)

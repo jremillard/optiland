@@ -60,6 +60,7 @@ class FarFieldDetector(BaseDetector):
         """
         geometry = FinitePlaneGeometry(aperture_radius=aperture_radius)
         super().__init__(cs, geometry, name=name, absorb=absorb)
+        self.theta_max_deg = float(theta_max_deg)
         self.num_bins_theta = int(num_bins_theta)
         self.num_bins_phi = int(num_bins_phi)
 
