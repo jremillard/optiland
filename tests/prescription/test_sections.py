@@ -307,6 +307,72 @@ class TestSeidelAberrationSection:
         # 6 real surfaces + 1 Total row
         assert len(tbl.rows) == 7
 
+    def test_coefficients_match_a_hand_trace(self, set_test_backend, monkeypatch):
+        """Color from paraxial F and C traces, spherical from Welford's sum."""
+        from optiland.materials import Material
+
+        # The report cannot format tensors that track gradients.
+        if be.get_backend() == "torch":
+            monkeypatch.setattr(be.grad_mode, "requires_grad", False)
+        wavelengths = {"F": 0.4861327, "d": 0.5875618, "C": 0.6562725}
+        glass = Material("N-BK7", reference="schott")
+        n = {
+            line: float(np.ravel(be.to_numpy(glass.n(w)))[0])
+            for line, w in wavelengths.items()
+        }
+        c1, c2, t_stop, t_lens = 1 / 80, -1 / 120, 15.0, 5.0
+
+        def trace(y, u, index, t_image):
+            """Heights at both surfaces and the image, and the slopes between."""
+            y1 = y + t_stop * u
+            u1 = (u - y1 * c1 * (index - 1)) / index
+            y2 = y1 + t_lens * u1
+            u2 = index * u1 - y2 * c2 * (1 - index)
+            return y1, y2, y2 + t_image * u2, u1, u2
+
+        # The image is at the paraxial focus of the d line.
+        _, y2, _, _, u2 = trace(5.0, 0.0, n["d"], 0.0)
+        t_image = -y2 / u2
+
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        lens.surfaces.add(index=1, thickness=t_stop, is_stop=True)
+        lens.surfaces.add(index=2, radius=1 / c1, thickness=t_lens, material=glass)
+        lens.surfaces.add(index=3, radius=1 / c2, thickness=t_image)
+        lens.surfaces.add(index=4)
+        lens.set_aperture("EPD", 10.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.fields.add(y=6.0)
+        for line, w in wavelengths.items():
+            lens.wavelengths.add(w, is_primary=line == "d")
+        table = SeidelAberrationSection().build(lens).blocks[0]
+        total = dict(zip(table.headers, table.rows[-1], strict=True))
+        summed = {
+            name: sum(float(row[table.headers.index(name)]) for row in table.rows[:-1])
+            for name in ("CL (LCA)", "CT (TCA)")
+        }
+
+        # Welford: the transverse color at the image is C / (n' u'), while the
+        # transverse spherical aberration is S_I / (2 n' u'). The whole table has
+        # the opposite sign of Welford's coefficients.
+        def color(y, u):
+            return trace(y, u, n["F"], t_image)[2] - trace(y, u, n["C"], t_image)[2]
+
+        axial = abs(u2 * color(5.0, 0.0))
+        lateral = abs(u2 * color(0.0, np.tan(np.radians(6.0))))
+        for values in (total, summed):
+            assert_allclose(abs(float(values["CL (LCA)"])), axial, rtol=0.01)
+            assert_allclose(abs(float(values["CT (TCA)"])), lateral, rtol=0.01)
+
+        y1, y2, _, u1, u2 = trace(5.0, 0.0, n["d"], t_image)
+        invariants = y1 * c1, n["d"] * (u1 + y2 * c2)
+        spherical = -(
+            invariants[0] ** 2 * y1 * (u1 / n["d"])
+            + invariants[1] ** 2 * y2 * (u2 - u1 / n["d"])
+        )
+        assert_allclose(-float(total["SI (Sph)"]), spherical, atol=2e-6)
+
     def test_monochromatic_chromatic_na(self):
         """Single-wavelength system should show N/A in chromatic columns."""
         from optiland.optic import Optic
