@@ -61,6 +61,12 @@ class DistortionWarper:
         """
         Generates the sampling grid required by grid_sample to warp the source image
         using a polynomial fit to the distortion.
+
+        The target pixel grid is the detector, so it is the same for every
+        wavelength: it is centered on and spans the image of the source field at
+        the primary wavelength of the optic. The images of the other wavelengths
+        therefore keep their lateral color. Points of the target grid that no
+        source point reaches map to coordinates outside [-1, 1].
         """
         H, W = image_shape
         max_fx, max_fy = self.source_fov
@@ -87,10 +93,20 @@ class DistortionWarper:
             self.optic, hx_norm, hy_norm, wavelength
         )
 
+        # The detector grid is set by the primary wavelength alone. A grid fitted
+        # to each wavelength would cancel the lateral color.
+        primary = self.optic.primary_wavelength
+        if float(wavelength) == float(primary):
+            x_ref, y_ref = x_real, y_real
+        else:
+            x_ref, y_ref = self.reference_point.locate(
+                self.optic, hx_norm, hy_norm, primary
+            )
+
         # Center relative to the field-center reference point
-        cx, cy = self.reference_point.locate(self.optic, 0.0, 0.0, wavelength)
-        x_real = x_real - cx[0]
-        y_real = y_real - cy[0]
+        cx, cy = self.reference_point.locate(self.optic, 0.0, 0.0, primary)
+        x_real, y_real = x_real - cx[0], y_real - cy[0]
+        x_ref, y_ref = x_ref - cx[0], y_ref - cy[0]
 
         # Normalize physical coordinates to [-1, 1] for a stable polynomial fit
         max_x = be.max(be.abs(x_real))
@@ -128,8 +144,8 @@ class DistortionWarper:
             )
 
         # 4. Evaluate on Target Grid (Detector Pixels)
-        min_x_grid, max_x_grid = be.min(x_real), be.max(x_real)
-        min_y_grid, max_y_grid = be.min(y_real), be.max(y_real)
+        min_x_grid, max_x_grid = be.min(x_ref), be.max(x_ref)
+        min_y_grid, max_y_grid = be.min(y_ref), be.max(y_ref)
 
         # Create target mesh (H, W)
         ty = be.linspace(max_y_grid, min_y_grid, H)
