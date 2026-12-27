@@ -124,6 +124,7 @@ Pass the Optiland name as ``surface_type`` to ``lens.surfaces.add()``.
      - Decenter and tilt (``XDE``, ``YDE``, ``ZDE``, ``ADE``, ``BDE``, ``CDE``)
      - ``dx``, ``dy``, ``rx``, ``ry``, ``rz`` in ``lens.surfaces.add()``. See
        :doc:`Tutorial 4a <examples/Tutorial_4a_Tilts_Decenters_and_Asymmetric_Systems>`.
+       These move one surface only, and ``ADE`` and ``BDE`` have the opposite sign.
    * - Diffraction Grating
      -
      - ``"grating"``, :class:`~geometries.standard_grating.StandardGratingGeometry`
