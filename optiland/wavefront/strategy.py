@@ -361,6 +361,12 @@ class ChiefRayStrategy(ReferenceStrategy):
             kwargs["prt_matrix"] = prt_matrix
             kwargs["E_exits"] = exit_fields(self.optic.polarization_state)
 
+        if isinstance(geometry, TelecentricSphericalReference):
+            kwargs["ray_directions"] = tuple(
+                be.where(valid_mask, component, be.zeros_like(component))
+                for component in (rays.L, rays.M, rays.N)
+            )
+
         return WavefrontData(
             pupil_x=pupil_x,
             pupil_y=pupil_y,
