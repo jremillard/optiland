@@ -819,3 +819,17 @@ def test_center_falls_back_to_spot_mean_without_chief_ray():
         cx, cy = psf._chief_ray_intercept(rx, ry)
     assert_allclose(cx, be.mean(rx))
     assert_allclose(cy, be.mean(ry))
+
+
+@pytest.mark.parametrize("obscuration", [0.0, 0.3, 0.6])
+def test_perfect_obscured_mirror_has_unit_strehl(set_test_backend, obscuration):
+    """A central obscuration removes light but adds no wavefront error, so the
+    peak stays at the diffraction limit of the obscured pupil (Strehl 1)."""
+    from optiland.physical_apertures import RadialAperture
+
+    optic = _perfect_parabola()
+    optic.surfaces[1].aperture = RadialAperture(r_max=6, r_min=5 * obscuration)
+
+    psf = HuygensPSF(optic, (0, 0), 0.55, num_rays=32, image_size=9)
+
+    assert_allclose(psf.strehl_ratio(), 1.0, rtol=1e-6, atol=0)

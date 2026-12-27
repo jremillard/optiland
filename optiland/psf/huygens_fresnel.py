@@ -401,8 +401,8 @@ class ScalarHuygensPSF(BasePSF):
 
         The normalization is based on the peak intensity of a PSF computed
         from an idealized pupil: one with uniform amplitude (1.0) and zero
-        phase within the aperture defined by the actual system's first pupil,
-        and zero outside.
+        phase wherever the pupil of the actual system transmits light, and
+        zero where it is blocked, as in the FFT PSF.
 
         Args:
             wavelength_um (float): The wavelength in micrometers.
@@ -430,7 +430,7 @@ class ScalarHuygensPSF(BasePSF):
             data.pupil_x,
             data.pupil_y,
             data.pupil_z,
-            be.ones_like(data.intensity),
+            be.sign(data.intensity),  # 1 where light passes, 0 where blocked
             pupil_opd_ideal,
             self._medium_wavelength_mm(wavelength_um),
             data.radius,
