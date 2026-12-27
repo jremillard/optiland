@@ -150,7 +150,7 @@ def _extract_rms_spot(xs, ys, input_data, primary_index=None, weights=None):
         primary_index: Index of the primary wavelength in ``xs`` for a
             ``wavelength="all"`` operand, else None.
         weights: Per-wavelength ray weights, matching ``xs``, or None for equal
-            weights.
+            weights. The weights of the wavelengths are not part of them.
 
     Returns:
         The RMS spot size.
@@ -161,8 +161,10 @@ def _extract_rms_spot(xs, ys, input_data, primary_index=None, weights=None):
             f"Invalid nan_policy '{nan_policy}'. Must be one of {_NAN_POLICIES}."
         )
 
-    has_nan = any(be.any(be.isnan(a)) for a in (*xs, *ys))
-    rms = _pooled_rms_spot(xs, ys, weights, primary_index or 0)
+    wave_weights = [1.0]
+    if primary_index is not None:
+        wave_weights = input_data["optic"].wavelengths.weights
+    rms, has_nan = _pooled_rms_spot(xs, ys, weights, wave_weights, primary_index or 0)
 
     if has_nan:
         if nan_policy == "raise":
