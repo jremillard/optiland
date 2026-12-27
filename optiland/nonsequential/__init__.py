@@ -294,6 +294,7 @@ from optiland.nonsequential.optim import (
     target_irradiance_loss,
     uniformity_loss,
 )
+from optiland.nonsequential.parametric import ParametricScene
 
 # Results
 from optiland.nonsequential.results import (
@@ -425,6 +426,7 @@ __all__ = [
     "v_lambda",
     # Optimization (C6a)
     "NSQOptimizationProblem",
+    "ParametricScene",
     "ScheduleStage",
     "efficiency",
     "refine_coefficients",
