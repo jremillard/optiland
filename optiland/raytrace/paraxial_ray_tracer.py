@@ -19,6 +19,7 @@ from optiland.paraxial_path import (
     ParaxialDomainWarning,
     _is_abbe_lens,
     _power_follows_travel_direction,
+    _surface_is_powered,
 )
 from optiland.rays.paraxial_rays import ParaxialRays
 from optiland.raytrace.base import BaseRayTracer
@@ -79,10 +80,12 @@ class ParaxialRayTracer(BaseRayTracer):
         """Trace paraxial ray through the optical system based on specified field
         and pupil coordinates.
 
-        The heights and slopes are stored on the surfaces. In a folded system
-        they are those of :meth:`trace_generic`, along the unfolded axis. A
-        folded system that it does not support, or with a grating or a phase
-        surface, is traced as if it had no folds, with a warning.
+        The heights and slopes are stored on the surfaces. In a folded system,
+        and in a system where light meets a lens from its other side (such as a
+        thin lens behind a mirror), they are those of :meth:`trace_generic`,
+        along the unfolded axis. If :meth:`trace_generic` does not support such a
+        system, or if it has a grating or a phase surface, it is traced as if it
+        had no folds and no reversed lenses, with a warning.
 
         Args:
             Hy: Normalized field coordinate.
@@ -106,20 +109,34 @@ class ParaxialRayTracer(BaseRayTracer):
         u0 = (y1 - y0) / (epl_global - z0)
         rays = ParaxialRays(y0, u0, z0, wavelength)
 
-        if not path.is_folded_or_off_axis:
+        if not (path.is_folded_or_off_axis or self._has_reversed_power(path)):
             self.optic.surfaces.trace(rays)
         elif self._sequence_describes(path):
-            self._trace_folded(rays, wavelength, path)
+            self._trace_unfolded(rays, wavelength, path)
         else:
             warnings.warn(
-                "paraxial.trace does not follow the folds of this system: it has "
-                "a grating, a phase surface or a geometry without a scalar "
-                "paraxial model. Its heights and slopes are wrong after the "
-                "first fold.",
+                "paraxial.trace does not follow the folds of this system, or the "
+                "side from which light meets its lenses: it has a grating, a "
+                "phase surface or a geometry without a scalar paraxial model. Its "
+                "heights and slopes are wrong after the first fold or reversed "
+                "lens.",
                 ParaxialDomainWarning,
                 stacklevel=3,
             )
             self.optic.surfaces.trace(rays)
+
+    def _has_reversed_power(self, path: ParaxialPath) -> bool:
+        """Return True if the power of a surface has the sign opposite to its own.
+
+        A surface does not know from which side a paraxial ray arrives, so a trace
+        surface by surface would bend the ray the wrong way there.
+        """
+        return any(
+            sign != 1.0 and _surface_is_powered(surface)
+            for surface, sign in zip(
+                self.optic.surfaces, self._power_signs(path), strict=True
+            )
+        )
 
     def _sequence_describes(self, path: ParaxialPath) -> bool:
         """Return True if the scalar sequence holds all that acts on a ray."""
@@ -130,18 +147,18 @@ class ParaxialRayTracer(BaseRayTracer):
             for surface in self.optic.surfaces
         )
 
-    def _trace_folded(
+    def _trace_unfolded(
         self, rays: ParaxialRays, wavelength: float, path: ParaxialPath
     ) -> None:
         """Trace rays along the unfolded axis and record them on the surfaces.
 
         Tracing surface by surface needs the next vertex on the global z line,
-        which a fold leaves.
+        which a fold leaves, and light that meets each lens from its front.
 
         Args:
             rays: The rays in object space, changed in place.
             wavelength: Wavelength in micrometers.
-            path: The folded path of the system.
+            path: The beam path of the system.
         """
         shape = (-1, be.size(rays.y))
         heights, slopes = self.trace_generic(
@@ -324,22 +341,12 @@ class ParaxialRayTracer(BaseRayTracer):
         # Real-ray geometry is untouched. The canonical default authoring
         # has every sign equal to +1, so the sign application is skipped
         # entirely and the authored values pass through bit-for-bit.
-        f_signs = tuple(float(s) for s in path.effective_orientation_signs())
-        if not f_signs:
-            f_signs = (1.0,) * len(surfaces)
+        # Abbe lenses and refracting thin lenses take the sign of the travel
+        # direction (see _power_signs); their radii are infinite.
+        f_signs = self._power_signs(path)
         if any(s != 1.0 for s in f_signs):
             sign = be.array(list(f_signs))
             R = be.where(be.isfinite(R), sign * R, R)
-
-        # Abbe lenses and refracting thin lenses are symmetric: they focus along
-        # the direction of travel, whichever way their local axis points.
-        if f_signs != path.parity_before:
-            f_signs = tuple(
-                parity if _power_follows_travel_direction(surface) else sign
-                for surface, sign, parity in zip(
-                    surfaces, f_signs, path.parity_before, strict=True
-                )
-            )
 
         if reverse:
             # The reverse transform (flip order, negate radii, mirror
@@ -361,6 +368,28 @@ class ParaxialRayTracer(BaseRayTracer):
             focal_signs=f_signs,
             refractive_indices=n,
             surfaces=surfaces,
+        )
+
+    def _power_signs(self, path: ParaxialPath) -> tuple[float, ...]:
+        """Sign that maps the power of each surface to that along the unfolded axis.
+
+        Abbe lenses and refracting thin lenses are symmetric: they focus along the
+        direction of travel, whichever way their local axis points. Other surfaces
+        follow their orientation to the beam.
+
+        Args:
+            path: The beam path of the system.
+
+        Returns:
+            One sign per surface, 1.0 where the power is used as authored.
+        """
+        surfaces = self.optic.surfaces.surfaces
+        signs = path.effective_orientation_signs() or (1.0,) * len(surfaces)
+        return tuple(
+            float(parity if _power_follows_travel_direction(surface) else sign)
+            for surface, sign, parity in zip(
+                surfaces, signs, path.parity_before, strict=True
+            )
         )
 
     def _process_input(self, x: BEArray | float) -> BEArray:
