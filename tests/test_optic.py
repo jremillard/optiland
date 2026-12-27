@@ -1116,3 +1116,89 @@ def test_new_glass_reaches_every_mirror_in_a_row_but_no_refracting_surface(
     lens.surfaces.add(index=6)
     lens.updater.set_material(IdealMaterial(1.8), 1)
     assert_allclose(lens.surfaces.n(0.55), [1.0, 1.8, 1.8, 1.8, 1.6, 1.6, 1.0])
+
+
+def _lens_placed_by_absolute_z(z=(0, 10, 20, 60), object_z=None):
+    lens = Optic()
+    if object_z is None:
+        lens.surfaces.add(index=0, thickness=be.inf)
+    else:
+        lens.surfaces.add(index=0, z=object_z)
+    lens.surfaces.add(index=1, z=z[0], is_stop=True)
+    lens.surfaces.add(index=2, z=z[1], radius=50, material="N-BK7")
+    lens.surfaces.add(index=3, z=z[2], radius=-40)
+    lens.surfaces.add(index=4, z=z[3])
+    lens.set_aperture("EPD", 5)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def _vertex_z(lens):
+    return [
+        float(be.to_numpy(surface.geometry.cs.z).item())
+        for surface in list(lens.surfaces)[1:]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("surface_number", "value", "expected"),
+    [
+        (1, 13.0, [0, 13, 23, 63]),
+        (2, 12.0, [0, 10, 22, 62]),
+        (2, 10.0, [0, 10, 20, 60]),
+        (3, 35.0, [0, 10, 20, 55]),
+    ],
+)
+def test_set_thickness_moves_only_the_later_absolute_z_surfaces(
+    set_test_backend, surface_number, value, expected
+):
+    lens = _lens_placed_by_absolute_z()
+    lens.updater.set_thickness(value, surface_number)
+    assert_allclose(_vertex_z(lens), expected)
+
+
+def test_set_thickness_keeps_the_z_of_the_first_surface(set_test_backend):
+    lens = _lens_placed_by_absolute_z(z=(5, 15, 25, 65), object_z=-95)
+    lens.updater.set_thickness(12.0, 2)
+    assert_allclose(_vertex_z(lens), [5, 15, 27, 67])
+
+    lens.updater.set_thickness(80.0, 0)
+    assert_allclose(lens.surfaces[0].geometry.cs.z, -75.0)
+    assert_allclose(_vertex_z(lens), [5, 15, 27, 67])
+
+
+def test_set_thickness_keeps_a_gap_changed_by_moving_a_surface(set_test_backend):
+    lens = singlet_infinite_object()
+    before = _vertex_z(lens)
+    lens.surfaces[-1].geometry.cs.z = be.array(before[-1] + 3.0)
+    lens.updater.set_thickness(lens.surfaces[1].thickness + 1.0, 1)
+    expected = [z + 1.0 for z in before]
+    expected[0] = before[0]
+    expected[-1] += 3.0
+    assert_allclose(_vertex_z(lens), expected)
+
+
+def test_insert_and_remove_keep_absolute_z_gaps_after_reload(set_test_backend):
+    lens = Optic.from_dict(_lens_placed_by_absolute_z().to_dict())
+    lens.surfaces.add(index=3, thickness=4.0, material="N-BK7")
+    # The new vertex sits where surface 3 was; the later ones move back by 4.
+    assert_allclose(_vertex_z(lens), [0, 10, 20, 24, 64])
+
+    lens.surfaces.remove(3)
+    assert_allclose(_vertex_z(lens), [0, 10, 20, 60])
+
+
+def test_absolute_z_thicknesses_keep_all_gradients(set_test_backend):
+    if be.get_backend() != "torch":
+        pytest.skip("torch-only behavior")
+    lens = _lens_placed_by_absolute_z()
+    gaps = {1: _torch_leaf(11.0), 2: _torch_leaf(12.0), 3: _torch_leaf(35.0)}
+    for surface_number, gap in gaps.items():
+        lens.updater.set_thickness(gap, surface_number)
+    image_z = lens.surfaces[-1].geometry.cs.z
+    image_z.backward()
+    assert_allclose(image_z, 58.0)
+    for gap in gaps.values():
+        assert_allclose(gap.grad, 1.0)
