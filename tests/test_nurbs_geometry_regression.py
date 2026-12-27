@@ -23,6 +23,9 @@ import pytest
 from optiland import backend as be
 from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries.nurbs.nurbs_geometry import NurbsGeometry
+from optiland.materials.ideal import IdealMaterial
+from optiland.optic.optic import Optic
+from optiland.optimization import OptimizationProblem
 from tests.utils import assert_allclose
 
 RADIUS = 50.0
@@ -371,3 +374,97 @@ def test_n_points_is_the_control_count_for_either_branch(set_test_backend, count
 
     assert tuple(be.shape(conic.P)[1:]) == (count, count)
     assert tuple(be.shape(plane.P)[1:]) == (count, count)
+
+
+# ── the net follows the radius and the conic it was fitted to ────────────────
+
+
+def nurbs_singlet(nurbs=True, radius=RADIUS, conic=0.0):
+    """A singlet with a fitted NURBS front, or with the conic that it stands for."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    fit = {"nurbs_norm_x": 8.0, "nurbs_norm_y": 8.0, "n_points_u": 8, "n_points_v": 8}
+    lens.surfaces.add(
+        index=1,
+        surface_type="nurbs" if nurbs else "standard",
+        radius=radius,
+        conic=conic,
+        thickness=5.0,
+        material=IdealMaterial(n=1.5),
+        is_stop=True,
+        **(fit if nurbs else {}),
+    )
+    lens.surfaces.add(index=2, radius=-80.0, thickness=60.0)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 12.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    if nurbs:
+        lens.surfaces[1].geometry.fit_surface()
+    return lens
+
+
+def marginal_height(lens):
+    return be.to_numpy(lens.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55).y).item()
+
+
+@pytest.mark.parametrize("radius, conic", [(35.0, 0.0), (RADIUS, -4.0), (be.inf, 0.0)])
+def test_rays_see_a_new_radius_and_conic(set_test_backend, radius, conic):
+    """Rays kept the old shape, while the focal length followed the new radius."""
+    lens = nurbs_singlet()
+    old = marginal_height(lens)
+    lens.updater.set_radius(radius, 1)
+    lens.updater.set_conic(conic, 1)
+    lens.updater.update()
+
+    reference = marginal_height(nurbs_singlet(False, radius, conic))
+    assert abs(reference - old) > 0.01
+    # The fit with 8 x 8 points is this close to the conic.
+    assert_allclose(marginal_height(lens), reference, atol=5e-4)
+
+
+def test_a_radius_variable_moves_the_rays(set_test_backend):
+    lens = nurbs_singlet()
+    problem = OptimizationProblem()
+    problem.add_variable(lens, "radius", surface_number=1)
+    variable = problem.variables[0]
+    nominal = variable.value
+    lens.updater.set_radius(35.0, 1)
+    changed = variable.value
+    variable.update(nominal)
+    assert_allclose(
+        marginal_height(lens), marginal_height(nurbs_singlet(False)), atol=1e-4
+    )
+    variable.update(changed)
+    reference = marginal_height(nurbs_singlet(False, 35.0))
+    assert_allclose(marginal_height(lens), reference, atol=1e-4)
+
+
+def test_flip_and_scale_of_a_fitted_net(set_test_backend):
+    """Both change the radius and the net, each of them once."""
+    x, y, raw = probe(reach=10.0)
+    geometry = fitted_sphere()
+    geometry.flip()
+    assert_allclose(geometry.sag(x, y), -conic_sag(raw, 0.0), atol=1e-4)
+    geometry.scale(2.0)
+    expected = -conic_sag(raw, 0.0, radius=2 * RADIUS)
+    assert_allclose(geometry.sag(x, y), expected, atol=1e-4)
+
+
+def test_a_new_radius_keeps_a_net_of_its_own(set_test_backend):
+    """Control points that were given or edited do not come from the radius."""
+    given = NurbsGeometry(CoordinateSystem(), control_points=fitted_sphere().P)
+    net = np.array(be.to_numpy(given.P))
+    given.set_radius(20.0)
+    given.k = -1.0
+    assert_allclose(given.P, net)
+
+    lens = nurbs_singlet()
+    problem = OptimizationProblem()
+    problem.add_variable(
+        lens, "nurbs_control_point", surface_number=1, coeff_index=(2, 4, 4)
+    )
+    problem.variables[0].update(0.5)
+    lens.updater.set_radius(35.0, 1)
+    assert_allclose(lens.surfaces[1].geometry.P[2, 4, 4], 0.5)
