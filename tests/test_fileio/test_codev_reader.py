@@ -11,7 +11,7 @@ import os
 import pytest
 
 import optiland.backend as be
-from optiland.fileio import load_codev_file
+from optiland.fileio import load_codev_file, save_codev_file
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.reader.converter import CodeVToOpticConverter
 from optiland.fileio.codev.reader.parser import CodeVDataParser, _looks_like_float
@@ -537,3 +537,105 @@ class TestLoadCodeVFile:
     def test_nonexistent_file_raises(self):
         with pytest.raises(FileNotFoundError):
             load_codev_file("nonexistent.seq")
+
+
+# ---------------------------------------------------------------------------
+# Object-space telecentric lenses (TEL)
+# ---------------------------------------------------------------------------
+
+
+class TestTelecentricObjectSpace:
+    # A 50 mm thin lens, 75 mm behind the object. Its stop lies in its back
+    # focal plane, 50 mm behind it, and its image at 150 mm, magnified -2.
+    SEQ = """RDM Y
+{tel}
+{aperture}
+WL 550
+REF 1
+{fields}
+SO 0 {object_distance}
+S 0 50
+MFL 50
+STO
+S 0 100
+SI 0 0
+GO
+"""
+
+    def _load(
+        self,
+        tmp_path,
+        tel="TEL Y",
+        aperture="NAO 0.05",
+        fields="YOB 0 5",
+        object_distance=75,
+    ):
+        path = tmp_path / "telecentric.seq"
+        path.write_text(
+            self.SEQ.format(
+                tel=tel,
+                aperture=aperture,
+                fields=fields,
+                object_distance=object_distance,
+            )
+        )
+        return load_codev_file(str(path))
+
+    def test_chief_rays_are_parallel_to_the_axis(self, tmp_path, set_test_backend):
+        optic = self._load(tmp_path)
+        rays = optic.trace_generic(0, 1, 0, 0, 0.55)
+        assert optic.obj_space_telecentric
+        # Launched at y = 5 along the axis, it is on the lens at y = 5 and
+        # meets the axis at the stop.
+        assert_allclose(be.ravel(optic.surfaces.y[1])[0], 5.0, atol=1e-5)
+        assert_allclose(be.ravel(optic.surfaces.y[2])[0], 0.0, atol=1e-5)
+        assert_allclose(be.ravel(rays.y)[0], -10.0, atol=1e-5)
+
+    @pytest.mark.parametrize("tel", ["", "TEL N"])
+    def test_other_lenses_are_not_telecentric(self, tel, tmp_path, set_test_backend):
+        assert not self._load(tmp_path, tel=tel).obj_space_telecentric
+
+    def test_telecentric_lens_survives_a_round_trip(self, tmp_path, set_test_backend):
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=50.0)
+        optic.surfaces.add(index=1, radius=50, thickness=5, material="N-BK7")
+        optic.surfaces.add(index=2, radius=-50, thickness=30)
+        optic.surfaces.add(index=3, thickness=60, is_stop=True)
+        optic.surfaces.add(index=4)
+        optic.set_aperture("objectNA", 0.05)
+        optic.fields.set_type("object_height")
+        optic.fields.add(y=0)
+        optic.fields.add(y=5)
+        optic.fields.set_telecentric(True)
+        optic.wavelengths.add(0.55, is_primary=True)
+        path = str(tmp_path / "saved.seq")
+        save_codev_file(optic, path)
+
+        reloaded = load_codev_file(path)
+        assert reloaded.obj_space_telecentric
+        for py in (0.0, 1.0):
+            assert_allclose(
+                reloaded.trace_generic(0, 1, 0, py, 0.55).y,
+                optic.trace_generic(0, 1, 0, py, 0.55).y,
+                atol=1e-5,
+            )
+
+    @pytest.mark.parametrize(
+        "settings, reason",
+        [
+            ({"aperture": "EPD 5"}, "aperture type is 'EPD'"),
+            ({"fields": "YAN 0 5"}, "fields are angles"),
+            (
+                {"object_distance": 1e10, "aperture": "EPD 5", "fields": "YAN 0 5"},
+                "object is at infinity",
+            ),
+        ],
+    )
+    def test_lens_that_cannot_be_telecentric_warns_and_traces(
+        self, settings, reason, tmp_path, set_test_backend
+    ):
+        with pytest.warns(UserWarning, match=reason):
+            optic = self._load(tmp_path, **settings)
+        assert not optic.obj_space_telecentric
+        rays = optic.trace_generic(0, 1, 0, 0, 0.55)
+        assert be.all(be.isfinite(rays.y))

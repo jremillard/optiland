@@ -78,6 +78,7 @@ class CodeVDataParser:
             "FNO": self._read_fno,
             "NA": self._read_na,
             "NAO": self._read_nao,
+            "TEL": self._read_tel,
             "WL": self._read_wl,
             "WTW": self._read_wtw,
             "REF": self._read_ref,
@@ -355,6 +356,13 @@ class CodeVDataParser:
 
     def _read_nao(self, tokens: list[str]) -> None:
         self.data_model.aperture["NAO"] = float(tokens[1])
+
+    def _read_tel(self, tokens: list[str]) -> None:
+        # TEL Y or TEL N; the writer keeps the "Y" in the same place.
+        if len(tokens) > 1 and tokens[1].upper().startswith("Y"):
+            self.data_model.aperture["TEL"] = "Y"
+        else:
+            self.data_model.aperture.pop("TEL", None)
 
     def _read_wl(self, tokens: list[str]) -> None:
         # Wavelengths in nm -> convert to µm
