@@ -104,7 +104,11 @@ class ImageSimulationEngine:
         # Pad and Upsample
         processed_input, pad_info = self._preprocess(self.source_image)
 
-        _, C, H, W = processed_input.shape
+        C = processed_input.shape[1]
+        # The full field spans the source image, not its guard band, so the maps
+        # are made for this frame and then extended over the guard band.
+        guard = self.config["padding"] * self.config["oversample"]
+        frame_shape = tuple(size - 2 * guard for size in processed_input.shape[-2:])
 
         wavelengths = self.config["wavelengths"]
         # Handle grayscale input with 3 wavelengths -> treat as RGB result
@@ -141,14 +145,18 @@ class ImageSimulationEngine:
             )
 
             # Resize coeffs to image size
-            coeffs_resized = gen.resize_coefficient_map(coeffs, (H, W))
+            coeffs_resized = self._extend_over_guard_band(
+                gen.resize_coefficient_map(coeffs, frame_shape), guard
+            )
 
             # B. Convolution (Blur)
             blurred = sim.simulate(channel_img, eigen_psfs, coeffs_resized, mean_psf)
 
             # C. Distortion (Warp)
             # Generate map for current wavelength (handles lateral color)
-            dist_map = warper.generate_distortion_map(wave, (H, W))
+            dist_map = self._add_guard_band_to_map(
+                warper.generate_distortion_map(wave, frame_shape), guard
+            )
             distorted = warper.warp_image(blurred, dist_map)
 
             processed_channels.append(distorted)
@@ -217,6 +225,48 @@ class ImageSimulationEngine:
         if show:
             plt.show()
         return fig, ax
+
+    @staticmethod
+    def _extend_over_guard_band(maps, guard):
+        """Repeats the edge values of maps over the guard band.
+
+        Args:
+            maps (be.ndarray): Maps of the frame, shape (N, H, W).
+            guard (int): Width of the guard band in pixels.
+
+        Returns:
+            be.ndarray: The maps, shape (N, H + 2 * guard, W + 2 * guard).
+        """
+        H, W = maps.shape[-2:]
+        rows = np.clip(np.arange(-guard, H + guard), 0, H - 1)
+        cols = np.clip(np.arange(-guard, W + guard), 0, W - 1)
+        return maps[:, rows][:, :, cols]
+
+    def _add_guard_band_to_map(self, dist_map, guard):
+        """Converts a distortion map of the frame to the padded image.
+
+        The guard band of the map only repeats its edge, because
+        `_postprocess` crops that part of the warped image.
+
+        Args:
+            dist_map (be.ndarray): Map of the frame, shape (1, H, W, 2), with
+                coordinates that run from -1 to 1 over the frame.
+            guard (int): Width of the guard band in pixels.
+
+        Returns:
+            be.ndarray: The map, shape (1, H + 2 * guard, W + 2 * guard, 2),
+            with coordinates that run from -1 to 1 over the padded image.
+        """
+        H, W = dist_map.shape[1:3]
+        x = dist_map[..., 0] * (W / (W + 2 * guard))
+        y = dist_map[..., 1] * (H / (H + 2 * guard))
+        return be.stack(
+            [
+                self._extend_over_guard_band(x, guard),
+                self._extend_over_guard_band(y, guard),
+            ],
+            axis=-1,
+        )
 
     def _preprocess(self, image):
         # Padding
