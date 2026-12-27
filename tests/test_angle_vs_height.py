@@ -17,6 +17,7 @@ from optiland.analysis.angle_vs_height import (
     FieldIncidentAngleVsHeight,
     PupilIncidentAngleVsHeight,
 )
+from optiland.optic import Optic
 from optiland.samples.objectives import CookeTriplet
 
 from .utils import assert_allclose
@@ -215,6 +216,74 @@ class TestFieldIncidentAngleVsHeight:
         assert isinstance(fig, Figure)
         assert isinstance(ax, Axes)
         plt.close(fig)
+
+
+def _singlet(fold: str | None = None, image_tilt: float = 0.0) -> Optic:
+    """One lens and an image plane, 53 mm behind the lens.
+
+    Args:
+        fold: The axis along which a 45 degree mirror deflects the light, "x"
+            or "y", or None for a straight system.
+        image_tilt: The rotation of the image plane about x, in radians.
+            Only used in the straight system.
+    """
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(index=1, z=0, radius=60, material="N-BK7", is_stop=True)
+    optic.surfaces.add(index=2, z=5, radius=-60)
+    if fold == "x":
+        optic.surfaces.add(index=3, z=30, ry=np.pi / 4, material="mirror")
+        optic.surfaces.add(index=4, z=30, x=-28, ry=-np.pi / 2)
+    elif fold == "y":
+        optic.surfaces.add(index=3, z=30, rx=np.pi / 4, material="mirror")
+        optic.surfaces.add(index=4, z=30, y=28, rx=-np.pi / 2)
+    else:
+        optic.surfaces.add(index=3, z=58, rx=image_tilt)
+    optic.set_aperture("EPD", 10)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.fields.add(y=3)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+class TestAngleVsHeightInTheFrameOfTheSurface:
+    @pytest.mark.parametrize(
+        "analysis_type", [PupilIncidentAngleVsHeight, FieldIncidentAngleVsHeight]
+    )
+    @pytest.mark.parametrize("axis", [0, 1])
+    @pytest.mark.parametrize("fold", ["x", "y"])
+    def test_a_fold_mirror_only_reverses_the_axis_in_the_plane_of_the_fold(
+        self, set_test_backend, analysis_type, axis, fold
+    ):
+        (plain,) = analysis_type(_singlet(), axis=axis, num_points=5).data.values()
+        (folded,) = analysis_type(
+            _singlet(fold=fold), axis=axis, num_points=5
+        ).data.values()
+
+        sign = -1 if "xy"[axis] == fold else 1
+        for name in ("height", "angle"):
+            assert_allclose(folded[name], sign * plain[name], atol=1e-9)
+
+    def test_a_tilted_image_plane_changes_the_incident_angle_by_the_tilt(
+        self, set_test_backend
+    ):
+        tilt = 0.1
+        for lens, expected in ((_singlet(), 0.0), (_singlet(image_tilt=tilt), tilt)):
+            (result,) = PupilIncidentAngleVsHeight(lens, num_points=3).data.values()
+            # The middle ray runs along the optical axis.
+            assert_allclose(np.abs(result["angle"][1]), expected, atol=1e-9)
+            assert_allclose(result["height"][1], 0.0, atol=1e-9)
+
+    def test_heights_are_measured_from_the_vertex_of_a_decentered_surface(
+        self, set_test_backend
+    ):
+        lens = _singlet()
+        (centered,) = PupilIncidentAngleVsHeight(lens, num_points=5).data.values()
+        lens.image_surface.geometry.cs.y = be.array(1.5)
+        (shifted,) = PupilIncidentAngleVsHeight(lens, num_points=5).data.values()
+        assert_allclose(shifted["height"], centered["height"] - 1.5, atol=1e-9)
+        assert_allclose(shifted["angle"], centered["angle"], atol=1e-9)
 
 
 class TestAngleVsHeightErrors:

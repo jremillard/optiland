@@ -18,6 +18,7 @@ import numpy as np
 from matplotlib.collections import LineCollection
 
 import optiland.backend as be
+from optiland.rays import RealRays
 from optiland.utils import resolve_wavelength
 
 from .base import BaseAnalysis
@@ -129,7 +130,9 @@ class BaseAngleVsHeightAnalysis(BaseAnalysis, abc.ABC):
 
     This class provides the common framework for generating angle vs. height
     data using the optic's trace_generic method, and abstract methods for
-    defining how the tracing coordinates vary.
+    defining how the tracing coordinates vary. Heights and angles are measured
+    in the local coordinate system of the chosen surface: the height along its
+    x or y axis, the angle from its z axis.
 
     Args:
         optic (Optic): The optic object to analyze.
@@ -206,6 +209,28 @@ class BaseAngleVsHeightAnalysis(BaseAnalysis, abc.ABC):
         """
         pass  # pragma: no cover
 
+    def _localized_rays(self) -> RealRays:
+        """Return the rays of the last trace at the chosen surface.
+
+        Returns:
+            The rays, in the local coordinate system of that surface.
+        """
+        surfaces = self.optic.surfaces
+        x = surfaces.x[self.surface_idx, :]
+        unused = be.ones_like(x)
+        rays = RealRays(
+            x=x,
+            y=surfaces.y[self.surface_idx, :],
+            z=surfaces.z[self.surface_idx, :],
+            L=surfaces.L[self.surface_idx, :],
+            M=surfaces.M[self.surface_idx, :],
+            N=surfaces.N[self.surface_idx, :],
+            intensity=unused,
+            wavelength=unused,
+        )
+        surfaces[self.surface_idx].geometry.localize(rays)
+        return rays
+
     def _generate_data(self):
         """Generates the incident angle vs. image height data using trace_generic.
 
@@ -234,12 +259,13 @@ class BaseAngleVsHeightAnalysis(BaseAnalysis, abc.ABC):
             Hx=Hx, Hy=Hy, Px=Px, Py=Py, wavelength=wavelength_value
         )
 
+        rays = self._localized_rays()
         if self.axis == 1:  # Y-direction measurement
-            incident_dir_cosines = self.optic.surfaces.M[self.surface_idx, :]
-            height = self.optic.surfaces.y[self.surface_idx, :]
+            incident_dir_cosines = rays.M
+            height = rays.y
         else:  # X-direction measurement
-            incident_dir_cosines = self.optic.surfaces.L[self.surface_idx, :]
-            height = self.optic.surfaces.x[self.surface_idx, :]
+            incident_dir_cosines = rays.L
+            height = rays.x
 
         angle_rad = be.arcsin(incident_dir_cosines)
 
