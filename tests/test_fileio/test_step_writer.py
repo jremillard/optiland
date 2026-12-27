@@ -510,6 +510,96 @@ def test_material_without_density(tmp_path):
     assert materials == {"lens_0": {"material name": "n=1.5"}}
 
 
+def reference_parts(step):
+    """Placement (origin, z axis) and shape id of each part by name."""
+    parts = {}
+    for i in step.ids("NEXT_ASSEMBLY_USAGE_OCCURRENCE"):
+        name = step.entities[i].split("'")[3]
+        (occurrence,) = (
+            k for k in step.ids("PRODUCT_DEFINITION_SHAPE") if step.refs(k) == [i]
+        )
+        (context,) = (
+            k
+            for k in step.ids("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION")
+            if step.refs(k)[1] == occurrence
+        )
+        representation, _, move = step.refs(step.refs(context)[0])
+        target = step.refs(move)[1]
+        axis = step.numbers(step.refs(target)[1])
+        parts[name] = (step.origin(target), axis, step.refs(representation)[1])
+    return parts
+
+
+def test_reference_geometry_is_off_by_default(tmp_path):
+    assert "reference_geometry" not in export(CookeTriplet(), tmp_path).text
+
+
+def test_reference_geometry(set_test_backend, tmp_path):
+    lens = CookeTriplet()
+    step = export(lens, tmp_path, reference_geometry=True)
+    parts = reference_parts(step)
+    assert list(parts) == [
+        "lens_0",
+        "lens_1",
+        "lens_2",
+        "stop",
+        "image",
+        "clear_apertures",
+        "reference_geometry",
+    ]
+
+    heights = np.zeros(lens.surfaces.num_surfaces)
+    for field in lens.fields.get_field_coords():
+        for wavelength in lens.wavelengths.get_wavelengths():
+            lens.trace(*field, wavelength, num_rays=65, distribution="line_y")
+            y = np.abs(be.to_numpy(lens.surfaces.y))
+            heights = np.maximum(heights, np.nanmax(y, axis=1))
+    z = np.ravel(be.to_numpy(lens.surfaces.positions))
+
+    for name, index in (("stop", lens.surfaces.stop_index), ("image", -1)):
+        origin, axis, model = parts[name]
+        assert_allclose(origin, [0.0, 0.0, z[index]], atol=1e-12)
+        assert_allclose(axis, [0.0, 0.0, 1.0])
+        (face,) = step.refs(step.refs(model)[0])
+        loop = step.refs(step.refs(face)[0])[0]
+        edge = step.refs(step.refs(loop)[0])[0]
+        circle = step.refs(edge)[2]
+        assert_allclose(step.numbers(circle)[-1], heights[index], rtol=1e-3)
+
+    circles = {
+        int(step.entities[i].split("'")[1].removeprefix("surface_")): i
+        for i in step.refs(parts["clear_apertures"][2])
+    }
+    assert list(circles) == [1, 2, 3, 4, 5, 6]
+    for index, i in circles.items():
+        radius = step.numbers(i)[-1]
+        assert_allclose(radius, heights[index], rtol=1e-3)
+        bend = float(np.ravel(be.to_numpy(lens.surfaces[index].geometry.radius))[0])
+        center = step.origin(step.refs(i)[0])
+        height = z[index] + conic_sag(radius, bend)
+        assert_allclose(center, [0.0, 0.0, height], atol=1e-9)
+
+
+def test_reference_geometry_of_chosen_elements(tmp_path):
+    step = export(CookeTriplet(), tmp_path, elements=[1], reference_geometry=True)
+    circles = step.refs(reference_parts(step)["clear_apertures"][2])
+    names = [step.entities[i].split("'")[1] for i in circles]
+    assert names == ["surface_3", "surface_4"]
+
+
+def test_image_without_a_beam_is_left_out(tmp_path, monkeypatch):
+    lens = CookeTriplet()
+    size = np.ones(lens.surfaces.num_surfaces)
+    size[-1] = 0.0
+    monkeypatch.setattr(
+        "optiland.fileio.step._reference.beam_semi_diameters", lambda _: size
+    )
+    with pytest.warns(UserWarning, match="so the image is not in the STEP model"):
+        step = export(lens, tmp_path, reference_geometry=True)
+    assert "stop" in reference_parts(step)
+    assert "image" not in reference_parts(step)
+
+
 def test_no_glass_left_at_the_edge(tmp_path):
     lens = make_singlet({"radius": 15.0}, {"radius": -15.0}, thickness=4.0)
     with pytest.raises(ValueError, match="surfaces 1 and 2 has no edge thickness"):

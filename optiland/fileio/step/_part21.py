@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from importlib import metadata
 from typing import NamedTuple
 
 
@@ -83,6 +84,14 @@ def _record(name: str, params: Sequence[object]) -> str:
     return f"{name}({','.join(encode(p) for p in params)})"
 
 
+def _version() -> str:
+    """Return the name and version of the program, for the file header."""
+    try:
+        return f"Optiland {metadata.version('optiland')}"
+    except metadata.PackageNotFoundError:
+        return "Optiland"
+
+
 class Part21File:
     """Entity instances of one STEP file, numbered in the order they are added."""
 
@@ -120,7 +129,7 @@ class Part21File:
         blank = [""]
         header = [
             _record("FILE_DESCRIPTION", [["Optiland lens model"], "2;1"]),
-            _record("FILE_NAME", [name, now, blank, blank, "Optiland", "Optiland", ""]),
+            _record("FILE_NAME", [name, now, blank, blank, _version(), "Optiland", ""]),
             _record("FILE_SCHEMA", [[schema]]),
         ]
         return "\n".join(

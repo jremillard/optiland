@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 from optiland.fileio.base import BaseOpticWriter
 from optiland.fileio.step._bodies import optic_lenses
 from optiland.fileio.step._model import StepModel
+from optiland.fileio.step._reference import build_reference_geometry
 from optiland.optic import Optic
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ def save_step_file(
     elements: Sequence[int] | None = None,
     diameters: Mapping[int, float] | None = None,
     chamfers: Mapping[int, float] | float | None = None,
+    reference_geometry: bool = False,
 ) -> None:
     """Export the lenses of an Optic as solid bodies to a STEP file.
 
@@ -51,7 +53,7 @@ def save_step_file(
     the outermost clear aperture unless the lens is made wider. Edges at a cement
     interface stay sharp.
 
-    Mirrors, stops and image surfaces have no thickness and are left out.
+    Mirrors have no thickness and are left out.
 
     Args:
         optic: The optic to export.
@@ -65,6 +67,10 @@ def save_step_file(
             default is the middle of the ISO 10110-11 range for the lens diameter,
             such as 0.4 mm for 10 mm to 30 mm. A lens with no room for the default
             stays sharp, with a warning.
+        reference_geometry: Whether to add the assembly ``reference_geometry``,
+            which helps to design a mount. The parts ``stop`` and ``image`` are
+            sheets as wide as the traced beam. The part ``clear_apertures`` has a
+            circle around the beam on each outer surface of the lenses.
 
     Raises:
         NotImplementedError: If a lens has a freeform surface, or surfaces that
@@ -74,8 +80,11 @@ def save_step_file(
             the surfaces of a lens meet inside its diameter.
     """
     lenses = optic_lenses(optic, elements, diameters, chamfers)
+    reference = (
+        build_reference_geometry(optic, elements) if reference_geometry else None
+    )
     path = Path(filepath)
-    text = StepModel(_assembly_name(optic) or path.stem, lenses).text()
+    text = StepModel(_assembly_name(optic) or path.stem, lenses, reference).text()
     path.write_text(text, encoding="ascii", newline="\n")
 
 

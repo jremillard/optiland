@@ -58,6 +58,14 @@ the width in mm by surface index:
 
    save_step_file(lens, "lens.step", chamfers={1: 0.3, 2: 0})
 
+For the design of a mount, ``reference_geometry=True`` adds an assembly with the stop and
+the image as sheets, and a circle around the beam on each outer lens surface. All of them
+are as wide as the traced beam:
+
+.. code-block:: python
+
+   save_step_file(lens, "lens.step", reference_geometry=True)
+
 Mirrors are left out of the file. A lens with a freeform or cylindrical surface, or with
 surfaces tilted relative to each other, raises an error.
 

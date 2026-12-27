@@ -23,6 +23,12 @@
    "metric": "lines",
    "limit": 406,
    "reason": "glass_name has to be kept by the surface, saved and loaded with it, and moved with material_post in flip. The class was already at its limit."
+  },
+  {
+   "path": "optiland/fileio/step/exporter.py",
+   "metric": "PLR0913",
+   "limit": 1,
+   "reason": "save_step_file has four optional, keyword-only settings that do not depend on each other. An options object would only move them."
   }
  ],
  "counts": {

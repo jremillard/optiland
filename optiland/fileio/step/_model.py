@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, TypeAlias
 
 import numpy as np
 
@@ -20,6 +20,7 @@ from optiland.fileio.step._part21 import (
     encode,
 )
 from optiland.fileio.step._profile import PlaneProfile, SphereProfile, SplineProfile
+from optiland.fileio.step._reference import Circle, ReferenceGeometry, Sheet
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -43,27 +44,14 @@ class _Rim(NamedTuple):
     z: float
 
 
-class _Solid:
-    """Boundary representation of one body of revolution about z.
+class _Shape:
+    """Faces and edges of a shape of revolution about z.
 
     All seams and vertices lie in the half plane x > 0, y = 0.
     """
 
-    def __init__(self, file: Part21File, body: Body) -> None:
+    def __init__(self, file: Part21File) -> None:
         self._file = file
-        self._radius = body.semi_diameter
-        front_side = self._circle_edge(self._radius, body.front.side)
-        rear_side = self._circle_edge(self._radius, body.rear.side)
-        cylinder = file.add(
-            "CYLINDRICAL_SURFACE", "", self._frame(body.front.side), self._radius
-        )
-        faces = [
-            *self._end(body.front, front_side, is_rear=False),
-            *self._end(body.rear, rear_side, is_rear=True),
-            self._band(cylinder, front_side, rear_side),
-        ]
-        shell = file.add("CLOSED_SHELL", "", faces)
-        self.ref = file.add("MANIFOLD_SOLID_BREP", body.name, shell)
 
     # Geometry
 
@@ -132,37 +120,6 @@ class _Solid:
         ]
         return self._file.add("ADVANCED_FACE", name, bounds, surface, same_sense)
 
-    def _end(self, face: Face, side: _Rim, is_rear: bool) -> list[Ref]:
-        """Return the faces from the axis out to *side*, the end of the cylinder.
-
-        They are the optical surface, a flat ring if it ends early, and a chamfer.
-        """
-        faces = []
-        rim = side
-        if face.ring < self._radius:
-            rim = self._circle_edge(face.ring, face.rim)
-            faces.append(self._chamfer(rim, side, is_rear))
-        if face.edge < face.ring:
-            inner = self._circle_edge(face.edge, face.rim)
-            ring = self._face(
-                self._file.add("PLANE", "", self._frame(face.rim)),
-                is_rear,
-                self._loop((rim.edge, is_rear)),
-                self._loop((inner.edge, not is_rear)),
-            )
-            faces.append(ring)
-            rim = inner
-        return [self._cap(face, rim, is_rear), *faces]
-
-    def _chamfer(self, rim: _Rim, side: _Rim, is_rear: bool) -> Ref:
-        """Return the cone from the end face at *rim* to the cylinder at *side*."""
-        # The axis must point the way the cone gets wider.
-        axis = (0.0, 0.0, -1.0) if is_rear else _Z
-        angle = math.atan2(side.radius - rim.radius, abs(side.z - rim.z))
-        frame = add_frame(self._file, (0.0, 0.0, rim.z), axis, _X)
-        cone = self._file.add("CONICAL_SURFACE", "", frame, float(rim.radius), angle)
-        return self._band(cone, *((side, rim) if is_rear else (rim, side)))
-
     def _cap(self, face: Face, rim: _Rim, is_rear: bool) -> Ref:
         """Return the optical surface inside *rim*.
 
@@ -206,6 +163,57 @@ class _Solid:
         loop = self._loop((rim.edge, is_rear), (seam, False), (seam, True))
         return self._face(surface, same_sense, loop, name=face.name)
 
+
+class _Solid(_Shape):
+    """Boundary representation of one piece of glass."""
+
+    def __init__(self, file: Part21File, body: Body) -> None:
+        super().__init__(file)
+        self._radius = body.semi_diameter
+        front_side = self._circle_edge(self._radius, body.front.side)
+        rear_side = self._circle_edge(self._radius, body.rear.side)
+        cylinder = file.add(
+            "CYLINDRICAL_SURFACE", "", self._frame(body.front.side), self._radius
+        )
+        faces = [
+            *self._end(body.front, front_side, is_rear=False),
+            *self._end(body.rear, rear_side, is_rear=True),
+            self._band(cylinder, front_side, rear_side),
+        ]
+        shell = file.add("CLOSED_SHELL", "", faces)
+        self.ref = file.add("MANIFOLD_SOLID_BREP", body.name, shell)
+
+    def _end(self, face: Face, side: _Rim, is_rear: bool) -> list[Ref]:
+        """Return the faces from the axis out to *side*, the end of the cylinder.
+
+        They are the optical surface, a flat ring if it ends early, and a chamfer.
+        """
+        faces = []
+        rim = side
+        if face.ring < self._radius:
+            rim = self._circle_edge(face.ring, face.rim)
+            faces.append(self._chamfer(rim, side, is_rear))
+        if face.edge < face.ring:
+            inner = self._circle_edge(face.edge, face.rim)
+            ring = self._face(
+                self._file.add("PLANE", "", self._frame(face.rim)),
+                is_rear,
+                self._loop((rim.edge, is_rear)),
+                self._loop((inner.edge, not is_rear)),
+            )
+            faces.append(ring)
+            rim = inner
+        return [self._cap(face, rim, is_rear), *faces]
+
+    def _chamfer(self, rim: _Rim, side: _Rim, is_rear: bool) -> Ref:
+        """Return the cone from the end face at *rim* to the cylinder at *side*."""
+        # The axis must point the way the cone gets wider.
+        axis = (0.0, 0.0, -1.0) if is_rear else _Z
+        angle = math.atan2(side.radius - rim.radius, abs(side.z - rim.z))
+        frame = add_frame(self._file, (0.0, 0.0, rim.z), axis, _X)
+        cone = self._file.add("CONICAL_SURFACE", "", frame, float(rim.radius), angle)
+        return self._band(cone, *((side, rim) if is_rear else (rim, side)))
+
     def _band(self, surface: Ref, lower: _Rim, upper: _Rim) -> Ref:
         """Return the part of a cylinder or cone between two circles."""
         line = self._line((lower.radius, lower.z), (upper.radius, upper.z))
@@ -214,6 +222,16 @@ class _Solid:
             (lower.edge, True), (seam, True), (upper.edge, False), (seam, False)
         )
         return self._face(surface, True, loop)
+
+
+class _SheetModel(_Shape):
+    """One optical surface without thickness."""
+
+    def __init__(self, file: Part21File, face: Face) -> None:
+        super().__init__(file)
+        rim = self._circle_edge(face.edge, face.rim)
+        shell = file.add("OPEN_SHELL", "", [self._cap(face, rim, is_rear=True)])
+        self.ref = file.add("SHELL_BASED_SURFACE_MODEL", face.name, [shell])
 
 
 def add_frame(
@@ -232,6 +250,19 @@ def add_frame(
     )
 
 
+# What an assembly can hold. A list of circles becomes one wireframe part.
+_Item: TypeAlias = "Lens | Body | ReferenceGeometry | Sheet | list[Circle]"
+
+
+def _placement(item: _Item) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
+    """Return the position and rotation of the frame of *item*."""
+    if isinstance(item, Lens):
+        item = item.base
+    if isinstance(item, Body | Sheet):
+        return item.position, item.rotation
+    return np.zeros(3), np.eye(3)  # reference geometry is in the global frame
+
+
 class _Component(NamedTuple):
     """A part or an assembly in the file."""
 
@@ -247,9 +278,15 @@ class StepModel:
     Args:
         name: Name of the assembly.
         lenses: The lenses.
+        reference: Stop, image and clear apertures to add, if any.
     """
 
-    def __init__(self, name: str, lenses: Sequence[Lens]) -> None:
+    def __init__(
+        self,
+        name: str,
+        lenses: Sequence[Lens],
+        reference: ReferenceGeometry | None = None,
+    ) -> None:
         self._name = name
         self._file = Part21File()
         self._application = self._file.add(
@@ -267,7 +304,8 @@ class StepModel:
         self._density_unit = self._gram_per_cubic_centimetre()
         self._products: list[Ref] = []
         self._placements = 0
-        self._assembly(name, lenses, np.zeros(3), np.eye(3))
+        children = lenses if reference is None else [*lenses, reference]
+        self._assembly(name, children, np.zeros(3), np.eye(3))
         self._file.add(
             "PRODUCT_RELATED_PRODUCT_CATEGORY", "part", OMITTED, self._products
         )
@@ -373,11 +411,11 @@ class StepModel:
     def _assembly(
         self,
         name: str,
-        children: Sequence[Lens | Body],
+        children: Sequence[_Item],
         position: NDArray[np.floating],
         rotation: NDArray[np.floating],
     ) -> _Component:
-        """Add an assembly of lenses, or of the cemented pieces of one lens.
+        """Add an assembly, such as the whole system or a cemented lens.
 
         Args:
             name: Name of the assembly.
@@ -385,13 +423,11 @@ class StepModel:
             position: Origin of its frame in the global frame.
             rotation: Rotation matrix from its frame to the global frame.
         """
-        placed = [
-            child.base if isinstance(child, Lens) else child for child in children
-        ]
         targets = []
-        for body in placed:
-            turn = rotation.T @ body.rotation
-            shift = rotation.T @ (body.position - position)
+        for child in children:
+            child_position, child_rotation = _placement(child)
+            turn = rotation.T @ child_rotation
+            shift = rotation.T @ (child_position - position)
             targets.append(add_frame(self._file, shift, turn[:, 2], turn[:, 0]))
         origin = self._origin()
         representation = self._file.add(
@@ -399,17 +435,45 @@ class StepModel:
         )
         definition = self._product(name, representation)
         assembly = _Component(name, definition, representation, origin)
-        for child, body, target in zip(children, placed, targets, strict=True):
-            if isinstance(child, Body):
-                component = self._part(child)
-            elif len(child.pieces) == 1:
-                component = self._part(body)
-            else:
-                component = self._assembly(
-                    child.name, child.pieces, body.position, body.rotation
-                )
-            self._place(component, assembly, target)
+        for child, target in zip(children, targets, strict=True):
+            self._place(self._component(child), assembly, target)
         return assembly
+
+    def _component(self, item: _Item) -> _Component:
+        """Add one entry of an assembly, as a part or as an assembly of its own."""
+        if isinstance(item, Body):
+            return self._part(item)
+        if isinstance(item, Lens):
+            if len(item.pieces) == 1:
+                return self._part(item.pieces[0])
+            return self._assembly(item.name, item.pieces, *_placement(item))
+        if isinstance(item, ReferenceGeometry):
+            children = [*item.sheets]
+            if item.clear_apertures:
+                children.append(item.clear_apertures)
+            return self._assembly("reference_geometry", children, *_placement(item))
+        if isinstance(item, Sheet):
+            model = _SheetModel(self._file, item.face).ref
+            return self._reference_part(
+                item.name, "MANIFOLD_SURFACE_SHAPE_REPRESENTATION", model
+            )
+        circles = []
+        for circle in item:
+            axis, x_direction = circle.rotation[:, 2], circle.rotation[:, 0]
+            frame = add_frame(self._file, circle.center, axis, x_direction)
+            circles.append(self._file.add("CIRCLE", circle.name, frame, circle.radius))
+        return self._reference_part(
+            "clear_apertures",
+            "GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION",
+            self._file.add("GEOMETRIC_CURVE_SET", "clear_apertures", circles),
+        )
+
+    def _reference_part(self, name: str, kind: str, shape: Ref) -> _Component:
+        """Add a part that is not glass, with a shape representation of type *kind*."""
+        origin = self._origin()
+        representation = self._file.add(kind, name, [origin, shape], self._context)
+        definition = self._product(name, representation)
+        return _Component(name, definition, representation, origin)
 
     def _part(self, body: Body) -> _Component:
         """Add one piece of glass as a part."""
