@@ -60,6 +60,7 @@ _GEOM_STR_TO_TYPE: dict[str, str] = {
     "Even Asphere": "even_asphere",
     "Odd Asphere": "odd_asphere",
     "Toroidal": "toroidal",
+    "Polynomial XY": "polynomial",
 }
 
 
