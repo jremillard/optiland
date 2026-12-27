@@ -20,12 +20,14 @@ import numpy as np
 import pytest
 
 from optiland.coordinate_system import CoordinateSystem
+from optiland.materials import AbbeMaterial, DataMaterial, Material
 from optiland.nonsequential import (
     CollimatedSourceConfig,
     FarFieldDetectorConfig,
     IrradianceDetectorConfig,
     LensConfig,
     MirrorConfig,
+    NSQMaterial,
     NSQScene,
     PointSourceConfig,
     Spectrum,
@@ -42,6 +44,7 @@ from optiland.nonsequential.serialization import (
     scene_from_dict,
     scene_to_dict,
 )
+from tests.utils import assert_allclose
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -544,3 +547,76 @@ class TestDetectorSettingsRoundTrip:
         assert database.store_rays
         assert database.max_rays is None
         assert (database.geometry.width, database.geometry.height) == (5, 6)
+
+
+def _reload_with_glass(material) -> NSQScene:
+    """Reload, through JSON text, a scene with a lens and a source in a glass."""
+    scene = NSQScene()
+    scene.add_source(
+        "S1",
+        CoordinateSystem(z=-10.0),
+        CollimatedSourceConfig(
+            spectrum=Spectrum.monochromatic(0.55),
+            medium=None if isinstance(material, str) else material,
+        ),
+    )
+    scene.add_lens(
+        "L1",
+        CoordinateSystem(),
+        LensConfig(
+            r1=50.0,
+            r2=-50.0,
+            thickness=5.0,
+            material=material,
+            front_aperture_radius=6.0,
+        ),
+    )
+    return scene_from_dict(json.loads(json.dumps(scene_to_dict(scene))))
+
+
+def _schott_sf6_index(wl: float) -> float:
+    """Index of SCHOTT SF6 from the Sellmeier coefficients of its data sheet."""
+    terms = (
+        (1.72448482, 0.0134871947),
+        (0.390104889, 0.0569318095),
+        (1.04572858, 118.557185),
+    )
+    return math.sqrt(1.0 + sum(b * wl**2 / (wl**2 - c) for b, c in terms))
+
+
+class TestMaterialRoundTrip:
+    """A saved glass is the same glass after loading."""
+
+    @pytest.mark.parametrize("lookup", [{"catalog": "schott"}, {"reference": "schott"}])
+    def test_glass_sharing_its_name_with_a_gas_stays_glass(
+        self, set_test_backend, lookup
+    ):
+        glass = NSQMaterial(optiland_material=Material("SF6", **lookup))
+        loaded = _reload_with_glass(glass)
+        front = loaded.component_registry.get("L1").surfaces[0]
+        medium = loaded.source_registry.get("S1").medium
+        for material in (front.material_back, medium):
+            assert_allclose(material.n(0.55), _schott_sf6_index(0.55), atol=1e-4)
+
+    def test_glass_given_by_name_stays_a_name(self):
+        loaded = _reload_with_glass("N-BK7")
+        assert loaded.component_registry.get("L1")._config.material == "N-BK7"
+
+    def test_file_with_only_the_glass_name_still_loads(self):
+        d = scene_to_dict(_make_lens_scene())
+        d["components"][0]["config"]["material"] = {"type": "catalog", "name": "N-BK7"}
+        front = scene_from_dict(d).component_registry.get("L1").surfaces[0]
+        assert_allclose(front.material_back.n(0.5876), 1.5168, atol=1e-4)
+
+    @pytest.mark.parametrize(
+        "material",
+        [
+            AbbeMaterial(1.6, 50.0),
+            # Has a name, but looking it up would give another glass.
+            DataMaterial.from_samples([0.4, 0.7], [1.7, 1.7], name="N-BK7"),
+        ],
+    )
+    def test_material_that_is_not_a_catalog_lookup_is_refused(self, material):
+        model = NSQMaterial(optiland_material=material)
+        with pytest.raises(ValueError, match="Cannot serialize NSQMaterial"):
+            _reload_with_glass(model)
