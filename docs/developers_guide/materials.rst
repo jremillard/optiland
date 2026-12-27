@@ -291,7 +291,8 @@ compose an existing material as its homogeneous spectral background.
 
 ``GRINPropagation`` traces any material that provides
 ``index_and_gradient(x, y, z, wavelength)``. A new spatial law, for example a
-sampled index grid, implements that method and reuses the integrator. The
+sampled index grid, implements that method and reuses the integrator. It also
+overrides ``scaled``, so that ``scale_system`` can resize the medium. The
 propagation model is the single owner of everything that depends on position
 inside the medium: the path to the next surface, the optical path, the index at
 each boundary for refraction, paraxial transfer and drawn path samples (see

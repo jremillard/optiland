@@ -17,7 +17,8 @@ from optiland.propagation.grin import GRINPropagation
 if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
 
-_COEFFICIENTS = ("n0", "nr2", "nr4", "nr6", "nz1", "nz2", "nz3")
+# Each coefficient with the power of the position that it multiplies.
+_COEFFICIENTS = {"n0": 0, "nr2": 2, "nr4": 4, "nr6": 6, "nz1": 1, "nz2": 2, "nz3": 3}
 
 
 class GradientMaterial(BaseMaterial):
@@ -67,6 +68,23 @@ class GradientMaterial(BaseMaterial):
         self.nz1 = nz1
         self.nz2 = nz2
         self.nz3 = nz3
+
+    def scaled(self, scale_factor: float) -> GradientMaterial:
+        """Returns the medium for a system that is ``scale_factor`` times larger.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+
+        Returns:
+            A new material with the same index at the scaled positions.
+        """
+        return type(self)(
+            **{
+                key: getattr(self, key) / scale_factor**power
+                for key, power in _COEFFICIENTS.items()
+            },
+            propagation_model=self.propagation_model.scaled(scale_factor),
+        )
 
     def index_and_gradient(
         self,

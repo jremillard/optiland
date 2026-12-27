@@ -107,6 +107,17 @@ class BasePropagationModel(abc.ABC):
         """
         return None
 
+    def scaled(self, scale_factor: float) -> BasePropagationModel:
+        """Returns the model for a system that is ``scale_factor`` times larger.
+
+        The default is this model itself. Override it in a model that stores a
+        length, and return a new object there: media can share a model.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+        return self
+
     def to_dict(self) -> dict[str, Any]:
         """Serializes the propagation model to a dictionary.
 
