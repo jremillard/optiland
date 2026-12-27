@@ -144,3 +144,53 @@ def test_historical_table_glasses_belong_to_their_glass_type():
         family = re.match("[A-Z]+?(?=N?[0-9])", name)[0]
         low, high = ranges.get(family, (0, 100))
         assert low < vd < high, name
+
+
+def test_glass_missing_from_the_database_is_not_another_glass(tmp_path, set_test_backend):
+    # SCHOTT data sheet: nd = 1.74000, Vd = 28.20. LASF35 has nd = 2.022.
+    with pytest.warns(UserWarning, match="'SF3' uses approximate"):
+        optic = load_oslo_file(catalog_lens(tmp_path, "GLA SF3"))
+    material = optic.surfaces[1].material_post
+    assert_allclose(material.n(0.5875618), 1.74, atol=1e-5)
+    assert_allclose(material.abbe, 28.2)
+
+
+@pytest.mark.parametrize("glass", ["LF1", "F15", "SK1", "K51", "P-SK5", "ZK1", "FDS2"])
+def test_glass_without_data_is_reported_and_not_replaced(tmp_path, glass):
+    with pytest.warns(UserWarning, match=f"'{glass}' could not be resolved"):
+        optic = load_oslo_file(catalog_lens(tmp_path, f"GLA {glass}"))
+    assert_allclose(optic.surfaces[1].material_post.n(0.5875618), 1.0)
+
+
+@pytest.mark.parametrize(
+    "glass, newer, nd",
+    # nd of the old glasses in the 1980 catalogs (Applied Optics 22, 1198).
+    [
+        ("SK5", "N-SK5", 1.58913),
+        ("FK51", "N-FK51", 1.48656),
+        ("BAF51", "N-BAF51", 1.65224),
+        ("BK10", "N-BK10", 1.49782),
+        ("LAK11", "K-LaK11", 1.65830),
+        ("FD6", "FD60", 1.80518),
+        ("PBM18", "PBM18Y", 1.59551),
+    ],
+)
+def test_old_glass_name_is_the_same_glass_under_its_newer_name(
+    tmp_path, set_test_backend, glass, newer, nd
+):
+    with pytest.warns(UserWarning, match=f"'{glass}' is not in .* using '{newer}'"):
+        optic = load_oslo_file(catalog_lens(tmp_path, f"GLA {glass}"))
+    material = optic.surfaces[1].material_post
+    assert material.material_data["filename_no_ext"] == newer
+    assert_allclose(material.n(0.5875618), nd, atol=2e-4)
+
+
+def test_name_of_two_different_glasses_warns(tmp_path):
+    with pytest.warns(UserWarning, match="'F7' is taken from cdgm"):
+        load_oslo_file(catalog_lens(tmp_path, "GLA F7"))
+
+
+@pytest.mark.parametrize("word, nd", [("SILICA", 1.45846), ("Water", 1.3325)])
+def test_material_known_by_a_word_is_still_found(tmp_path, set_test_backend, word, nd):
+    optic = load_oslo_file(catalog_lens(tmp_path, f"GLA {word}"))
+    assert_allclose(optic.surfaces[1].material_post.n(0.5875618), nd, atol=1e-4)
