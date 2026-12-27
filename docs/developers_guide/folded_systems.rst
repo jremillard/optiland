@@ -288,7 +288,9 @@ system is left exactly as it was:
 - ``OpticUpdater.scale_system()`` (guarded at entry, before reading
   thicknesses or scaling the first geometry);
 - ``SurfaceGroup.flip()`` and ``OpticUpdater.flip()`` (guarded before list
-  reversal, material swaps, coordinate or thickness changes);
+  reversal, material swaps, coordinate or thickness changes). Along global z they
+  also refuse, with a ``ValueError``, an odd number of mirrors in the flipped part:
+  the light leaves such a part on the side where it came in;
 - surface-group composition (``SurfaceGroup.__add__``): both operands must
   be global-z compatible before anything is copied or shifted; laterally
   translated straight systems remain supported;

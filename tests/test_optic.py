@@ -772,6 +772,89 @@ def test_flip_updates_thickness_attribute(set_test_backend):
     assert_allclose(thicknesses, expected_thicknesses)
 
 
+def _lens_of(surfaces):
+    """A lens in air from (radius, thickness, material) of its surfaces."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    for index, (radius, thickness, material) in enumerate(surfaces, 1):
+        lens.surfaces.add(
+            index=index,
+            radius=radius,
+            thickness=thickness,
+            material=material,
+            is_stop=index == 1,
+        )
+    lens.surfaces.add(index=len(surfaces) + 1)
+    lens.set_aperture("EPD", 2)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def _focal_length_and_glass_path(lens):
+    lens.trace_generic(0, 0, 0, 0, 0.55)
+    path = be.diff(be.ravel(lens.surfaces.opd))[1:]
+    return lens.paraxial.f2(), path
+
+
+@pytest.mark.parametrize(
+    ("start", "end"),
+    [(None, None), (1, 4), (1, -1), (2, 3)],
+    ids=["whole lens", "all surfaces", "negative end", "mirror alone"],
+)
+def test_flip_refuses_an_odd_number_of_mirrors(set_test_backend, start, end):
+    """Light leaves on the side where it came in, so there is no other end."""
+    glass = IdealMaterial(1.6)
+    lens = _lens_of([(100, 8, glass), (-80, -8, "mirror"), (150, -5, "air")])
+    lens.pickups.add(1, "radius", 3, scale=1.5)
+    before = lens.to_dict()
+
+    with pytest.raises(ValueError, match=r"odd number of mirrors \(1\)"):
+        if start is None:
+            lens.updater.flip()
+        else:
+            lens.surfaces.flip(start, end)
+    assert lens.to_dict() == before
+
+
+def test_reversed_light_path_through_one_mirror(set_test_backend):
+    """The lens that the error message describes: same power, real glass paths."""
+    glass = IdealMaterial(1.6)
+    lens = _lens_of([(100, 8, glass), (-80, -8, "mirror"), (150, -5, "air")])
+    turned = _lens_of([(150, 8, glass), (-80, -8, "mirror"), (100, -5, "air")])
+    focal_length, path = _focal_length_and_glass_path(lens)
+    turned_focal_length, turned_path = _focal_length_and_glass_path(turned)
+    assert_allclose(turned_focal_length, focal_length)
+    assert_allclose(path, [12.8, 12.8, 5.0])
+    assert_allclose(turned_path, [12.8, 12.8, 5.0])
+
+
+def test_flip_two_mirrors_keeps_the_focal_length(set_test_backend):
+    lens = _lens_of([(-150, -40, "mirror"), (-90, 60, "mirror")])
+    focal_length, _ = _focal_length_and_glass_path(lens)
+    lens.updater.flip()
+    flipped, path = _focal_length_and_glass_path(lens)
+    assert_allclose(flipped, focal_length)
+    assert_allclose(path, [40.0, 60.0])
+
+
+def test_flip_a_lens_behind_a_single_mirror(set_test_backend):
+    """Only the mirrors of the flipped part count, not those before or after it."""
+    glass = IdealMaterial(1.6)
+    lens = _lens_of(
+        [(-200, -50, "mirror"), (-40, -6, glass), (90, -20, "air")],
+    )
+    lens.surfaces.flip(2, 4)
+    turned = _lens_of(
+        [(-200, -50, "mirror"), (-90, -6, glass), (40, -20, "air")],
+    )
+    focal_length, path = _focal_length_and_glass_path(lens)
+    expected_focal_length, expected_path = _focal_length_and_glass_path(turned)
+    assert_allclose(focal_length, expected_focal_length)
+    assert_allclose(path, expected_path)
+
+
 def test_deepcopy_after_paraxial_update(set_test_backend):
     """On torch the paraxial semi-apertures carry autograd history (#1251)."""
     lens = CookeTriplet()

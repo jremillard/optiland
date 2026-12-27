@@ -512,6 +512,10 @@ class OpticUpdater:
         solves referencing surface indices are updated accordingly; thickness
         pickups follow gap order.
         The new first optical surface (originally the last) is placed at z=0.0.
+
+        Raises:
+            ValueError: If the system has no optical surface or an odd number of
+                mirrors (see ``SurfaceGroup.flip``). Nothing is changed.
         """
         if self.optic.surfaces.num_surfaces < 3:
             raise ValueError(

@@ -30,6 +30,7 @@ from optiland.paraxial_path import (
 )
 from optiland.surfaces._detached_copy import seed_detached_copies
 from optiland.surfaces._renumbering import insertion_map, removal_map, renumber_links
+from optiland.surfaces._reversal import require_even_number_of_mirrors
 from optiland.surfaces._trace_paths import FULL_TRACE, trace_along
 from optiland.surfaces._trace_plan import FinalPropagation
 from optiland.surfaces.factories.surface_factory import SurfaceFactory
@@ -984,14 +985,12 @@ class SurfaceGroup:
 
         Raises:
             RuntimeError: If either `start_index` or `end_index` is zero, but not both.
+            ValueError: If the segment has an odd number of mirrors.
             UnsupportedParaxialGeometryError: If the beam path is folded off
                 global +z (or entered along another direction), before any
                 surface order, material, coordinate or thickness is touched.
                 Flipping derives new positions and thicknesses from global z
-                differences, which is meaningless on a folded chain. This
-                guard protects the direct ``SurfaceGroup.flip()`` API as
-                well as ``OpticUpdater.flip()``.
-
+                differences, which is meaningless on a folded chain.
         """
         n_surfaces_total = len(self._surfaces)
 
@@ -1035,6 +1034,7 @@ class SurfaceGroup:
         z_positions = be.ravel(
             be.array([surf.geometry.cs.z for surf in segment_to_reverse])
         )
+        require_even_number_of_mirrors(segment_to_reverse)
         segment_to_reverse.reverse()
         self._surfaces[start_index:actual_slice_end_index] = segment_to_reverse
 
