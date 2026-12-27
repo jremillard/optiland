@@ -87,6 +87,25 @@ class ImageSimulationEngine:
             "source_image must have shape (H, W), (H, W, 3), or (B, C, H, W)."
         )
 
+    @staticmethod
+    def _reverse_axes(maps, rows, columns):
+        """Reverses the order of the rows and/or the columns of maps.
+
+        Args:
+            maps (be.ndarray): One map (H, W) or several (N, H, W).
+            rows (bool): Whether to reverse the rows.
+            columns (bool): Whether to reverse the columns.
+
+        Returns:
+            be.ndarray: The maps, of the same shape.
+        """
+        H, W = maps.shape[-2:]
+        if rows:
+            maps = maps[..., np.arange(H)[::-1].copy(), :]
+        if columns:
+            maps = maps[..., np.arange(W)[::-1].copy()]
+        return maps
+
     def run(self, source_image):
         """
         Executes the simulation pipeline.
@@ -145,6 +164,14 @@ class ImageSimulationEngine:
             eigen_psfs, coeffs, mean_psf = gen.generate_basis(
                 n_components=self.config["n_components"]
             )
+
+            # The blur acts on the source picture, before the warp turns it into
+            # the image. Its rows run from +y to -y, those of the basis from -y
+            # to +y, and the PSFs follow the image axes, not those of the field.
+            reversed_x, reversed_y = warper.reversed_image_axes(wave)
+            coeffs = self._reverse_axes(coeffs, rows=True, columns=False)
+            eigen_psfs = self._reverse_axes(eigen_psfs, not reversed_y, reversed_x)
+            mean_psf = self._reverse_axes(mean_psf, not reversed_y, reversed_x)
 
             # Resize coeffs to image size
             coeffs_resized = gen.resize_coefficient_map(coeffs, (H, W))
