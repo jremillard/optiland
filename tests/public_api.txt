@@ -3743,6 +3743,7 @@ optiland.sequences.surface_view.SurfaceView.__init__: (self, base_surface, rever
 optiland.sequences.surface_view.SurfaceView.aperture: property (self)
 optiland.sequences.surface_view.SurfaceView.comment: property (self)
 optiland.sequences.surface_view.SurfaceView.geometry: property (self)
+optiland.sequences.surface_view.SurfaceView.interaction_model: property (self) | setter (self, model)
 optiland.sequences.surface_view.SurfaceView.is_stop: property (self)
 optiland.sequences.surface_view.SurfaceView.material_post: property (self)
 optiland.sequences.surface_view.SurfaceView.material_pre: property (self)

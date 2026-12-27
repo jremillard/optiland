@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 import optiland.backend as be
+from optiland.coatings import FresnelCoating, SimpleCoating, ThinFilmCoating
 from optiland.materials.ideal import IdealMaterial
 from optiland.optic import Optic
+from optiland.rays import PolarizationState
+from optiland.scatter import LambertianBSDF
 from optiland.sequences.resolver import SequenceValidationError
 from optiland.sequences.sequenced_optic import SequencedOptic
 
@@ -115,6 +120,111 @@ class TestSequencedOpticTrace:
         seq.trace(0, 0, 0.55, num_rays=6)
         assert be.size(optic.surfaces[1].x) == 0
         assert be.size(seq.surfaces[1].x) > 0
+
+
+class TestSequenceFollowsLaterEdits:
+    """A sequence made before the lens was edited traces the edited lens."""
+
+    GHOST = [0, 1, (2, "reflect"), (1, "reflect"), 2, 3]
+
+    @staticmethod
+    def _power(system):
+        """The power of the axial ray, which the hexapolar pattern gives first."""
+        return system.trace(0, 0, 0.55, num_rays=1).i[0]
+
+    def test_scalar_coating(self, set_test_backend):
+        optic = _build_optic()
+        ghost = optic.add_sequence("ghost", self.GHOST)
+        assert_allclose(self._power(ghost), 1.0)
+
+        optic.surfaces[1].interaction_model.coating = SimpleCoating(0.5, 0.25)
+        assert_allclose(self._power(ghost), 0.5 * 0.25)  # through 1, back at 1
+
+        optic.surfaces[1].interaction_model.coating = None
+        assert_allclose(self._power(ghost), 1.0)
+
+    def test_thin_lens_focal_length(self, set_test_backend):
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=be.inf)
+        optic.surfaces.add(
+            index=1, surface_type="paraxial", f=50, thickness=10, is_stop=True
+        )
+        optic.surfaces.add(index=2)
+        optic.fields.set_type("angle")
+        optic.fields.add(y=0)
+        optic.set_aperture("EPD", 4.0)
+        optic.wavelengths.add(0.55, is_primary=True)
+        seq = optic.add_sequence("same", [0, 1, 2])
+        assert_allclose(seq.trace_generic(0, 0, 0, 1, 0.55).y, 2 * (1 - 10 / 50))
+
+        optic.surfaces[1].interaction_model.f = be.array(20.0)
+        assert_allclose(seq.trace_generic(0, 0, 0, 1, 0.55).y, 2 * (1 - 10 / 20))
+
+    def test_glass_behind_a_fresnel_coating(self, set_test_backend):
+        optic = _build_optic()
+        optic.surfaces.set_fresnel_coatings()
+        optic.updater.set_polarization(PolarizationState(is_polarized=False))
+        ghost = optic.add_sequence("ghost", self.GHOST)
+
+        for index in (1.5, 1.9):
+            optic.updater.set_material(IdealMaterial(index), 1)
+            reflectance = ((index - 1) / (index + 1)) ** 2
+            expected = (1 - reflectance) ** 2 * reflectance**2
+            assert_allclose(self._power(ghost), expected)
+
+    def test_layer_thickness_and_added_layer(self, set_test_backend):
+        """A quarter wave of index m on glass n reflects ((n - m^2) / (n + m^2))^2."""
+        optic = _build_optic()
+        air, glass = optic.surfaces[1].material_pre, optic.surfaces[1].material_post
+        coating = ThinFilmCoating(air, glass)
+        optic.surfaces[1].interaction_model.coating = coating
+        optic.updater.set_polarization(PolarizationState(is_polarized=False))
+        seq = optic.add_sequence("same", [0, 1, 2, 3])
+        assert_allclose(self._power(seq), 1 - 0.2**2)
+
+        quarter_wave_um = 0.55 / (4 * 1.38)
+        coating.stack.add_layer_nm(IdealMaterial(1.38), 2000 * quarter_wave_um)
+        assert_allclose(self._power(seq), 1 - 0.2**2)  # a half wave does nothing
+
+        coating.stack.layers[0].update_thickness(quarter_wave_um)
+        amplitude = (1.5 - 1.38**2) / (1.5 + 1.38**2)
+        assert_allclose(self._power(seq), 1 - amplitude**2)
+
+    def test_replaced_interaction_model(self, set_test_backend):
+        optic = _build_optic()
+        ghost = optic.add_sequence("ghost", self.GHOST)
+        base = optic.surfaces[2]
+        base.interaction_model = type(base.interaction_model)(
+            base, is_reflective=False, coating=SimpleCoating(0.5, 0.25)
+        )
+        assert_allclose(self._power(ghost), 0.25 * 0.5)  # back at 2, then through
+
+    def test_coating_set_on_one_step_stays(self, set_test_backend):
+        optic = _build_optic()
+        optic.surfaces.set_fresnel_coatings()
+        ghost = optic.add_sequence("ghost", self.GHOST)
+        ghost.surfaces[2].interaction_model.coating = SimpleCoating(0.0, 0.3)
+
+        optic.updater.set_material(IdealMaterial(1.9), 1)
+        optic.surfaces[2].interaction_model.bsdf = LambertianBSDF()
+
+        step_coatings = [view.interaction_model.coating for view in ghost.surfaces]
+        assert isinstance(step_coatings[2], SimpleCoating)
+        assert isinstance(step_coatings[4], FresnelCoating)
+        assert step_coatings[4] is ghost.surfaces[4].interaction_model.coating
+        assert ghost.surfaces[2].interaction_model.bsdf is not None
+
+    def test_interaction_model_set_on_one_step_stays(self, set_test_backend):
+        optic = _build_optic()
+        ghost = optic.add_sequence("ghost", self.GHOST)
+        view = ghost.surfaces[2]
+        own = copy.copy(view.interaction_model)
+        own.coating = SimpleCoating(0.0, 0.3)
+        view.interaction_model = own
+
+        optic.surfaces[2].interaction_model.coating = SimpleCoating(0.5, 0.5)
+        assert view.interaction_model is own
+        assert_allclose(self._power(ghost), 0.3 * 0.5)  # 0.5 on the way out
 
 
 class TestSequencedOpticSerialization:
