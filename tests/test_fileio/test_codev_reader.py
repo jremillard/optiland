@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
+from optiland.fileio.codev import save_codev_file
 from optiland.fileio import load_codev_file, save_codev_file
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.reader.converter import CodeVToOpticConverter
@@ -539,6 +540,45 @@ class TestLoadCodeVFile:
     def test_nonexistent_file_raises(self):
         with pytest.raises(FileNotFoundError):
             load_codev_file("nonexistent.seq")
+
+    @staticmethod
+    def _load_with_weights(tmp_path, *weight_lines: str) -> Optic:
+        lines = ["EPD 10", "WL 656 588 486", "REF 2", "YAN 0 5 10", *weight_lines]
+        lines += ["SO 0 1e13", "S 50 5 1.5168:64.17", "STO", "S -50 48", "SI 0 0"]
+        path = tmp_path / "weights.seq"
+        path.write_text("\n".join(lines) + "\n")
+        return load_codev_file(str(path))
+
+    @pytest.mark.parametrize(
+        "weight_lines, fields, wavelengths",
+        [
+            (("WTW 1 4 2", "WTF 1 0.5 0.25"), [1.0, 0.5, 0.25], [1.0, 4.0, 2.0]),
+            (("WTW 0 1 3",), [1.0, 1.0, 1.0], [0.0, 1.0, 3.0]),
+            (("WTF 2 3",), [2.0, 3.0, 1.0], [1.0, 1.0, 1.0]),
+            ((), [1.0, 1.0, 1.0], [1.0, 1.0, 1.0]),
+        ],
+    )
+    def test_weights_reach_the_optic(
+        self, tmp_path, weight_lines, fields, wavelengths
+    ):
+        optic = self._load_with_weights(tmp_path, *weight_lines)
+        assert [f.weight for f in optic.fields] == fields
+        assert [w.weight for w in optic.wavelengths] == wavelengths
+        assert float(optic.primary_wavelength) == pytest.approx(0.588)
+
+    def test_weights_survive_save_and_load(self, tmp_path):
+        optic = self._load_with_weights(tmp_path)
+        for item, weight in zip(optic.fields, (1.0, 0.7, 0.3), strict=True):
+            item.weight = weight
+        for item, weight in zip(optic.wavelengths, (0.5, 2.0, 1.0), strict=True):
+            item.weight = weight
+        path = str(tmp_path / "saved.seq")
+        save_codev_file(optic, path)
+        loaded = load_codev_file(path)
+        assert [f.weight for f in loaded.fields] == [1.0, 0.7, 0.3]
+        # The writer puts the longest wavelength first: look up by wavelength.
+        weights = {round(float(w.value), 3): w.weight for w in loaded.wavelengths}
+        assert weights == {0.656: 0.5, 0.588: 2.0, 0.486: 1.0}
 
 
 # ---------------------------------------------------------------------------
