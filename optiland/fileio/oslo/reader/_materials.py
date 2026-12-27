@@ -17,8 +17,9 @@ from optiland.materials import (
 
 # ---------------------------------------------------------------------------
 # Fallback glass catalog for OSLO glass names not in the refractiveindex.info
-# database.  Values are (nd, Vd) sourced from Schott, Ohara, and CDGM
-# historical datasheets.  Used only when Material() lookup fails entirely.
+# database.  Values are approximate (nd, Vd).  Used only when Material() lookup
+# fails entirely.  A glass whose values are not known is left out, so that it is
+# reported as unresolved instead of being replaced by a different glass.
 # ---------------------------------------------------------------------------
 _OSLO_GLASS_FALLBACK: dict[str, tuple[float, float]] = {
     # --- Barium crown / flint ---
@@ -26,13 +27,10 @@ _OSLO_GLASS_FALLBACK: dict[str, tuple[float, float]] = {
     "BAF53": (1.7012, 41.47),
     "BAFN10": (1.6700, 47.21),
     "BAFN11": (1.6670, 48.45),
-    "BALF51": (1.6035, 60.56),
     "BALKN3": (1.5180, 58.90),
     # --- Barium dense flint ---
-    "BASF10": (1.7076, 30.05),
     "BASF51": (1.6692, 45.00),
     "BASF52": (1.7432, 39.17),
-    "BASF56": (1.7847, 43.97),
     # --- Borosilicate crown ---
     "BK3": (1.4970, 66.10),
     # --- Fluorite crown ---
@@ -41,40 +39,30 @@ _OSLO_GLASS_FALLBACK: dict[str, tuple[float, float]] = {
     "KF3": (1.5143, 56.47),
     "KZF6": (1.5193, 41.87),
     "KZFN1": (1.5688, 45.43),
-    "KZFSN5": (1.5979, 42.08),
+    "KZFSN5": (1.6541, 39.70),
     # --- Lanthanum flint ---
     "LAF13": (1.7880, 47.46),
     "LAFN24": (1.7040, 39.10),
-    "LAFN28": (1.8052, 25.43),
     # --- Lanthanum crown ---
-    "LAK28": (1.7880, 47.35),
     "LAK31": (1.6935, 53.20),
     "LAKN6": (1.6400, 60.10),
     "LAKN12": (1.6779, 55.30),
     "LAKN13": (1.6935, 53.20),
     "LAKN16": (1.7130, 53.83),
     # --- Lanthanum dense flint ---
-    "LASF8": (1.7847, 26.09),
     "LASFN31": (1.8830, 40.78),
-    # --- Light flint ---
-    "LLF7": (1.5750, 41.47),
     # --- Dense flint ---
-    "SF16": (1.6200, 36.35),
     "SF17": (1.6517, 33.82),
     "SF18": (1.7215, 29.24),
     "SF53": (1.7280, 28.68),
-    "SF62": (1.5163, 64.06),
-    "SF63": (1.5677, 42.84),
     # --- Crown glasses ---
-    "SK19": (1.6667, 41.99),
     "SKN18": (1.6385, 55.45),
     # --- Dense crown ---
-    "SSK51": (1.6030, 38.03),
-    "SSKN5": (1.6582, 44.84),
+    "SSKN5": (1.6584, 50.88),
     # --- Special / thallium-free ---
     "TIF1": (1.5860, 41.45),
     # --- Short-flint crown ---
-    "ZKN7": (1.5082, 65.49),
+    "ZKN7": (1.5085, 61.19),
 }
 
 # Manufacturer prefixes used in OSLO glass names that should be stripped before
