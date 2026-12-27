@@ -67,7 +67,8 @@ def save_codev_file(optic: Optic, filepath: str) -> None:
             catalog glass with a system wavelength outside its data range (both
             written as a private glass with its index at the system
             wavelengths); for extinction ``k`` of such a glass (not exported);
-            for pickups or solves (their resolved values are exported); for a
+            for pickups or solves (their resolved values are exported); for
+            coatings and surface scatter (not exported); for a
             surface aperture other than a plain ``RadialAperture``, or any
             aperture on the object or image surface (not exported); for field
             vignetting factors ``vx``/``vy`` (not exported); for a

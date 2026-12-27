@@ -32,6 +32,7 @@ from optiland.fileio.common import (
     reject_unsupported_ideal_absorption,
     validate_material_propagation,
     warn_pickups_solves,
+    warn_surface_coatings,
 )
 from optiland.materials.data import DataMaterial
 from optiland.physical_apertures import RadialAperture, UnclippedAperture
@@ -437,6 +438,7 @@ class OpticToCodeVConverter:
     # ------------------------------------------------------------------
 
     def _warn_pickups_solves(self) -> None:
+        warn_surface_coatings(self._optic, ".seq")
         warn_pickups_solves(self._optic, ".seq")
 
     # ------------------------------------------------------------------

@@ -27,6 +27,7 @@ def save_zemax_file(optic: Optic, filepath: str) -> None:
     Warnings are issued via Python's ``warnings`` module for:
 
     - Glasses with no Zemax catalog entry (written as MODEL glass).
+    - Coatings and surface scatter (not exported).
     - Pickups or solves that cannot be represented (resolved values exported).
 
     Args:

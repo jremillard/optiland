@@ -115,6 +115,8 @@ A surface aperture with no Zemax record, such as a ``PolygonAperture`` or the
 union of a disc and a rectangle, raises ``NotImplementedError`` and no file is
 written.
 
+Coatings and surface scatter are not written, and a warning names the surfaces.
+
 Pickups
 -------
 

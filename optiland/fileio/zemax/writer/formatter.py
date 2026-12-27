@@ -21,6 +21,7 @@ from optiland.fileio.common import (
     reject_unsupported_ideal_absorption,
     validate_material_propagation,
     warn_pickups_solves,
+    warn_surface_coatings,
 )
 from optiland.fileio.zemax.model import ZemaxDataModel
 from optiland.fileio.zemax.surfaces import (
@@ -170,6 +171,7 @@ class OpticToZemaxConverter:
     # ------------------------------------------------------------------
 
     def _warn_pickups_solves(self) -> None:
+        warn_surface_coatings(self._optic, ".zmx")
         warn_pickups_solves(self._optic, ".zmx")
 
     # ------------------------------------------------------------------
