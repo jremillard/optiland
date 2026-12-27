@@ -709,7 +709,7 @@ class SurfaceGroup:
             comment (str, optional): A comment for the surface. Defaults to ''.
             index (int, optional): The index at which to insert the new
                 surface. If not provided, the surface will be appended to the
-                end of the list. Pickups and solves follow an insertion.
+                end of the list. Pickups, solves and sequences follow an insertion.
             is_stop (bool, optional): Indicates if the surface is the aperture.
             material (str, optional): The material of the surface.
                 Default is 'air'.
@@ -812,7 +812,7 @@ class SurfaceGroup:
         If relative coordinate positioning is active (use_absolute_cs=False),
         this may trigger an update of subsequent surface positions.
 
-        Pickups and solves that refer to the surface are dropped with a warning.
+        Pickups, solves and sequences that use the surface are dropped with a warning.
 
         Args:
             index (int): The index of the surface to remove.
