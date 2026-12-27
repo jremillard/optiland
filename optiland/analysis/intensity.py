@@ -16,10 +16,12 @@ import matplotlib.pyplot as plt
 
 import optiland.backend as be
 from optiland.analysis.base import BaseAnalysis
+from optiland.rays import RealRays
 
 if TYPE_CHECKING:
     from optiland._types import BEArray, DistributionType, ScalarOrArray
     from optiland.optic import Optic
+    from optiland.surfaces import Surface
 
 
 class RadiantIntensity(BaseAnalysis):
@@ -31,7 +33,9 @@ class RadiantIntensity(BaseAnalysis):
     attribute of the rays traced represents the physical power of each ray.
 
     The angles correspond to projections, similar to Zemax's
-    "Angle Space" plots (Angle X, Angle Y).
+    "Angle Space" plots (Angle X, Angle Y). They are measured in the local
+    coordinate system of the reference surface, from its z axis, taken in the
+    direction in which most of the light travels.
 
     Attributes:
         optic (optiland.optic.Optic): The optical system.
@@ -149,6 +153,22 @@ class RadiantIntensity(BaseAnalysis):
             analysis_data.append(field_block)
         return analysis_data
 
+    @staticmethod
+    def _local_directions(surface: Surface) -> tuple[BEArray, BEArray, BEArray]:
+        """Return the recorded ray directions along the axes of a surface.
+
+        Args:
+            surface: The surface that recorded the rays.
+
+        Returns:
+            The direction cosines in the local coordinate system.
+        """
+        zero = be.zeros_like(surface.L)
+        directions = (surface.L, surface.M, surface.N)
+        rays = RealRays(zero, zero, zero, *directions, zero, zero)
+        surface.geometry.localize(rays)
+        return rays.L, rays.M, rays.N
+
     def _generate_field_wavelength_data(
         self, field_coord: tuple[ScalarOrArray, ScalarOrArray], wavelength: float
     ) -> tuple[BEArray, BEArray, BEArray, BEArray, BEArray]:
@@ -161,8 +181,6 @@ class RadiantIntensity(BaseAnalysis):
                     distribution=self.distribution_name,
                 )
             else:
-                from optiland.rays import RealRays
-
                 rays_to_trace = RealRays(**self._initial_ray_data)
                 self.optic.surfaces.trace(rays_to_trace)
 
@@ -175,6 +193,8 @@ class RadiantIntensity(BaseAnalysis):
                 raise AttributeError
         except (IndexError, AttributeError):
             L_all, M_all, N_all, power_all = (be.empty(0) for _ in range(4))
+        else:
+            L_all, M_all, N_all = self._local_directions(ref_surf)
 
         valid_mask = (
             (power_all > 1e-12)
@@ -201,6 +221,9 @@ class RadiantIntensity(BaseAnalysis):
             L_f, M_f, N_f, power_f = (
                 arr[valid_mask] for arr in [L_all, M_all, N_all, power_all]
             )
+
+            # After a mirror the light can run against the local z axis.
+            N_f = be.where(be.sum(power_f * N_f) < 0, -N_f, N_f)
 
             angle_X_deg = be.degrees(be.arctan2(L_f, N_f))
             angle_Y_deg = be.degrees(be.arctan2(M_f, N_f))
