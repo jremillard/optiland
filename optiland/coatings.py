@@ -676,12 +676,11 @@ class ThinFilmCoating(BaseCoatingPolarized):
         if layers:
             for mat, thickness_nm, name in layers:
                 self.stack.add_layer_nm(mat, thickness_nm, name)
-        self._jones = JonesThinFilm(self.stack)
 
     @property
     def jones(self) -> JonesThinFilm:
         """The Jones matrix model associated with the thin-film coating."""
-        return self._jones
+        return JonesThinFilm(self.stack)
 
     def to_dict(self) -> dict[str, Any]:  # pragma: no cover
         return {
