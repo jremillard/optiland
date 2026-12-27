@@ -155,30 +155,29 @@ class ZemaxToOpticConverter(BaseOpticReader):
         return optic_index
 
     def _consume_coordinate_break(self, surf: dict[str, Any]) -> None:
-        """Fold a COORDBRK surface's transform into the running CoordinateSystem."""
-        dx = float(surf.get("param_0", 0.0))
-        dy = float(surf.get("param_1", 0.0))
-        dz = float(surf.get("thickness", 0.0))
-        rx = be.deg2rad(surf.get("param_2", 0.0))
-        ry = be.deg2rad(surf.get("param_3", 0.0))
-        rz = be.deg2rad(surf.get("param_4", 0.0))
+        """Fold a COORDBRK surface's transform into the running CoordinateSystem.
 
-        # Chain: first apply rotations/decenters, then thickness (Z)
-        cs_rot = CoordinateSystem(
-            x=dx,
-            y=dy,
-            z=0.0,
-            rx=rx,
-            ry=ry,
-            rz=rz,
-            reference_cs=self.current_cs,
+        Each tilt turns about an axis that the tilts before it have turned.
+        Order flag 0 decenters, then tilts about x, y and z. Any other flag
+        undoes such a break: it tilts about z, y and x, then decenters. The
+        thickness comes last.
+        """
+        decenter = {
+            "x": float(surf.get("param_0", 0.0)),
+            "y": float(surf.get("param_1", 0.0)),
+        }
+        rx, ry, rz = (
+            {axis: be.deg2rad(surf.get(key, 0.0))}
+            for axis, key in (("rx", "param_2"), ("ry", "param_3"), ("rz", "param_4"))
         )
-        self.current_cs = CoordinateSystem(
-            x=0.0,
-            y=0.0,
-            z=dz,
-            reference_cs=cs_rot,
-        )
+        if float(surf.get("param_5", 0.0)) == 0.0:
+            steps = [decenter, rx, ry, rz]
+        else:
+            steps = [rz, ry, rx, decenter]
+        # One system for each step: the angles of a single CoordinateSystem
+        # turn about fixed axes.
+        for step in (*steps, {"z": float(surf.get("thickness", 0.0))}):
+            self.current_cs = CoordinateSystem(**step, reference_cs=self.current_cs)
 
     def _add_surface_with_current_cs(self, surf: dict[str, Any], surf_idx: int) -> None:
         """Add a non-CB surface, resolving its effective global CS first."""
