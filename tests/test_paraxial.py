@@ -1616,6 +1616,49 @@ def test_trace_at_infinity_matches_marginal_and_chief_ray(
         assert_allclose(u[1:], u_ref[1:], atol=1e-9)
 
 
+def _singlet_with_field(field_type, x, y):
+    """A singlet with its stop behind it, and one field point besides the axis."""
+    lens = Optic()
+    finite = field_type == "object_height"
+    lens.surfaces.add(index=0, thickness=200 if finite else be.inf)
+    lens.surfaces.add(index=1, radius=50, material="N-BK7", thickness=6)
+    lens.surfaces.add(index=2, radius=-80, thickness=10)
+    lens.surfaces.add(index=3, thickness=70, is_stop=True)
+    lens.surfaces.add(index=4)
+    lens.set_aperture(aperture_type="EPD", value=10)
+    lens.fields.set_type(field_type)
+    lens.fields.add(y=0)
+    lens.fields.add(x=x, y=y)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize("field", [(0, 5), (0, -5), (5, 0), (-3, 4)])
+@pytest.mark.parametrize(
+    "field_type",
+    ["angle", "object_height", "paraxial_image_height", "real_image_height"],
+)
+def test_chief_ray_is_that_of_the_largest_field_in_any_direction(
+    field_type, field, set_test_backend
+):
+    """All fields have size 5, and a rotationally symmetric lens does not depend
+    on their direction."""
+    lens = _singlet_with_field(field_type, *field)
+    y, u = lens.paraxial.chief_ray()
+    assert_allclose(y[3], 0.0, atol=1e-12)  # center of the stop
+    if field_type == "angle":
+        assert_allclose(u[0], be.tan(be.radians(be.array(5.0))))
+    elif field_type == "object_height":
+        assert_allclose(y[0], 5.0)
+    else:
+        assert_allclose(y[-1], 5.0)
+
+    reference = _singlet_with_field(field_type, 0, 5)
+    assert_allclose(
+        lens.aberrations.seidels(), reference.aberrations.seidels(), rtol=1e-9
+    )
+
+
 def test_paraxial_start_at_infinity_avoids_the_entrance_pupil(set_test_backend):
     """The start plane is 10 in front of both the first surface and the
     entrance pupil, so it is never the entrance pupil, wherever that lies."""
