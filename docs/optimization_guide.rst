@@ -79,7 +79,7 @@ Choosing a method
      - Options ``lr`` and ``gamma``; ``maxiter`` is the step count.
    * - Stuck in a local minimum
      - ``DualAnnealing``, ``DifferentialEvolution``, ``BasinHopping``,
-       ``SHGO``, ``ParticleSwarm``, ``GeneticAlgorithm``
+       ``SHGO``, ``ParticleSwarm``
      - Legacy classes only. See :doc:`gallery/optimization/global`.
    * - Pick glasses from a catalog
      - ``GlassExpert``

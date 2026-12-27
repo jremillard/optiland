@@ -106,7 +106,7 @@ print("EFL after:", lens.paraxial.f2())
 - Other methods: SciPy names (`"l-bfgs-b"`, `"slsqp"`, …),
   `"least_squares"`, and `"adam"` / `"sgd"` on the PyTorch backend.
 - Global search: `DualAnnealing`, `DifferentialEvolution`, `BasinHopping`,
-  `SHGO`, `ParticleSwarm`, `GeneticAlgorithm` (classes in `optiland.optimization`; call
+  `SHGO`, `ParticleSwarm` (classes in `optiland.optimization`; call
   `.optimize()`; every variable needs bounds).
 - Glass selection: `GlassExpert`.
 
