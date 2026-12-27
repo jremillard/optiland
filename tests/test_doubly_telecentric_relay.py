@@ -15,6 +15,9 @@ import pytest
 import optiland.backend as be
 from optiland.mtf import FFTMTF
 from optiland.optic import Optic
+from optiland.psf import HuygensPSF
+from optiland.psf.huygens_fresnel_strategies import HuygensFresnelSummation
+from optiland.rays.polarization_state import create_polarization
 from optiland.wavefront import OPD
 from optiland.wavefront.reference_geometry import (
     SphericalReference,
@@ -105,6 +108,46 @@ def test_stop_size_marginal_ray_continuous_with_near_telecentric(
     near = _relay(shift=shift, telecentric=False, aperture="float_by_stop_size")
     _, ua = near.paraxial.marginal_ray()
     assert_allclose(exact[0], ua[0], rtol=1e-6)
+
+
+@pytest.mark.parametrize("aiming", ["paraxial", "iterative", "robust"])
+def test_stop_size_real_rays_fill_the_stop(set_test_backend, aiming):
+    optic = _relay(aperture="float_by_stop_size")
+    optic.ray_tracer.set_aiming(aiming)
+    optic.trace(Hx=0, Hy=1, wavelength=0.55, num_rays=5, distribution="line_y")
+    # The first lens is perfect, so the rays of every field meet the stop, in
+    # its focal plane, at f1 times their launch slope.
+    heights = STOP_DIAMETER / 2 * be.linspace(-1.0, 1.0, 5)
+    assert_allclose(optic.surfaces.y[2], heights, atol=1e-9)
+    # The field is 5 mm and the magnification -0.5.
+    assert_allclose(optic.surfaces.y[-1], -2.5 * be.ones(5), atol=1e-9)
+
+
+def test_stop_size_real_rays_match_the_same_object_na(set_test_backend):
+    # The NA of the cone whose marginal slope is stop radius / f1.
+    slope = STOP_DIAMETER / 2 / 100.0
+    by_stop, by_na = _relay(aperture="float_by_stop_size"), _relay()
+    by_na.set_aperture("objectNA", math.sin(math.atan(slope)))
+    for optic in (by_stop, by_na):
+        optic.trace(Hx=0, Hy=1, wavelength=0.55, num_rays=6, distribution="hexapolar")
+    for name in ("x", "y", "L", "M", "N", "opd"):
+        assert_allclose(
+            getattr(by_stop.surfaces, name)[1:],
+            getattr(by_na.surfaces, name)[1:],
+            atol=1e-12,
+        )
+
+
+def test_stop_size_fft_mtf_default_strategy(set_test_backend):
+    exact = FFTMTF(_relay(aperture="float_by_stop_size"), num_rays=32, max_freq=100)
+    near = FFTMTF(
+        _relay(shift=1e-6, telecentric=False, aperture="float_by_stop_size"),
+        num_rays=32,
+        max_freq=100,
+    )
+    for exact_curve, near_curve in zip(exact.mtf, near.mtf, strict=True):
+        for a, b in zip(exact_curve, near_curve, strict=True):
+            assert_allclose(a, b, atol=1e-6)
 
 
 def test_stop_size_slope_is_none_for_object_at_infinity(set_test_backend):
@@ -224,3 +267,51 @@ def test_telecentric_reference_is_limit_of_large_sphere(set_test_backend):
     )
     large = SphericalReference(center, 1e12)._relative_path_length(rays, 1.5)
     assert_allclose(limit, large, atol=1e-9)
+
+
+def _huygens(optic: Optic, field=(0, 1), **options) -> HuygensPSF:
+    options = {"num_rays": 32, "image_size": 32, "pixel_pitch": 0.004, **options}
+    return HuygensPSF(optic, field=field, wavelength=0.55, **options)
+
+
+@pytest.mark.parametrize("polarized", [False, True], ids=["scalar", "vectorial"])
+@pytest.mark.parametrize("defocus", [0.0, 2.0, 10.0])
+def test_huygens_psf_continuous_with_near_telecentric(
+    set_test_backend, defocus, polarized
+):
+    if polarized and be.get_backend() == "torch":
+        pytest.skip("The polarization matrices are not accurate enough on PyTorch.")
+    exact = _relay(defocus=defocus)
+    # A larger shift than in the tests above: with an exit pupil 2.5e9 mm away,
+    # round-off in the phase 2 pi R / wavelength of the spherical waves is visible.
+    near = _relay(shift=1e-3, telecentric=False, defocus=defocus)
+    if polarized:
+        for optic in (exact, near):
+            optic.updater.set_polarization(create_polarization("unpolarized"))
+    # The sums themselves, without the factor 1 / R of the spherical waves.
+    sums = [_huygens(optic, normalization=100.0) for optic in (exact, near)]
+    psf, reference = (s.psf * s.get_data((0, 1), 0.55).radius ** 2 for s in sums)
+    assert_allclose(psf, reference, atol=2e-3 * float(be.max(reference)), rtol=0)
+
+
+def test_huygens_psf_axis_matches_the_defocused_disc(set_test_backend):
+    # In a telecentric relay the wave at the image is a uniform disc of plane
+    # waves, so the axial intensity is sinc(W)**2 with W the defocus at the edge
+    # of the pupil in waves. This needs no reference sphere.
+    defocus = 1.0
+    slope = 2 * math.tan(math.asin(NA))
+    edge = defocus * (1 - 1 / math.hypot(1, slope)) / 0.55e-3
+    expected = 100 * (math.sin(math.pi * edge) / (math.pi * edge)) ** 2
+    psf = _huygens(_relay(defocus=defocus), (0, 0), num_rays=256, image_size=2)
+    assert_allclose(psf.psf[1, 1], expected, rtol=0.03)
+
+
+def test_plane_wave_sums_of_the_strategies_agree(set_test_backend):
+    # The compiled NumPy loop against the generic sum of the base class.
+    psf = _huygens(_relay(defocus=10.0))
+    data = psf.get_data((0, 1), 0.55)
+    offsets = tuple(be.array([[a, -a]]) for a in (0.01, 0.02, 0.005))
+    args = (offsets, data.ray_directions, data.intensity, data.opd * 0.55e-3, 0.55e-3)
+    strategy = psf._summation_strategy
+    generic = HuygensFresnelSummation.compute_plane_waves(strategy, *args)
+    assert_allclose(strategy.compute_plane_waves(*args), generic, rtol=1e-9)

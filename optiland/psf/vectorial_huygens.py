@@ -13,9 +13,15 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import optiland.backend as be
 from optiland.psf.huygens_fresnel import ScalarHuygensPSF, image_vertex_grid
-from optiland.psf.huygens_fresnel_strategies import _moved_to_center, _require_sphere
+from optiland.psf.huygens_fresnel_strategies import (
+    _huygens_sum,
+    _moved_to_center,
+    _require_sphere,
+)
 from optiland.wavefront import Wavefront
 
 
@@ -78,10 +84,6 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 "VectorialHuygensPSF. Ensure you are using PolarizedRays."
             )
 
-        pupil_x, pupil_y, pupil_z = data.pupil_x, data.pupil_y, data.pupil_z
-        # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
-        pupil_opd = data.opd * wavelength_mm
-        Rp = data.radius
         is_valid = data.intensity > 0
 
         psf = None
@@ -90,16 +92,12 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 amplitude = be.where(
                     is_valid, E_exit[..., i], be.zeros_like(E_exit[..., i])
                 )
-                component_psf = self._summation_strategy.compute(
-                    *image,
-                    pupil_x,
-                    pupil_y,
-                    pupil_z,
+                component_psf = _huygens_sum(
+                    self._summation_strategy,
+                    data,
+                    image,
                     amplitude,
-                    pupil_opd,
                     wavelength_mm,
-                    Rp,
-                    data.reference_center,
                 )
                 psf = component_psf if psf is None else psf + component_psf
 
@@ -142,10 +140,10 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 "normalization. Ensure you are using PolarizedRays."
             )
 
-        pupil_opd_ideal = be.zeros_like(data.opd)
+        data = replace(data, opd=be.zeros_like(data.opd))
         # Same image reference point as the scalar Huygens PSF: the shared
         # helpers keep the two normalization paths identical and gradient-safe.
-        image_point = _moved_to_center(image_vertex_grid(self.optic), data)
+        image = _moved_to_center(image_vertex_grid(self.optic), data)
 
         is_valid = data.intensity > 0
         norm = 0.0
@@ -154,16 +152,12 @@ class VectorialHuygensPSF(ScalarHuygensPSF):
                 amplitude = be.where(
                     is_valid, E_exit[..., i], be.zeros_like(E_exit[..., i])
                 )
-                component_norm = self._summation_strategy.compute(
-                    *image_point,
-                    data.pupil_x,
-                    data.pupil_y,
-                    data.pupil_z,
+                component_norm = _huygens_sum(
+                    self._summation_strategy,
+                    data,
+                    image,
                     amplitude,
-                    pupil_opd_ideal,
                     self._medium_wavelength_mm(wavelength_um),
-                    data.radius,
-                    data.reference_center,
                 )
                 norm = norm + component_norm[0, 0]
 

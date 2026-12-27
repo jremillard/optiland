@@ -1646,6 +1646,7 @@ optiland.geometries.toroidal.ToroidalGeometry.to_dict: (self)
 optiland.geometries.zernike.ZernikePolynomialGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.zernike.ZernikePolynomialGeometry.__init__: (self, coordinate_system, radius, conic=0.0, tol=1e-10, max_iter=100, coefficients=None, zernike_type='standard', norm_radius=None)
 optiland.geometries.zernike.ZernikePolynomialGeometry.coefficients: property (self) | setter (self, value)
+optiland.geometries.zernike.ZernikePolynomialGeometry.distance: (self, rays, aperture=None)
 optiland.geometries.zernike.ZernikePolynomialGeometry.flip: (self)
 optiland.geometries.zernike.ZernikePolynomialGeometry.from_dict: classmethod (cls, data)
 optiland.geometries.zernike.ZernikePolynomialGeometry.sag: (self, x, y)
@@ -3457,8 +3458,10 @@ optiland.psf.huygens_fresnel.ScalarHuygensPSF.__init__: (self, optic, field, wav
 optiland.psf.huygens_fresnel.image_vertex_grid: (optic)
 optiland.psf.huygens_fresnel_strategies.HuygensFresnelSummation: class(ABC)
 optiland.psf.huygens_fresnel_strategies.HuygensFresnelSummation.compute: (self, image_x, image_y, image_z, pupil_x, pupil_y, pupil_z, pupil_amp, pupil_opd, wavelength, Rp, reference_center)
+optiland.psf.huygens_fresnel_strategies.HuygensFresnelSummation.compute_plane_waves: (self, offsets, directions, amplitude, opd, wavelength)
 optiland.psf.huygens_fresnel_strategies.NumbaSummation: class(HuygensFresnelSummation)
 optiland.psf.huygens_fresnel_strategies.NumbaSummation.compute: (self, image_x, image_y, image_z, pupil_x, pupil_y, pupil_z, pupil_amp, pupil_opd, wavelength, Rp, reference_center)
+optiland.psf.huygens_fresnel_strategies.NumbaSummation.compute_plane_waves: (self, offsets, directions, amplitude, opd, wavelength)
 optiland.psf.huygens_fresnel_strategies.TorchSummation: class(HuygensFresnelSummation)
 optiland.psf.huygens_fresnel_strategies.TorchSummation.__init__: (self, batch_size=1024)
 optiland.psf.huygens_fresnel_strategies.TorchSummation.compute: (self, image_x, image_y, image_z, pupil_x, pupil_y, pupil_z, pupil_amp, pupil_opd, wavelength, Rp, reference_center)
@@ -4838,7 +4841,7 @@ optiland.wavefront.ReferenceGeometry: class(ABC)
 optiland.wavefront.SphericalReference: class(ReferenceGeometry)
 optiland.wavefront.TelecentricSphericalReference: class(SphericalReference)
 optiland.wavefront.Wavefront: class()
-optiland.wavefront.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center, tilt_x, tilt_y]
+optiland.wavefront.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center, tilt_x, tilt_y, ray_directions]
 optiland.wavefront.ZernikeOPD: class(ZernikeFit, OPD)
 optiland.wavefront.opd.OPD: class(Wavefront)
 optiland.wavefront.opd.OPD.__init__: (self, optic, field, wavelength, num_rays=15, distribution='hexapolar', strategy='chief_ray', remove_tilt=False, **kwargs)
@@ -4884,7 +4887,7 @@ optiland.wavefront.wavefront.Wavefront: class()
 optiland.wavefront.wavefront.Wavefront.__init__: (self, optic, fields='all', wavelengths='all', num_rays=12, distribution='hexapolar', strategy='chief_ray', afocal=False, remove_tilt=False, **kwargs)
 optiland.wavefront.wavefront.Wavefront.fit_and_remove_tilt: staticmethod (data, remove_piston=False, ridge=1e-12)
 optiland.wavefront.wavefront.Wavefront.get_data: (self, field, wl)
-optiland.wavefront.wavefront_data.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center, tilt_x, tilt_y]
+optiland.wavefront.wavefront_data.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center, tilt_x, tilt_y, ray_directions]
 optiland.wavefront.wavefront_data.WavefrontData.E_exits: field = None
 optiland.wavefront.wavefront_data.WavefrontData.intensity: field
 optiland.wavefront.wavefront_data.WavefrontData.opd: field
@@ -4893,6 +4896,7 @@ optiland.wavefront.wavefront_data.WavefrontData.pupil_x: field
 optiland.wavefront.wavefront_data.WavefrontData.pupil_y: field
 optiland.wavefront.wavefront_data.WavefrontData.pupil_z: field
 optiland.wavefront.wavefront_data.WavefrontData.radius: field
+optiland.wavefront.wavefront_data.WavefrontData.ray_directions: field = None
 optiland.wavefront.wavefront_data.WavefrontData.reference_center: field = None
 optiland.wavefront.wavefront_data.WavefrontData.tilt_x: field = None
 optiland.wavefront.wavefront_data.WavefrontData.tilt_y: field = None

@@ -76,6 +76,7 @@ class ZemaxDataParser:
             "PWAV": self._read_primary_wave,
             "SURF": self._read_surface,
             "TYPE": self._read_surf_type,
+            "COMM": self._read_comment,
             "PARM": self._read_surface_parameter,
             "SCBD": self._read_tilt_decenter,
             "CURV": self._read_radius,
@@ -364,6 +365,9 @@ class ZemaxDataParser:
             "aperture": None,
         }
 
+    def _read_comment(self, data: list[str]) -> None:
+        self._current_surf_data["comment"] = " ".join(data[1:])
+
     def _read_radius(self, data: list[str]) -> None:
         try:
             self._current_surf_data["radius"] = 1.0 / float(data[1])
@@ -564,9 +568,8 @@ class ZemaxDataParser:
         The codes are those of OpticStudio's surface properties (ZPL
         ``SETSURFACEPROPERTY``): order 0 decenters then tilts, and 1 tilts
         then decenters; after status 0 is explicit, and other values pick up
-        or reverse a surface's tilt and decenter. The reader resolves neither
-        and decenters before it tilts, so it warns where that can change the
-        result. Other ``SCBD`` lines are not read, and warn too.
+        or reverse a surface's tilt and decenter. The reader does not resolve
+        those, so it warns. Other ``SCBD`` lines are not read, and warn too.
         """
         values = [float(v) for v in data[1:9]]
         values += [0.0] * (8 - len(values))
@@ -585,14 +588,6 @@ class ZemaxDataParser:
                 f"Surface {surface}: the tilt and decenter after the surface is "
                 f"a pickup or reverse (SCBD status {status}), which the reader "
                 "does not resolve; it uses the values in the file as explicit.",
-                stacklevel=4,
-            )
-        # With a single decenter or tilt, the order changes nothing.
-        if order != 0 and sum(v != 0.0 for v in values[3:8]) > 1:
-            warnings.warn(
-                f"Surface {surface}: SCBD order {order} (tilt, then decenter) is "
-                "not supported; the reader decenters, then tilts, which can place "
-                "the surface wrongly.",
                 stacklevel=4,
             )
         self._current_surf_data[key] = {

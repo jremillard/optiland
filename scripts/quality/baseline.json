@@ -49,6 +49,12 @@
    "reason": "This branch merges all bug fixes. Each fix stays within the limit on its own; their lines add up here."
   },
   {
+   "path": "optiland/geometries/zernike.py",
+   "metric": "lines",
+   "limit": 705,
+   "reason": "This branch merges all bug fixes. Each fix stays within the limit on its own; their lines add up here."
+  },
+  {
    "path": "optiland/optic/optic_updater.py",
    "metric": "lines",
    "limit": 694,
@@ -65,6 +71,12 @@
    "metric": "SLF001",
    "limit": 1,
    "reason": "Moved unchanged from surfaces/surface_group.py, which drops by one: _host_value_scope asks the material whether the epoch memoizes k."
+  },
+  {
+   "path": "optiland/wavefront/strategy.py",
+   "metric": "lines",
+   "limit": 855,
+   "reason": "This branch merges all bug fixes. Each fix stays within the limit on its own; their lines add up here."
   }
  ],
  "counts": {
