@@ -124,6 +124,10 @@ Surface types
      - ``toroidal``
    * - ``PARAXIAL``
      - ``paraxial``
+   * - ``BINARY_2``
+     - ``standard`` or ``even_asphere`` with a ``RadialPhaseProfile``. The diffraction
+       order is multiplied into the coefficients. Export raises an error for other
+       phase profiles
 
 ``COORDBRK`` surfaces become the positions and tilts of the other surfaces. Any
 other type raises an error, on import and on export.
