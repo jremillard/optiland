@@ -34,6 +34,7 @@ from optiland.fields.field_types import (
     ParaxialImageHeightField,
     RealImageHeightField,
 )
+from optiland.utils import machine_eps
 
 from .reference_point import (
     CentroidReferencePoint,
@@ -198,6 +199,7 @@ class RotationalDistortionModel(DistortionModel):
         self.distortion_type = distortion_type
         self.near_axis = near_axis
         self._origin: tuple[BEArray, BEArray] | None = None
+        self._projected_origin: tuple[BEArray, BEArray] | None = None
         self._scale: BEArray | None = None
         self._x_parity: BEArray | None = None
         self._project: _Projection | None = None
@@ -215,7 +217,13 @@ class RotationalDistortionModel(DistortionModel):
         x_ref, y_ref = self.reference_point.locate(
             optic, Hx_probe, Hy_probe, wavelength
         )
+        # In a decentered system a real image height of zero belongs to a tilted
+        # chief ray, so the projection is measured from the field center too.
+        center = be.array([0.0])
+        px_c, py_c = self._project(center, center)
+        px_c, py_c = px_c[0], py_c[0]
         px, py = self._project(Hx_probe, Hy_probe)
+        px, py = px - px_c, py - py_c
 
         self._scale = (y_ref[0] - y_c) / py[0]
         # An odd number of reflections can mirror the image in the image
@@ -223,6 +231,7 @@ class RotationalDistortionModel(DistortionModel):
         x_scale = (x_ref[1] - x_c) / px[1]
         self._x_parity = be.where(x_scale * self._scale < 0, -1.0, 1.0)
         self._origin = (x_c, y_c)
+        self._projected_origin = (px_c, py_c)
 
     def evaluate(
         self, optic: Optic, Hx: BEArray, Hy: BEArray, wavelength: float
@@ -236,13 +245,18 @@ class RotationalDistortionModel(DistortionModel):
         x_real = x_real - x_c
         y_real = y_real - y_c
 
+        px_c, py_c = self._projected_origin
         px, py = self._project(Hx, Hy)
-        x_ideal = self._x_parity * self._scale * px
-        y_ideal = self._scale * py
+        x_ideal = self._x_parity * self._scale * (px - px_c)
+        y_ideal = self._scale * (py - py_c)
         return DistortionResult(x_real, y_real, x_ideal, y_ideal, None)
 
     def percent(self, result: DistortionResult, *, signed: bool = False) -> BEArray:
-        """Radial distortion as a percentage of the local ideal radius."""
+        """Radial distortion as a percentage of the local ideal radius.
+
+        The unsigned percentage is NaN at the field center, where the ratio is
+        undefined.
+        """
         if signed:
             return 100 * (result.y_real - result.y_ideal) / result.y_ideal
         delta = be.sqrt(
@@ -250,7 +264,13 @@ class RotationalDistortionModel(DistortionModel):
             + (result.y_real - result.y_ideal) ** 2
         )
         ideal_radius = be.sqrt(result.x_ideal**2 + result.y_ideal**2)
-        return 100 * delta / ideal_radius
+        # A solved field center misses zero by a rounding error, and the ratio
+        # of two rounding errors must not pass for the largest distortion.
+        rounding = 64 * machine_eps(ideal_radius) * be.nanmax(ideal_radius)
+        off_center = ideal_radius > rounding
+        # Divide by 1 there, so that no NaN enters the torch gradient.
+        percentage = 100 * delta / be.where(off_center, ideal_radius, 1.0)
+        return be.where(off_center, percentage, be.nan)
 
 
 class AffineDistortionModel(DistortionModel):
