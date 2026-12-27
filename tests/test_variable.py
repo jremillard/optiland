@@ -21,6 +21,7 @@ from optiland.materials.ideal import IdealMaterial
 from optiland.optic import Optic
 from optiland.optimization import OptimizationProblem, OptimizerGeneric, variable
 from optiland.optimization.scaling.identity import IdentityScaler
+from optiland.optimization.scaling.linear import LinearScaler
 from optiland.optimization.variable import (
     AsphereCoeffVariable,
     DecenterVariable,
@@ -664,6 +665,27 @@ class TestDecenterVariable:
             scaler=IdentityScaler(),
         )
         assert_allclose(self.decenter_var_x.get_value(), 0.0)
+
+
+    @pytest.mark.parametrize("axis", ["x", "y", "z"])
+    def test_scaler_is_applied_once(self, axis, set_test_backend):
+        """The value and the bounds of a scaled variable have the same scale."""
+        optic = Objective60x()
+        cs = optic.surfaces[3].geometry.cs
+        setattr(cs, axis, be.array(0.3))
+        var = variable.Variable(
+            optic,
+            "decenter",
+            min_val=-0.5,
+            max_val=0.5,
+            scaler=LinearScaler(factor=10.0, offset=1.0),
+            surface_number=3,
+            axis=axis,
+        )
+        assert_allclose(var.value, 10.0 * 0.3 + 1.0)
+        assert_allclose(var.bounds, (-4.0, 6.0))
+        var.update(var.bounds[1])
+        assert_allclose(getattr(cs, axis), 0.5)
 
 
 class TestNormalizationRadiusVariable:
