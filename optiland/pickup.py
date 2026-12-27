@@ -112,6 +112,15 @@ class PickupManager:
         """Clears all pickup operations in the manager."""
         self.pickups.clear()
 
+    def scale_lengths(self, scale_factor: float) -> None:
+        """Scales the offsets that are lengths, as when the optic is scaled.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+        for pickup in self.pickups:
+            pickup.scale_lengths(scale_factor)
+
     def remap_surface_indices(self, remap_func):
         """Remaps the source and target surface indices of all pickups.
 
@@ -239,6 +248,26 @@ class Pickup:
 
         new_value = self.scale * old_value + self.offset
         self._set_value(new_value)
+
+    def scale_lengths(self, scale_factor: float) -> None:
+        """Scales the offset if it is a length, as when the optic is scaled.
+
+        A pickup from another optic is treated alike: it holds again when that
+        optic is scaled too. The unit of a generic path is not known, so an
+        offset there stays as it is, with a warning.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+        if self.attr_type in ("radius", "thickness"):
+            self.offset = self.offset * scale_factor
+        elif self.attr_type != "conic" and self.offset != 0:
+            warnings.warn(
+                f"The offset {self.offset} of the {self.attr_type!r} pickup on "
+                f"surface {self.target_surface_idx} was not scaled with the optic, "
+                "because its unit is not known.",
+                stacklevel=2,
+            )
 
     def _get_value(self):
         """Returns the value of the source surface attribute.

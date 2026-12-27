@@ -44,6 +44,14 @@ class ThicknessSolve(BaseSolve, ABC):
         self.surface_idx = surface_idx
         self.height = height
 
+    def scale_lengths(self, scale_factor: float) -> None:
+        """Scales the target height.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+        self.height = self.height * scale_factor
+
     @abstractmethod
     def _get_ray_y_u(self):
         """Gets the ray height (y) and slope (u) arrays for the relevant ray.

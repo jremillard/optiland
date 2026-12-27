@@ -33,6 +33,16 @@ class BaseSolve(ABC):
         """Applies the solve operation to the optic."""
         pass  # pragma: no cover
 
+    def scale_lengths(self, scale_factor: float) -> None:  # noqa: B027
+        """Scales the targets that are lengths, as when the optic is scaled.
+
+        The default does nothing. Override it in a solve that has such a target,
+        for example a ray height.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+
     def to_dict(self):
         """Returns a dictionary representation of the solve.
 

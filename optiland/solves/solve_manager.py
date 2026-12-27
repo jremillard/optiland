@@ -65,6 +65,15 @@ class SolveManager:
         """Clears the list of solves."""
         self.solves.clear()
 
+    def scale_lengths(self, scale_factor: float) -> None:
+        """Scales the targets that are lengths, as when the optic is scaled.
+
+        Args:
+            scale_factor: The factor by which the optical system is scaled.
+        """
+        for solve in self.solves:
+            solve.scale_lengths(scale_factor)
+
     def remap_surface_indices(self, remap_func):
         """Remaps the surface indices of all relevant solves.
 
