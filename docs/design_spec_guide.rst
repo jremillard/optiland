@@ -176,6 +176,103 @@ builder of :func:`~optiland.optimization.multi_start`:
    minimize(relaxed.problem(lens), maxiter=20)
    print(relaxed.evaluate(lens).passed)
 
+.. _design_spec_diagnose:
+
+Find out why a lens misses
+--------------------------
+
+The report on a lens says what is wrong. :func:`~optiland.design.diagnose` says
+why, and what still helps:
+
+.. code-block:: python
+
+   from optiland.design import diagnose
+   from optiland.samples.objectives import CookeTriplet
+
+   strict = LensSpec(efl=50, fno=5, hfov=20, max_ttl=62)
+   strict.require("rms_spot_um", max=10)
+   why = diagnose(CookeTriplet(), strict)
+   print(why)
+
+.. code-block:: text
+
+   VERDICT   misses 1 of 5 requirements
+             RMS spot radius is 16.79 um, limit 10 (worst at field (0, 0.7), 0.55 um)
+   CAUSE     RMS blur radius 16.3 um at field (0, 0.7), 0.55 um: 91% astigmatism, 4% higher
+               orders, 3% defocus and field curvature, 2% coma
+             RMS blur radius 16.7 um at field (0, 0.7), 0.48 and 0.55 and 0.65 um: 85%
+               astigmatism, 6% defocus and field curvature, 4% higher orders, 2% coma, 2%
+               axial color
+   WHERE     astigmatism 15.5 um = surface 3 +240, surface 2 -210, surface 4 +155, surface
+               5 -130, surface 6 -26.3, surface 1 -13.1
+   STRAIN    largest angles of incidence: surface 3 46 deg at field (0, 1), surface 5 38
+               deg at field (0, 1)
+             steepest slope: surface 6 23 deg
+             largest blur added, before others correct it: surface 3 832 um, surface 4 547
+               um
+   OPTIMIZER 493 evaluations lower the merit by 50%; the lens then misses:
+             RMS spot radius is 14 um, limit 10 (worst at field (0, 0.7), 0.55 um)
+   STUCK     reached, but little to gain there: center thickness 3 (glass) at its minimum
+               of 1, edge thickness 5 (glass) at its minimum of 0.5
+   LEVERS    best few variables for this gain: thickness 5, thickness 4, radius 2; alone
+               they reach 76% of it
+             free conic 4 (0 to -0.1637): merit -12%, RMS spot radius 13.88 to 13.8 um
+             free conic 3 (0 to -0.1022): merit -7%, RMS spot radius 13.88 to 14.14 um
+             freed without a clear gain: glass 1, glass 5
+             not tried, less promising: conic 1, conic 2, glass 3, conic 5, conic 6
+
+It is written for a designer, human or AI, who decides on the structure of the
+lens and leaves the numbers to an optimizer. It states facts and gives no advice.
+``why.to_dict()`` has the same content for a program.
+
+``CAUSE``
+   The image error at the worst field, split into aberrations. The shares are
+   parts of the mean square and add up to 100 %. They come from real rays, so
+   they hold for a fast lens too. *Higher orders* is what is left after position,
+   defocus, astigmatism, coma and spherical aberration.
+
+``WHERE``
+   The surfaces that make the aberration (+) and those that correct it (-), in um
+   on the image. The amounts of all surfaces add up exactly to the aberration;
+   small ones are not listed. They count from the paraxial image, so the amounts
+   for defocus and distortion are large where strong surfaces balance each other.
+
+``STRAIN``
+   Steep rays, steep surfaces and large errors that later surfaces must correct.
+   They make a lens sensitive.
+
+``OPTIMIZER``
+   What the variables alone reach. ``why.run.optic`` is that lens; the lens you
+   pass in is not changed. If the lens already meets the spec, the optimizer does
+   not run, and this section and the next two are missing.
+
+``STUCK``
+   The limits that the optimizer ran into, and what moving each one a little
+   gives.
+
+``LEVERS``
+   The variables that did most of the work, those without effect, and the fixed
+   parameters that help when freed: radii, gaps, conics and glasses. A conic
+   stands for any asphere on that surface. A glass moves by at most 0.05 in index
+   and 5 in Abbe number, and the report names the closest catalog glass.
+
+A linear model picks at most four limits and four fixed parameters. Every gain in
+the report is then measured with an optimizer run of its own, against a control
+run of the same length. The optimizer is local, so a gain is what it found from
+here, not the best there is. *Not settled* means that the optimizer had not
+finished; raise ``max_evaluations`` then.
+
+By default the report judges the variables and limits of
+:meth:`LensSpec.problem() <optiland.design.LensSpec.problem>`. Pass your own
+problem as the third argument to have it judge yours. ``optimize=False`` leaves
+the optimizer out, which takes seconds instead of up to several minutes; the MTF
+is the slowest requirement.
+
+**What it cannot split.** ``WHERE`` is missing, with a note that says why, for a
+lens with tilted or decentered surfaces, gradient-index glass or no paraxial
+focus. The other sections still work. A glass whose data do not cover the d, F
+and C lines is not offered as a lever.
+
 .. _design_spec_as_built:
 
 Estimate the yield

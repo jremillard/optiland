@@ -37,6 +37,8 @@ Build a system
      - :doc:`api/api_design` (``pip install "optiland[design]"``)
    * - check whether a lens meets its requirements?
      - ``LensSpec(...).evaluate(lens)``, see :doc:`design_spec_guide`
+   * - find out why a lens misses its requirements?
+     - :ref:`diagnose() <design_spec_diagnose>`
    * - search for a lens that meets my requirements?
      - :ref:`explore() <design_spec_explore>`,
        :doc:`Tutorial 1g <examples/Tutorial_1g_From_Spec_to_Verified_Lens>`

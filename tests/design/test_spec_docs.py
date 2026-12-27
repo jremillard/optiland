@@ -68,10 +68,14 @@ def test_guide_code_searches_and_estimates_the_yield(numpy_backend, capsys):
         assert full in code
         code = code.replace(full, short)
     code = code.replace("num_trials=200", "num_trials=2")
+    assert "diagnose(CookeTriplet(), strict)" in code
+    code = code.replace(", strict)", ", strict, optimize=False)")
     space = {"LensSpec": LensSpec, "lens": CookeTriplet()}
     exec(code, space)
     assert len(space["found"]) == 1
-    assert "As-built yield" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "As-built yield" in printed
+    assert "91% astigmatism" in printed
 
 
 def test_recipe_registers_a_metric(numpy_backend, monkeypatch):

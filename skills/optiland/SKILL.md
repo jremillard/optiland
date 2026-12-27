@@ -101,7 +101,7 @@ print("RMS spot radius, on axis [mm]:", rms[0][0])
 | Build systems: surfaces, aspheres, mirrors, tilts, materials, samples, file import/export | `references/building-systems.md` |
 | First-order properties, aberrations, spot, ray fan, wavefront, PSF, MTF, ray tracing | `references/analysis.md` |
 | Variables, operands, default merit, constraints, `minimize()`, global search | `references/optimization.md` |
-| Requirements (`LensSpec`), pass or fail with margins, search for a lens, MCP tools | `references/design.md` |
+| Requirements (`LensSpec`), pass or fail with margins, why a lens misses them (`diagnose`), search for a lens, MCP tools | `references/design.md` |
 | Sensitivity, Monte Carlo, compensators, ISO 10110 | `references/tolerancing.md` |
 | PyTorch backend, GPU, gradients | `references/backends-and-gradients.md` |
 

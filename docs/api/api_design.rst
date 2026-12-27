@@ -5,8 +5,8 @@ Requirements
 ------------
 
 :class:`optiland.design.LensSpec` states what a lens must achieve and judges any
-lens against it. :func:`optiland.design.explore` searches for a lens that meets
-it, and :func:`optiland.design.as_built` estimates how many built lenses would.
+lens against it. :func:`optiland.design.diagnose` explains why a lens misses it,
+:func:`optiland.design.explore` searches for a lens that meets it, and :func:`optiland.design.as_built` estimates how many built lenses would.
 They need no extra package, unless ``explore`` has to generate its own starting
 lenses. See :doc:`/design_spec_guide`.
 

@@ -872,6 +872,21 @@ optiland.design.Candidate.optic: field
 optiland.design.Candidate.rank: field
 optiland.design.Candidate.report: field
 optiland.design.Candidate.source: field
+optiland.design.Diagnosis: class() dataclass(frozen=True, repr=False) [report, errors, strain, run, optimized, notes]
+optiland.design.Diagnosis.__repr__: (self)
+optiland.design.Diagnosis.__str__: (self)
+optiland.design.Diagnosis.errors: field
+optiland.design.Diagnosis.notes: field
+optiland.design.Diagnosis.optimized: field
+optiland.design.Diagnosis.report: field
+optiland.design.Diagnosis.run: field
+optiland.design.Diagnosis.strain: field
+optiland.design.Diagnosis.to_dict: (self)
+optiland.design.ErrorPart: class() dataclass(frozen=True) [name, size, share, surfaces]
+optiland.design.ErrorPart.name: field
+optiland.design.ErrorPart.share: field
+optiland.design.ErrorPart.size: field
+optiland.design.ErrorPart.surfaces: field
 optiland.design.Exploration: class(Sequence)
 optiland.design.Exploration.__getitem__: (self, index) | (self, index) | (self, index)
 optiland.design.Exploration.__init__: (self, spec, candidates, cancelled=False)
@@ -894,6 +909,12 @@ optiland.design.ExploreProgress: class() dataclass(frozen=True) [stage, done, to
 optiland.design.ExploreProgress.done: field
 optiland.design.ExploreProgress.stage: field
 optiland.design.ExploreProgress.total: field
+optiland.design.ImageError: class() dataclass(frozen=True) [name, field, wavelengths, size, parts]
+optiland.design.ImageError.field: field
+optiland.design.ImageError.name: field
+optiland.design.ImageError.parts: field
+optiland.design.ImageError.size: field
+optiland.design.ImageError.wavelengths: field
 optiland.design.LensSpec: class() dataclass [efl, fno, hfov, max_ttl, min_bfd, efl_tol, fno_tol, requirements]
 optiland.design.LensSpec.__post_init__: (self)
 optiland.design.LensSpec.all_requirements: (self)
@@ -935,6 +956,21 @@ optiland.design.OperandSpec.input_data: field
 optiland.design.OperandSpec.metric_value: (self, value)
 optiland.design.OperandSpec.operand_type: field
 optiland.design.OperandSpec.reference: field = None
+optiland.design.OptimizerRun: class() dataclass(frozen=True) [optic, merit_before, merit_after, evaluations, drift, value, leaders, leader_share, idle, stuck, other_limits, freed, untested, notes]
+optiland.design.OptimizerRun.drift: field = None
+optiland.design.OptimizerRun.evaluations: field
+optiland.design.OptimizerRun.freed: field = ()
+optiland.design.OptimizerRun.idle: field = ()
+optiland.design.OptimizerRun.leader_share: field = 0.0
+optiland.design.OptimizerRun.leaders: field = ()
+optiland.design.OptimizerRun.merit_after: field
+optiland.design.OptimizerRun.merit_before: field
+optiland.design.OptimizerRun.notes: field = ()
+optiland.design.OptimizerRun.optic: field
+optiland.design.OptimizerRun.other_limits: field = ()
+optiland.design.OptimizerRun.stuck: field = ()
+optiland.design.OptimizerRun.untested: field = ()
+optiland.design.OptimizerRun.value: field = None
 optiland.design.Requirement: class() dataclass(frozen=True) [metric, min, max, options]
 optiland.design.Requirement.__post_init__: (self)
 optiland.design.Requirement.max: field = None
@@ -986,7 +1022,20 @@ optiland.design.Status: class(Enum)  []
 optiland.design.Status.ERROR: field = 'error'
 optiland.design.Status.FAIL: field = 'fail'
 optiland.design.Status.PASS: field = 'pass'
+optiland.design.SurfaceStrain: class() dataclass(frozen=True) [surface, incidence, slope, field, blur]
+optiland.design.SurfaceStrain.blur: field
+optiland.design.SurfaceStrain.field: field
+optiland.design.SurfaceStrain.incidence: field
+optiland.design.SurfaceStrain.slope: field
+optiland.design.SurfaceStrain.surface: field
+optiland.design.Trial: class() dataclass(frozen=True) [name, merit, gain, value, detail]
+optiland.design.Trial.detail: field = ''
+optiland.design.Trial.gain: field
+optiland.design.Trial.merit: field
+optiland.design.Trial.name: field
+optiland.design.Trial.value: field
 optiland.design.as_built: (spec, tolerancing, num_trials=200, *, seed=None, workers=1)
+optiland.design.diagnose: (optic, spec, problem=None, *, optimize=True, max_evaluations=None)
 optiland.design.explore: (spec, options=None, *, starts=None, callback=None, cancel_token=None)
 optiland.design.starting_points: (fno, hfov, efl, *, n=8, n_elements=None, max_ttl=None, min_bfd=None, catalogs=None, effort='auto', seed=None, device=None)
 optiland.diagnostics.Diagnostic: class() dataclass(frozen=True) [severity, code, message, fix, where, doc_url]

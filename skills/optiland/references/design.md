@@ -65,6 +65,36 @@ print(report)
 - MTF requirements are slow to optimize. Reach a small spot first, then add
   them.
 
+## Find out why it misses
+
+When a lens misses the spec, ask for the reason before you change it:
+
+```python
+from optiland.design import diagnose
+
+why = diagnose(better, spec)  # does not change the lens
+print(why)
+
+if why.run is not None:  # None if the lens already meets the spec
+    better = why.run.optic  # a new lens, after the optimizer run
+```
+
+- `CAUSE` splits the error into aberrations, `WHERE` into surfaces. Large amounts
+  of opposite sign cancel; the lens is then strained and sensitive.
+- `OPTIMIZER` says how far radii and gaps alone get. Only if the lens still misses
+  is a change of the structure worth a try: another glass, an asphere, a split or
+  added element. Make such a change in the code that builds the lens, and diagnose
+  again.
+- `STUCK` names the limits that cost performance, `LEVERS` the fixed parameters
+  that helped when freed. Each gain was measured with a run, but for one change at a
+  time, so two gains do not add up.
+- If the report says "not settled", the optimizer had not finished. Raise
+  `max_evaluations` before you trust a small gain.
+- Pass your own `OptimizationProblem` as third argument, or the report judges the
+  variables and limits of `spec.problem`.
+- It takes from a few seconds to several minutes. MTF requirements are the slowest.
+  `optimize=False` gives only the parts about the lens as it is, in seconds.
+
 ## Search for a lens
 
 `explore` generates lenses with the optional `protolens` package
