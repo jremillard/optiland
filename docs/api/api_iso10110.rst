@@ -17,7 +17,10 @@ the real ones, and the dimensions are native dimension objects. Print from the
 
 The lens is drawn at the ``diameter`` of its element specification. Without one, the
 largest surface aperture is used, and without apertures the traced
-beam of all fields, with no mounting margin.
+beam of all fields, with no mounting margin. A ``UserWarning`` tells you when the lens
+cannot be made as drawn: its surfaces cross inside the diameter, a clear aperture is
+larger than the diameter, or a polynomial asphere turns sharply outside its clear
+aperture.
 
 The specification table states the width of the protective chamfer on the outer
 surfaces. Without a ``chamfer`` in the surface specification this is the ISO 10110-11
