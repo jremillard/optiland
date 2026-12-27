@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import optiland.backend as be
 from optiland import wavefront
+from optiland.coordinate_system import transform
 from optiland.distribution import GaussianQuadrature
 
 
@@ -28,6 +29,18 @@ def _angle_of_incidence(
     # atan2 avoids acos' precision loss and singular derivative near normal incidence.
     angle = be.arctan2(be.linalg.norm(cross, axis=0), dot)
     return be.reshape(be.rad2deg(angle), ())
+
+
+def _local_spot(optic, surface_number: int) -> tuple[be.ndarray, be.ndarray]:
+    """Return the x and y of the last trace along the axes of a surface."""
+    surfaces = optic.surfaces
+    x, y, _ = transform(
+        surfaces.x[surface_number, :],
+        surfaces.y[surface_number, :],
+        surfaces.z[surface_number, :],
+        surfaces[surface_number],
+    )
+    return x, y
 
 
 class RayOperand:
@@ -313,6 +326,8 @@ class RayOperand:
     ):
         """Calculates the root mean square (RMS) spot size on a specific surface.
 
+        The spot is measured along the local x and y axes of the surface.
+
         Args:
             optic: The optic object.
             surface_number: The number of the surface.
@@ -359,8 +374,9 @@ class RayOperand:
             y = []
             for wave in optic.wavelengths.get_wavelengths():
                 optic.trace(Hx, Hy, wave, num_rays, distribution)
-                x.append(optic.surfaces.x[surface_number, :].flatten())
-                y.append(optic.surfaces.y[surface_number, :].flatten())
+                x_wave, y_wave = _local_spot(optic, surface_number)
+                x.append(x_wave)
+                y.append(y_wave)
             has_nan = _has_nan(*x, *y)
             wave_idx = optic.wavelengths.primary_index
             mean_x = be.nanmean(x[wave_idx])
@@ -369,8 +385,7 @@ class RayOperand:
             rms = be.sqrt(be.nanmean(be.concatenate(r2)))
         else:
             optic.trace(Hx, Hy, wavelength, num_rays, distribution)
-            x = optic.surfaces.x[surface_number, :].flatten()
-            y = optic.surfaces.y[surface_number, :].flatten()
+            x, y = _local_spot(optic, surface_number)
             has_nan = _has_nan(x, y)
             r2 = (x - be.nanmean(x)) ** 2 + (y - be.nanmean(y)) ** 2
             rms = be.sqrt(be.nanmean(r2))
