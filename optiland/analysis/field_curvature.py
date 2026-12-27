@@ -22,6 +22,16 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
 
+def _parabasal_step() -> float:
+    """Pupil half-distance between the two rays of a parabasal pair.
+
+    In 32-bit floats the difference of two rays 1e-5 of the pupil apart is below
+    the rounding of an off-axis image height. The wider step balances rounding
+    against the aberration between the rays, which grows with its square.
+    """
+    return 3e-2 if int(be.get_precision()) == 32 else 1e-5
+
+
 class FieldCurvature(BaseAnalysis):
     """Represents a class for analyzing field curvature of an optic.
 
@@ -159,18 +169,22 @@ class FieldCurvature(BaseAnalysis):
 
         return data
 
-    def _intersection_parabasal_tangential(self, wavelength, delta=1e-5):
+    def _intersection_parabasal_tangential(self, wavelength, delta=None):
         """Calculate the intersection of parabasal rays in tangential plane.
 
         Args:
             wavelength (float): The wavelength of the light.
             delta (float, optional): The delta value in normalized pupil y
-                coordinates for pairs of parabasal rays. Defaults to 1e-5.
+                coordinates for pairs of parabasal rays. Defaults to 1e-5, or
+                to 3e-2 in 32-bit precision.
 
         Returns:
             numpy.ndarray: The calculated intersection values.
 
         """
+        if delta is None:
+            delta = _parabasal_step()
+
         Hx = be.zeros(2 * self.num_points)
         Hy = be.repeat(be.linspace(0, 1, self.num_points), 2)
 
@@ -191,18 +205,22 @@ class FieldCurvature(BaseAnalysis):
 
         return t1 * N1
 
-    def _intersection_parabasal_sagittal(self, wavelength, delta=1e-5):
+    def _intersection_parabasal_sagittal(self, wavelength, delta=None):
         """Calculate the intersection of parabasal rays in sagittal plane.
 
         Args:
             wavelength (float): The wavelength of the light.
             delta (float, optional): The delta value in normalized pupil y
-                coordinates for pairs of parabasal rays. Defaults to 1e-5.
+                coordinates for pairs of parabasal rays. Defaults to 1e-5, or
+                to 3e-2 in 32-bit precision.
 
         Returns:
             numpy.ndarray: The calculated intersection values.
 
         """
+        if delta is None:
+            delta = _parabasal_step()
+
         Hx = be.zeros(2 * self.num_points)
         Hy = be.repeat(be.linspace(0, 1, self.num_points), 2)
 

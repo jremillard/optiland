@@ -12,6 +12,7 @@ from matplotlib.figure import Figure
 import optiland.backend as be
 from optiland import analysis
 from optiland.analysis import ThroughFocusSpotDiagram
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.physical_apertures import RectangularAperture
 from optiland.rays import RealRays
@@ -616,6 +617,57 @@ class TestFieldCurvatureAfterAFold:
         folded = analysis.FieldCurvature(_singlet_with_optional_fold(True))
         for plain_curve, folded_curve in zip(plain.data[0], folded.data[0]):
             assert_allclose(folded_curve, plain_curve, atol=1e-6)
+
+
+class TestFieldCurvatureOfOneSurface:
+    """Chief rays through the vertex of a sphere, where Coddington's equations hold."""
+
+    RADIUS, DISTANCE, INDEX = 50.0, 148.0, 1.5
+
+    def _curves(self):
+        glass = IdealMaterial(self.INDEX)
+        optic = Optic()
+        optic.surfaces.add(index=0, thickness=np.inf)
+        optic.surfaces.add(
+            index=1,
+            radius=self.RADIUS,
+            thickness=self.DISTANCE,
+            material=glass,
+            is_stop=True,
+        )
+        optic.surfaces.add(index=2, material=glass)
+        optic.set_aperture(aperture_type="EPD", value=10)
+        optic.fields.set_type(field_type="angle")
+        optic.fields.add(y=0)
+        optic.fields.add(y=20)
+        optic.wavelengths.add(value=0.55, is_primary=True)
+        return analysis.FieldCurvature(optic, num_points=9).data[0]
+
+    def _coddington(self):
+        incidence = np.radians(np.linspace(0, 20, 9))
+        cos_in = np.cos(incidence)
+        cos_out = np.sqrt(1 - (np.sin(incidence) / self.INDEX) ** 2)
+        power = (self.INDEX * cos_out - cos_in) / self.RADIUS
+        sagittal = self.INDEX / power
+        tangential = sagittal * cos_out**2
+        return [t * cos_out - self.DISTANCE for t in (tangential, sagittal)]
+
+    def test_double_precision(self, set_test_backend):
+        for curve, expected in zip(self._curves(), self._coddington(), strict=True):
+            assert_allclose(curve, expected, atol=1e-6)
+
+    def test_single_precision(self, set_test_backend):
+        """The default of the torch backend must not return rounding noise."""
+        if be.get_backend() != "torch":
+            pytest.skip("Only the torch backend has a 32-bit mode.")
+        be.set_precision("float32")
+        try:
+            curves = self._curves()
+        finally:
+            be.set_precision("float64")
+        for curve, expected in zip(curves, self._coddington(), strict=True):
+            # The curves span more than 20 mm.
+            assert_allclose(curve, expected, atol=2e-2)
 
 
 class TestTelescopeTripletFieldCurvature:
