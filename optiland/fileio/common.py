@@ -103,11 +103,10 @@ def compute_abbe_number(
             wavelength). The Abbe number ``Vd`` is always computed from
             the CIE d/F/C wavelengths regardless of this value.
         fallback_nd: Value returned for Nd if evaluation raises.
-        fallback_vd: Value returned for Vd if evaluation raises or the
-            F-C dispersion is degenerate.
+        fallback_vd: Value returned for Vd if evaluation raises.
 
     Returns:
-        A tuple of (Nd, Vd).
+        A tuple of (Nd, Vd). Vd is 0 for a material without dispersion.
     """
     try:
         n_d = float(be.atleast_1d(be.array(material.n(n_eval_wavelength))).ravel()[0])
@@ -119,7 +118,8 @@ def compute_abbe_number(
         n_c = float(be.atleast_1d(be.array(material.n(WL_C))).ravel()[0])
         n_d_cie = float(be.atleast_1d(be.array(material.n(WL_D))).ravel()[0])
         denom = n_f - n_c
-        v_d = 99.99 if abs(denom) < 1e-12 else (n_d_cie - 1.0) / denom
+        # An Abbe number of 0 stands for no dispersion, as in BaseMaterial.abbe.
+        v_d = 0.0 if abs(denom) < 1e-12 else (n_d_cie - 1.0) / denom
     except Exception:
         v_d = fallback_vd
 
