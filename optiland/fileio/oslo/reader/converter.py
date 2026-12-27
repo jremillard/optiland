@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import optiland.backend as be
 from optiland.coatings import CartesianJonesCoating
 from optiland.fields.field_types import ObjectHeightField
+from optiland.fileio._glass_names import lens_file_glass_catalog
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.oslo.constants import (
     OBJECT_INFINITY_THRESHOLD,
@@ -243,7 +244,7 @@ class OsloToOpticConverter(_MaterialResolverMixin, BaseOpticReader):
     @staticmethod
     def _material_lookup(name: str, **kwargs: Any) -> Material:
         """Look a name up in the material database."""
-        return Material(name, **kwargs)
+        return Material(name, catalog=lens_file_glass_catalog(name), **kwargs)
 
     def _report(self, message: str, stacklevel: int) -> None:
         """Raise ``message`` as an error in strict mode, otherwise warn.

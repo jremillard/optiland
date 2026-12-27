@@ -8,6 +8,7 @@ from optiland.fileio import load_oslo_file
 from optiland.fileio.oslo.reader.converter import OsloToOpticConverter
 from optiland.materials import IdealMaterial, MatchPolicy, Material, DataMaterial
 from optiland.optic import Optic
+from tests.utils import assert_allclose
 
 
 def catalog_lens(tmp_path, glass="GLA SAMPLE_A"):
@@ -74,3 +75,22 @@ def test_exact_catalog_identity_does_not_discard_a_name_prefix(tmp_path):
     assert optic.surfaces[1].material_post.material_data["filename_no_ext"] == "N-F2"
     restored = Optic.from_dict(optic.to_dict())
     assert restored.surfaces[1].material_post.to_dict() == material.to_dict()
+
+
+@pytest.mark.parametrize(
+    "glass, nd",
+    # Catalogue nd of the glasses. SF6 is also a gas and LaF3 a crystal.
+    [("SF6", 1.80518), ("sf6", 1.80518), ("LAF3", 1.71700), ("J_SF6", 1.80518)],
+)
+def test_glass_named_like_a_gas_or_crystal_is_the_glass(
+    tmp_path, set_test_backend, glass, nd
+):
+    optic = load_oslo_file(catalog_lens(tmp_path, f"GLA {glass}"))
+    assert_allclose(optic.surfaces[1].material_post.n(0.5875618), nd, atol=2e-5)
+
+
+def test_baf2_stays_the_infrared_crystal(tmp_path, set_test_backend):
+    # nd = 1.4744; the CDGM glass of the same name has 1.5697.
+    optic = load_oslo_file(catalog_lens(tmp_path, "GLA BAF2"))
+    material = optic.surfaces[1].material_post
+    assert material.material_data["category_name"] == "BaF2"

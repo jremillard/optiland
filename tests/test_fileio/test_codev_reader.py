@@ -350,6 +350,25 @@ class TestCodeVDataParser:
         assert model.surfaces[0]["material"].name == "N-BK7"
         assert model.surfaces[1]["material"] is None
 
+    @pytest.mark.parametrize(
+        "glass, nd",
+        # Catalogue nd of the glasses. SF6 is also a gas and LaF3 a crystal.
+        [("SF6", 1.80518), ("LAF3", 1.71700), ("SF6_UNKNOWNMAKER", 1.80518)],
+    )
+    def test_glass_named_like_a_gas_or_crystal_is_the_glass(
+        self, tmp_path, set_test_backend, glass, nd
+    ):
+        p = tmp_path / "gas.seq"
+        p.write_text(f"S 50 5 {glass}")
+        material = CodeVDataParser(str(p)).parse().surfaces[0]["material"]
+        assert_allclose(material.n(0.5875618), nd, atol=2e-5)
+
+    def test_baf2_stays_the_infrared_crystal(self, tmp_path):
+        p = tmp_path / "crystal.seq"
+        p.write_text("S 50 5 BAF2")
+        material = CodeVDataParser(str(p)).parse().surfaces[0]["material"]
+        assert material.material_data["category_name"] == "BaF2"
+
     def test_prv_block_warning(self, tmp_path):
         p = tmp_path / "prv.seq"
         content = "PRV\nsome data\nEND"
