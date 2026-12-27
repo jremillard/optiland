@@ -17,7 +17,7 @@ from scipy.interpolate import BSpline
 import optiland.backend as be
 from optiland.fileio.step import StepWriter, save_step_file
 from optiland.fileio.step._part21 import encode_real, encode_string
-from optiland.materials import IdealMaterial
+from optiland.materials import IdealMaterial, Material
 from optiland.optic import Optic
 from optiland.physical_apertures import RectangularAperture
 from optiland.samples.objectives import CookeTriplet, DoubleGauss, WideAngle170FOV
@@ -481,6 +481,26 @@ def _materials(step):
 def test_material_and_density(tmp_path):
     materials = _materials(export(make_singlet(), tmp_path))
     assert materials == {"lens_0": {"material name": "N-BK7", "density": 2.51}}
+
+
+def material_description(material, tmp_path):
+    lens = make_singlet()
+    lens.surfaces[1].material_post = material
+    step = export(lens, tmp_path)
+    (item,) = step.ids("DESCRIPTIVE_REPRESENTATION_ITEM")
+    return step.entities[item].split("'")[3]
+
+
+@pytest.mark.filterwarnings("ignore:Material 'F5'")
+def test_material_description(tmp_path):
+    for material, text in (
+        (Material("N-BK7"), "SCHOTT N-BK7, glass code 517642"),
+        (Material("F5", catalog="hikari"), "HIKARI F5, glass code 603381"),
+        (Material("F5"), "F5, glass code 603380"),  # sold by several makers
+        (Material("J-SF11"), "HIKARI J-SF11"),  # its file has no code
+        (IdealMaterial(1.5), "n=1.5"),
+    ):
+        assert material_description(material, tmp_path) == text
 
 
 def test_material_without_density(tmp_path):

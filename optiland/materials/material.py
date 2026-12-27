@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from optiland.materials._material_matching import _reference_mask
 from optiland.materials.material_file import MaterialFile
 from optiland.materials.material_spec import MatchPolicy
 from optiland.materials.registry import MaterialRegistry
@@ -268,6 +269,25 @@ class Material(MaterialFile):
         """
         parts = filename.split("/")
         return parts[-2] if len(parts) >= 3 else ""
+
+    @property
+    def manufacturer(self) -> str | None:
+        """Maker of the glass, such as ``"schott"``.
+
+        Some names are in the catalogs of several makers. Without a catalog or
+        reference that settles it, the lookup picks one of them, and this is ``None``.
+        """
+        if not self.material_data["filename"].startswith("glass/"):
+            return None  # not a catalog glass, such as the gas SF6
+        df = self._load_dataframe()
+        chosen = df["filename_no_ext"].str.lower() == self.name.lower()
+        chosen &= df["filename"].str.startswith("glass/")
+        if self.reference:
+            chosen &= _reference_mask(df, self.reference)
+        makers = {self._catalog_from_filename(name) for name in df["filename"][chosen]}
+        if self._catalog:
+            makers &= {self._catalog.lower()}
+        return makers.pop() if len(makers) == 1 else None
 
     def _retrieve_file(self):
         """Retrieve the file path for the material by delegating to MaterialRegistry.

@@ -93,6 +93,7 @@ class MaterialFile(BaseMaterial):
         self._t0 = None
         self._thermal_expansion = None
         self._density = None
+        self._glass_code = None
         self.reference_data = None
 
         self.formula_map = {
@@ -425,7 +426,7 @@ class MaterialFile(BaseMaterial):
 
         self._parse_thermal_dispersion(data)
         self._parse_thermal_expansion(data)
-        self._parse_density(data)
+        self._parse_specs(data)
         self._parse_reference(data)
 
     def _parse_sub_data(self, sub_data: dict) -> None:
@@ -495,22 +496,27 @@ class MaterialFile(BaseMaterial):
         """
         return self._thermal_expansion
 
-    def _parse_density(self, data: dict) -> None:
-        """Parse the density. Missing or malformed data leaves it as None.
-
-        Some catalog files hold exactly 1.0 as a filler. No glass is that light.
-        """
-        value = strip_unit((data.get("SPECS") or {}).get("density"))
-        if value is not None and math.isfinite(value) and value > 1.0:
-            self._density = value
+    def _parse_specs(self, data: dict) -> None:
+        """Parse the density and the glass code. Unusable values are left as None."""
+        specs = data.get("SPECS") or {}
+        density = strip_unit(specs.get("density"))
+        # Some catalog files hold exactly 1.0 as a filler. No glass is that light.
+        if density is not None and math.isfinite(density) and density > 1.0:
+            self._density = density
+        # Some makers add the density to the code after a point.
+        code = str(specs.get("glass_code")).partition(".")[0]
+        if len(code) == 6 and code.isdecimal():
+            self._glass_code = code
 
     @property
     def density(self) -> float | None:
-        """Mass density from the material file, in g/cm³.
-
-        ``None`` means the file has no usable density.
-        """
+        """Mass density from the material file, in g/cm³, or ``None``."""
         return self._density
+
+    @property
+    def glass_code(self) -> str | None:
+        """Six-digit glass code from the material file, or ``None``."""
+        return self._glass_code
 
     def _parse_reference(self, data: dict) -> None:
         """Parse optional reference information."""

@@ -326,13 +326,15 @@ class StepModel:
         return definition
 
     def _add_material(self, body: Body, definition: Ref) -> None:
-        """Attach the material name and density to a part.
+        """Attach the material name, description and density to a part.
 
         This is the form that CAD systems agreed on in the recommended practice
         "Material Identification and Density".
         """
         name = self._file.add(
-            "DESCRIPTIVE_REPRESENTATION_ITEM", body.material, body.material
+            "DESCRIPTIVE_REPRESENTATION_ITEM",
+            body.material,
+            body.material_description,
         )
         self._add_property("material name", name, definition)
         if body.density is not None:

@@ -185,6 +185,24 @@ def test_density_is_forwarded(set_test_backend):
     assert Material("KZFH1", catalog="hikari").density is None
 
 
+def test_manufacturer_and_glass_code_are_forwarded(set_test_backend):
+    glass = Material("N-BK7")
+    wrapped = (MaterialAtConditions(glass, 40.0), OffsetMaterial(glass, delta_nd=1e-4))
+    for material in (glass, *wrapped):
+        assert material.manufacturer == "schott"
+        assert material.glass_code == "517642"
+
+
+def test_manufacturer_is_unknown_when_it_was_not_chosen(set_test_backend):
+    with pytest.warns(UserWarning, match="multiple catalogs"):
+        assert Material("F5").manufacturer is None
+        assert Material("SF6").manufacturer is None  # the gas
+    assert Material("F5", catalog="hikari").manufacturer == "hikari"
+    assert Material("F5", reference="schott").manufacturer == "schott"
+    assert IdealMaterial(1.5).manufacturer is None
+    assert IdealMaterial(1.5).glass_code is None
+
+
 def test_thermal_expansion_is_forwarded(set_test_backend):
     glass = Material("N-BK7")
     wrapped = MaterialAtConditions(glass, 40.0)

@@ -696,6 +696,16 @@ class BaseMaterial(ABC):
         return None
 
     @property
+    def manufacturer(self) -> str | None:
+        """Maker of the glass, or ``None`` if it is unknown or was not chosen."""
+        return None
+
+    @property
+    def glass_code(self) -> str | None:
+        """Six-digit glass code, such as 517642, or ``None`` if there is none."""
+        return None
+
+    @property
     def display_name(self) -> str:
         """Human-readable identity; never a serialization or lookup key."""
         return type(self).__name__

@@ -93,6 +93,8 @@ class Body:
         name: Name by position, such as ``lens_1_0``.
         glass_name: Name the user gave to the piece, if any.
         material: Name of the glass.
+        material_description: The glass with its maker and code where known, such as
+            ``SCHOTT N-BK7, glass code 517642``.
         density: Density of the glass in g/cm³, or None if it is unknown.
         semi_diameter: Mechanical semi-diameter.
         front: Face at lower z in the body frame.
@@ -104,6 +106,7 @@ class Body:
     name: str
     glass_name: str | None
     material: str
+    material_description: str
     density: float | None
     semi_diameter: float
     front: Face
@@ -356,6 +359,16 @@ def _material_name(material: BaseMaterial) -> str:
     return f"n={name}" if name[:1].isdigit() else name
 
 
+def _material_description(material: BaseMaterial) -> str:
+    """Return the glass name with its maker and glass code, where they are known."""
+    text = _material_name(material)
+    if material.manufacturer:
+        text = f"{material.manufacturer.upper()} {text}"
+    if material.glass_code:
+        text = f"{text}, glass code {material.glass_code}"
+    return text
+
+
 def _build_lens(sized: _SizedElement) -> Lens:
     """Return the solids of one element, with one piece per cemented component."""
     element, vertices = sized.element, sized.vertices
@@ -393,6 +406,7 @@ def _build_lens(sized: _SizedElement) -> Lens:
                 name=f"{name}{suffix}",
                 glass_name=element.surfaces[i].glass_name,
                 material=_material_name(glass),
+                material_description=_material_description(glass),
                 density=glass.density,
                 semi_diameter=sized.rim,
                 front=face(low, vertices[low]),

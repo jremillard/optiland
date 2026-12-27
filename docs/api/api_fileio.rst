@@ -31,7 +31,10 @@ system, with the origin at the vertex of its first surface and z along the optic
 
 ``lens_0`` is element 0, ``lens_1_0`` is the first piece of a cemented element 1, and the
 face ``surface_3`` is ``lens.surfaces[3]``. Each part has its glass and, where the catalog
-gives it, its density as STEP material properties.
+gives it, its density as STEP material properties. The material description adds the maker
+and the glass code, such as ``SCHOTT N-BK7, glass code 517642``. If several makers sell a
+glass of that name, the maker is left out unless the material was made with a
+``catalog``.
 
 To choose the name of a part, set ``glass_name`` on the surface where its glass starts. The
 name is saved with the lens and moves with the glass when the lens is flipped:

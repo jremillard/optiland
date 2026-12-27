@@ -104,6 +104,16 @@ class OffsetMaterial(BaseMaterial):
         return self._material.density
 
     @property
+    def manufacturer(self) -> str | None:
+        """The wrapped material's manufacturer."""
+        return self._material.manufacturer
+
+    @property
+    def glass_code(self) -> str | None:
+        """The wrapped material's glass code."""
+        return self._material.glass_code
+
+    @property
     def display_name(self) -> str:
         """The wrapped material's name with the offsets."""
         return (
