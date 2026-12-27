@@ -86,7 +86,8 @@ class ConversionReport:
             fallback) rather than read directly.
         freeform_surfaces: Names of surfaces converted through
             :class:`~optiland.nonsequential.components.geometry.adapter.SequentialGeometryAdapter`
-            (Zernike, polynomial, Chebyshev, B-spline and grid-sag surfaces).
+            (every shape but a plane and a conic, such as aspheres, biconics,
+            Zernike, polynomial, B-spline and grid-sag surfaces).
             They are traced with the sequential geometry itself; the lens
             edge stays a cylinder at the mean rim sag.
         polarization_dropped: True if any sequential surface had a
@@ -385,7 +386,7 @@ def _check_geometry(surf, index: int) -> None:
         "StandardGrating",
         "StandardGratingGeometry",
         "NURBS",
-        "BionicGeometry",
+        "NurbsGeometry",
         "ToroidalGeometry",
     }
 
@@ -403,25 +404,17 @@ def _freeform_geometry(surf) -> object | None:
         surf: Sequential Surface object.
 
     Returns:
-        The geometry for a Zernike, polynomial, Chebyshev, B-spline or
-        grid-sag surface, else ``None`` (the conic path handles it).
+        ``None`` for a plane and a conic, which the radius and the conic
+        constant describe. The geometry for any other shape.
     """
     from optiland.geometries import (  # noqa: PLC0415
-        BSplineSagGeometry,
-        ChebyshevPolynomialGeometry,
         GridSagGeometry,
-        PolynomialGeometry,
-        ZernikePolynomialGeometry,
+        NewtonRaphsonGeometry,
     )
 
+    # Every shape that adds terms to a conic is a Newton-Raphson geometry.
     geo = surf.geometry
-    adapted = (
-        BSplineSagGeometry,
-        ChebyshevPolynomialGeometry,
-        GridSagGeometry,
-        PolynomialGeometry,
-        ZernikePolynomialGeometry,
-    )
+    adapted = (GridSagGeometry, NewtonRaphsonGeometry)
     return geo if isinstance(geo, adapted) else None
 
 
