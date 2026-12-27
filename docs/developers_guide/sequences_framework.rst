@@ -158,6 +158,11 @@ The only change to ``Optic`` itself is the additive
     )
     rays = seq.trace(Hx=0, Hy=0, wavelength=0.55)
 
+``flip()`` of the base optic takes its named sequences along: the path through the
+flipped surfaces is run backwards, so that a ghost still comes from the same two
+surfaces. A path that has no counterpart in the flipped lens, such as one that leaves
+the lens again at the front, is dropped with a warning.
+
 Because ``SequencedOptic`` exposes ``trace``, ``trace_generic``, ``surfaces``, ``n()``,
 ``object_surface``, and ``image_surface`` with the same shapes as ``Optic``, most
 analyses and optimization operands work against a sequence unmodified. ``image_surface``
