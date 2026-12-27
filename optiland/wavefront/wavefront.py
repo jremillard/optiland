@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland.coordinate_system import transform
 from optiland.distribution import BaseDistribution, create_distribution
 from optiland.utils import resolve_fields, resolve_wavelengths
 
@@ -123,7 +124,10 @@ class Wavefront:
         """
         Removes tilt, and optionally piston, from OPD data.
 
-        Piston and tilt are fitted together, with weighted least squares.
+        Piston and tilt are fitted together, with weighted least squares. Tilt is
+        the wavefront of a sideways shift of the image, so it is linear in the
+        pupil coordinates along the x and y axes of the image surface. For an
+        image surface without tilt these are parallel to the global axes.
 
         Args:
             data (WavefrontData): The wavefront data containing pupil coordinates
@@ -136,8 +140,8 @@ class Wavefront:
         Returns:
             opd_detrended (be.ndarray): OPD without the removed terms, shape (N,).
         """
-        x = data.pupil_x
-        y = data.pupil_y
+        x = data.pupil_x if data.tilt_x is None else data.tilt_x
+        y = data.pupil_y if data.tilt_y is None else data.tilt_y
         weights = data.intensity
         opd = data.opd
 
@@ -187,6 +191,13 @@ class Wavefront:
             for wp in self.wavelengths:
                 wl = wp.value
                 data = self.strategy.compute_wavefront_data(field, wl)
+                data.tilt_x, data.tilt_y, _ = transform(
+                    data.pupil_x,
+                    data.pupil_y,
+                    data.pupil_z,
+                    self.optic.image_surface,
+                    is_global=True,
+                )
 
                 if self.remove_tilt:
                     data.opd = self.fit_and_remove_tilt(data)

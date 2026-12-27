@@ -31,7 +31,8 @@ def weighted_rms(
         data: The wavefront of one field and wavelength.
         distribution: The pupil distribution that ``data`` was sampled with.
         remove_tilt: If True, also remove x/y tilt with a weighted
-            least-squares plane fit over the exit pupil coordinates.
+            least-squares plane fit over the exit pupil coordinates along the
+            axes of the image surface.
 
     Returns:
         The RMS wavefront error in waves. NaN if no ray has intensity.
@@ -50,10 +51,12 @@ def weighted_rms(
     opd = be.where(valid, data.opd, zero)
 
     if remove_tilt:
+        x = data.pupil_x if data.tilt_x is None else data.tilt_x
+        y = data.pupil_y if data.tilt_y is None else data.tilt_y
         weighted = replace(
             data,
-            pupil_x=be.where(valid, data.pupil_x, zero),
-            pupil_y=be.where(valid, data.pupil_y, zero),
+            tilt_x=be.where(valid, x, zero),
+            tilt_y=be.where(valid, y, zero),
             opd=opd,
             intensity=weights,
         )

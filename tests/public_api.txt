@@ -4725,7 +4725,7 @@ optiland.wavefront.ReferenceGeometry: class(ABC)
 optiland.wavefront.SphericalReference: class(ReferenceGeometry)
 optiland.wavefront.TelecentricSphericalReference: class(SphericalReference)
 optiland.wavefront.Wavefront: class()
-optiland.wavefront.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center]
+optiland.wavefront.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center, tilt_x, tilt_y]
 optiland.wavefront.ZernikeOPD: class(ZernikeFit, OPD)
 optiland.wavefront.opd.OPD: class(Wavefront)
 optiland.wavefront.opd.OPD.__init__: (self, optic, field, wavelength, num_rays=15, distribution='hexapolar', strategy='chief_ray', remove_tilt=False, **kwargs)
@@ -4770,7 +4770,7 @@ optiland.wavefront.wavefront.Wavefront: class()
 optiland.wavefront.wavefront.Wavefront.__init__: (self, optic, fields='all', wavelengths='all', num_rays=12, distribution='hexapolar', strategy='chief_ray', afocal=False, remove_tilt=False, **kwargs)
 optiland.wavefront.wavefront.Wavefront.fit_and_remove_tilt: staticmethod (data, remove_piston=False, ridge=1e-12)
 optiland.wavefront.wavefront.Wavefront.get_data: (self, field, wl)
-optiland.wavefront.wavefront_data.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center]
+optiland.wavefront.wavefront_data.WavefrontData: class(Generic[BEArrayT]) dataclass [pupil_x, pupil_y, pupil_z, opd, intensity, radius, prt_matrix, E_exits, reference_center, tilt_x, tilt_y]
 optiland.wavefront.wavefront_data.WavefrontData.E_exits: field = None
 optiland.wavefront.wavefront_data.WavefrontData.intensity: field
 optiland.wavefront.wavefront_data.WavefrontData.opd: field
@@ -4780,6 +4780,8 @@ optiland.wavefront.wavefront_data.WavefrontData.pupil_y: field
 optiland.wavefront.wavefront_data.WavefrontData.pupil_z: field
 optiland.wavefront.wavefront_data.WavefrontData.radius: field
 optiland.wavefront.wavefront_data.WavefrontData.reference_center: field = None
+optiland.wavefront.wavefront_data.WavefrontData.tilt_x: field = None
+optiland.wavefront.wavefront_data.WavefrontData.tilt_y: field = None
 optiland.wavefront.zernike_opd.ZernikeOPD: class(ZernikeFit, OPD)
 optiland.wavefront.zernike_opd.ZernikeOPD.__init__: (self, optic, field, wavelength, num_rings=15, zernike_type='fringe', num_terms=37, strategy='chief_ray', remove_tilt=False, **kwargs)
 optiland.wavelength.Wavelength: class()
