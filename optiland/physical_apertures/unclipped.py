@@ -36,7 +36,7 @@ class UnclippedAperture(BaseAperture):
 
     def scale(self, scale_factor: float) -> None:
         """Scale the drawing boundary in place."""
-        self.aperture.scale(scale_factor)
+        self.aperture = self.aperture.scaled(scale_factor)
 
     def to_dict(self) -> dict[str, Any]:
         """Persist the drawing-only wrapper and its child aperture."""

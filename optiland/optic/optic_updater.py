@@ -420,7 +420,7 @@ class OpticUpdater:
         # Scale physical apertures
         for surface in self.optic.surfaces:
             if surface.aperture is not None:
-                surface.aperture.scale(scale_factor)
+                surface.aperture = surface.aperture.scaled(scale_factor)
 
     def update_paraxial(self):
         """Update the semi-aperture of all surfaces based on paraxial marginal
