@@ -2167,6 +2167,8 @@ optiland.optimization.CostTolerance: class(StoppingBase)
 optiland.optimization.DefaultMeritBlock: class(ResidualBlock)
 optiland.optimization.DifferentialEvolution: class(OptimizerGeneric)
 optiland.optimization.DualAnnealing: class(OptimizerGeneric)
+optiland.optimization.GeneticAlgorithm: class(OptimizerGeneric)
+optiland.optimization.GeneticSettings: class() dataclass(frozen=True) [crossover_rate, crossover_eta, mutation_rate, mutation_eta, elite, tol, stall_generations]
 optiland.optimization.GlassExpert: class(OptimizerGeneric)
 optiland.optimization.GradNormTolerance: class(StoppingBase)
 optiland.optimization.HistoryObserver: class()
@@ -2584,11 +2586,24 @@ optiland.optimization.optimizer.base.BaseOptimizer: class(ABC)
 optiland.optimization.optimizer.base.BaseOptimizer.__init__: (self, problem)
 optiland.optimization.optimizer.base.BaseOptimizer.optimize: (self, **kwargs)
 optiland.optimization.optimizer.custom.CMAES: class(OptimizerGeneric)
+optiland.optimization.optimizer.custom.GeneticAlgorithm: class(OptimizerGeneric)
+optiland.optimization.optimizer.custom.GeneticSettings: class() dataclass(frozen=True) [crossover_rate, crossover_eta, mutation_rate, mutation_eta, elite, tol, stall_generations]
 optiland.optimization.optimizer.custom.IteratedLocalSearch: class()
 optiland.optimization.optimizer.custom.ParticleSwarm: class(OptimizerGeneric)
 optiland.optimization.optimizer.custom.cma_es.CMAES: class(OptimizerGeneric)
 optiland.optimization.optimizer.custom.cma_es.CMAES.__init__: (self, problem)
 optiland.optimization.optimizer.custom.cma_es.CMAES.optimize: (self, maxiter=500, population_size=None, sigma0=0.3, tolx=1e-08, tolfun=1e-12, seed=None, disp=True, callback=None)
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticAlgorithm: class(OptimizerGeneric)
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticAlgorithm.__init__: (self, problem, settings=None)
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticAlgorithm.optimize: (self, maxiter=200, population_size=None, seed=None, disp=True, callback=None)
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticSettings: class() dataclass(frozen=True) [crossover_rate, crossover_eta, mutation_rate, mutation_eta, elite, tol, stall_generations]
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticSettings.crossover_eta: field = 10.0
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticSettings.crossover_rate: field = 0.9
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticSettings.elite: field = 2
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticSettings.mutation_eta: field = 20.0
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticSettings.mutation_rate: field = None
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticSettings.stall_generations: field = 40
+optiland.optimization.optimizer.custom.genetic_algorithm.GeneticSettings.tol: field = 1e-06
 optiland.optimization.optimizer.custom.iterated_local_search.IteratedLocalSearch: class()
 optiland.optimization.optimizer.custom.iterated_local_search.IteratedLocalSearch.__init__: (self, problem)
 optiland.optimization.optimizer.custom.iterated_local_search.IteratedLocalSearch.optimize: (self, n_kicks=20, kick_strength=0.1, seed=None, method='dls', options=None, maxiter=None, tol=0.001, observers=None, cancel_token=None, max_redraws=10)
