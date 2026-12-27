@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
@@ -669,24 +670,42 @@ class TestPolarizedRays:
         assert E.shape == (1, 3)
         assert_allclose(E, be.array([[1.0, 0.0, 0.0]]), atol=1e-10)
 
-    def test_get_3d_electric_field_error(self, set_test_backend):
-        x = be.array([1.0])
-        y = be.array([2.0])
-        z = be.array([3.0])
-        L = be.array([1.0])  # k-vector propagates in x-direction
-        M = be.array([0.0])
-        N = be.array([0.0])
-        intensity = be.array([1.0])
-        wavelength = be.array([1.0])
+    @pytest.mark.parametrize("Ex, Ey", [(1.0, 0.0), (0.0, 1.0), (0.6, 0.8)])
+    def test_get_3d_electric_field_along_x(self, set_test_backend, Ex, Ey):
+        # The first two rays go along x. The third one is their neighbor in the
+        # xz plane, and the last one is unrelated.
+        tilt = 1e-9
+        L = be.array([1.0, -1.0, 1.0, 0.6])
+        M = be.array([0.0, 0.0, 0.0, 0.0])
+        N = be.array([0.0, 0.0, tilt, 0.8])
+        ones = be.ones(4)
+        rays = PolarizedRays(ones, ones, ones, L, M, N, ones, ones)
+        state = PolarizationState(True, Ex=Ex, Ey=Ey, phase_x=0, phase_y=0)
+        E = be.to_numpy(rays._get_3d_electric_field(state))
 
-        rays = PolarizedRays(x, y, z, L, M, N, intensity, wavelength)
-        rays._L0 = be.array([1.0])
-        rays._M0 = be.array([0.0])
-        rays._N0 = be.array([0.0])
-        state = PolarizationState(is_polarized=True, Ex=1, Ey=0, phase_x=0, phase_y=0)
+        k = np.stack([be.to_numpy(v) for v in (L, M, N)], axis=1)
+        assert_allclose(np.sum(E * k, axis=1), np.zeros(4), atol=1e-8)
+        assert_allclose(np.linalg.norm(E, axis=1), np.ones(4), atol=1e-12)
+        assert_allclose(E[0], E[2], atol=1e-8)
+        assert_allclose(E[3], [0.8 * Ex, Ey, -0.6 * Ex], atol=1e-12)
 
-        with pytest.raises(ValueError):
-            rays._get_3d_electric_field(state)
+    @pytest.mark.parametrize(
+        "Ex, Ey, expected", [(1, 0, 0.16), (0, 1, 0.81), (None, None, 0.485)]
+    )
+    def test_fold_of_a_ray_along_x(self, set_test_backend, Ex, Ey, expected):
+        # The fold from x to z has y across its plane of incidence, so Ex is
+        # reflected with rp and Ey with rs.
+        rs, rp = 0.9, 0.4
+        one, zero = be.ones(1), be.zeros(1)
+        rays = PolarizedRays(zero, zero, zero, one, zero, zero, one, one)
+        rays.L0, rays.M0, rays.N0 = one, zero, zero
+        rays.L, rays.M, rays.N = zero, zero, one
+        rays.update(be.array([[[rs, 0.0, 0.0], [0.0, rp, 0.0], [0.0, 0.0, 1.0]]]))
+        state = PolarizationState(False)
+        if Ex is not None:
+            state = PolarizationState(True, Ex=Ex, Ey=Ey, phase_x=0, phase_y=0)
+        rays.update_intensity(state)
+        assert_allclose(rays.i, [expected])
 
 
 @pytest.mark.usefixtures("set_test_backend")

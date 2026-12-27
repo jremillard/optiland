@@ -304,13 +304,16 @@ class PolarizedRays(RealRays):
         """
         k = be.stack([self._L0, self._M0, self._N0]).T
 
-        # TODO - efficiently handle case when k parallel to x-axis
         x = be.broadcast_to(be.array([1.0, 0.0, 0.0]), k.shape)
+        y = be.broadcast_to(be.array([0.0, 1.0, 0.0]), k.shape)
         p = be.cross(k, x)
 
+        # A ray along x leaves p open. Every ray in the xz plane with N > 0 has
+        # p = y, so y continues that fan.
         norms = be.linalg.norm(p, axis=1)
-        if be.any(norms == 0):
-            raise ValueError("k-vector parallel to x-axis is not currently supported.")
+        along_x = norms == 0
+        p = be.where(be.unsqueeze_last(along_x), y, p)
+        norms = be.where(along_x, be.ones_like(norms), norms)
 
         p = p / be.unsqueeze_last(norms)
 
