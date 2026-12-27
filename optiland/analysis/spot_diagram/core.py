@@ -23,7 +23,12 @@ from .plotting import (
     plot_field,
     setup_plot_layout,
 )
-from .reference import SpotReferenceType, create_reference_strategy, weighted_mean
+from .reference import (
+    ChiefRayReference,
+    SpotReferenceType,
+    create_reference_strategy,
+    weighted_mean,
+)
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -282,7 +287,7 @@ class SpotDiagram(BaseAnalysis):
 
     def generate_chief_rays_centers(self, wavelength: float) -> BEArray:
         """Generates the (x, y) intersection points for the chief ray of each
-        field.
+        field, in global coordinates.
 
         Args:
             wavelength: The wavelength for the rays.
@@ -562,12 +567,21 @@ class SpotDiagram(BaseAnalysis):
         wl_val = primary_wl_obj.value if primary_wl_obj else self.wavelengths[0]
 
         airy_rad_x, airy_rad_y = self.airy_disc_x_y(wavelength=wl_val)
-        chief_centers = self.generate_chief_rays_centers(wavelength=wl_val)
+        # In the same coordinates as the reference centers.
+        # `generate_chief_rays_centers` always gives global coordinates.
+        chief_centers = ChiefRayReference().get_centers(
+            self.data,
+            self._analysis_ref_wavelength_index,
+            self.optic,
+            [fp.coord for fp in self.fields],
+            wl_val,
+            self.coordinates,
+        )
         reference_centers = self._get_reference_centers(self.data)
 
         # Airy disk is physically at the chief ray position. Compute its
         # offset relative to whichever reference was used for centering.
-        airy_centers = be.to_numpy(chief_centers) - be.to_numpy(
+        airy_centers = be.to_numpy(be.stack(chief_centers)) - be.to_numpy(
             be.stack(reference_centers)
         )
 
