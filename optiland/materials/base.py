@@ -702,6 +702,21 @@ class BaseMaterial(ABC):
             raise ValueError("Material property must be 'n' or 'k'")
         return None
 
+    def flipped(self, thickness: float | be.ndarray) -> BaseMaterial:
+        """Returns the medium as seen after turning an element around.
+
+        A homogeneous material does not depend on the position, so it is returned
+        as is. Materials with an index that varies along z override this.
+
+        Args:
+            thickness: Distance in mm along z between the vertices of the surface
+                where the medium starts and the surface where it ends.
+
+        Returns:
+            The material whose index at ``z`` is this one's at ``thickness - z``.
+        """
+        return self
+
     def to_dict(self):
         """Convert the material to a dictionary.
 

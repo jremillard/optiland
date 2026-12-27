@@ -23,6 +23,7 @@ from optiland.geometries import (
     ToroidalGeometry,
     ZernikePolynomialGeometry,
 )
+from optiland.materials import GradientMaterial
 from optiland.optic import Optic
 from optiland.rays import RealRays
 from tests.utils import assert_allclose
@@ -621,14 +622,13 @@ def _cross_z_plane(position, direction, z):
     return position + direction * (z - position[2]) / direction[2]
 
 
-def test_optic_flip_ray_reversal(set_test_backend):
-    """The z-mirrored, reversed exit ray retraces the flipped lens exactly.
+def _assert_flip_reverses_the_ray(lens, atol):
+    """Flip ``lens`` and check that its exit ray retraces the same path.
 
-    A ray is traced forward through a tilted, decentered lens. The flipped
-    lens must carry the mirrored, reversed exit ray back to the mirrored
-    start point with the mirrored, reversed start direction.
+    A ray is traced forward through the lens. The flipped lens must carry the
+    mirrored, reversed exit ray back to the mirrored start point with the
+    mirrored, reversed start direction.
     """
-    lens = _tilted_decentered_lens()
     z_first = float(be.to_numpy(lens.surfaces[1].geometry.cs.z))
     z_last = float(be.to_numpy(lens.surfaces[-2].geometry.cs.z))
 
@@ -649,10 +649,66 @@ def test_optic_flip_ray_reversal(set_test_backend):
 
     target_p = np.array([p0[0], p0[1], c - p0[2]])
     target_d = np.array([-d0[0], -d0[1], d0[2]])
-    assert_allclose(d_flipped, target_d, rtol=0, atol=1e-10)
+    assert_allclose(d_flipped, target_d, rtol=0, atol=atol)
     assert_allclose(
         _cross_z_plane(p_flipped, d_flipped, target_p[2]),
         target_p,
         rtol=0,
-        atol=1e-10,
+        atol=atol,
     )
+
+
+def test_optic_flip_ray_reversal(set_test_backend):
+    """The z-mirrored, reversed exit ray retraces the flipped lens exactly."""
+    _assert_flip_reverses_the_ray(_tilted_decentered_lens(), atol=1e-10)
+
+
+def _gradient_index_triplet(material):
+    """Two gradient-index elements of the same material around a glass one."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, radius=60.0, thickness=8.0, material=material, is_stop=True
+    )
+    lens.surfaces.add(index=2, radius=-50.0, thickness=2.0, material="N-BK7")
+    lens.surfaces.add(index=3, radius=45.0, thickness=5.0, material=material)
+    lens.surfaces.add(index=4, radius=-40.0, thickness=20.0)
+    lens.surfaces.add(index=5)
+    lens.set_aperture(aperture_type="EPD", value=4.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(value=0.55, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize(
+    "axial",
+    [
+        {},
+        {"nz1": 0.01},
+        {"nz2": -1e-3},
+        {"nz3": 2e-4},
+        {"nz1": 0.01, "nz2": -1e-3, "nz3": 2e-4},
+    ],
+    ids=["radial_only", "nz1", "nz2", "nz3", "all"],
+)
+def test_optic_flip_reverses_gradient_index_media(set_test_backend, axial):
+    """Each medium is turned around over its own thickness."""
+    material = GradientMaterial(n0=1.6, nr2=-2e-3, nr4=1e-6, **axial)
+    lens = _gradient_index_triplet(material)
+    # Limited by the integration steps, which are not the same both ways.
+    _assert_flip_reverses_the_ray(lens, atol=1e-8)
+    # The material the user passed in is left alone.
+    assert material.n0 == 1.6
+    assert material.nz1 == axial.get("nz1", 0.0)
+
+
+def test_flipping_gradient_index_media_twice_restores_them(set_test_backend):
+    material = GradientMaterial(n0=1.6, nr2=-2e-3, nz1=0.01, nz2=-1e-3, nz3=2e-4)
+    lens = _gradient_index_triplet(material)
+    lens.updater.flip()
+    lens.updater.flip()
+    for index in (1, 3):
+        restored = lens.surfaces[index].material_post
+        for name in ("n0", "nr2", "nz1", "nz2", "nz3"):
+            assert_allclose(getattr(restored, name), getattr(material, name))
