@@ -27,7 +27,8 @@ class ParaxialRays(BaseRays):
         y: The y-coordinate of the rays.
         u: The slope of the rays.
         z: The z-coordinate of the rays.
-        wavelength: The wavelength of the rays.
+        w: The wavelength of the rays.
+        direction: The direction of travel, +1 along +z and -1 along -z.
 
     Methods:
         propagate(t): Propagates the rays by a given distance.
@@ -47,6 +48,8 @@ class ParaxialRays(BaseRays):
         self.x = be.zeros_like(self.y)
         self.i = be.ones_like(self.y)
         self.w = be.as_array_1d(wavelength)
+        # The slope u = dy/dz does not tell which way the light travels.
+        self.direction = 1.0
 
     def trace_on_surface(self, surface: Surface) -> ParaxialRays:
         """Dispatch to the surface's paraxial trace kernel.
@@ -58,7 +61,10 @@ class ParaxialRays(BaseRays):
             ParaxialRays: The traced paraxial rays.
 
         """
-        return surface._trace_paraxial(self)
+        rays = surface._trace_paraxial(self)
+        if surface.interaction_model.is_reflective:
+            rays.direction = -rays.direction
+        return rays
 
     def record_on_surface(self, surface: Surface) -> None:
         """Dispatch to the surface's paraxial record method.

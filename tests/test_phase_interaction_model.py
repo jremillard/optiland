@@ -15,6 +15,7 @@ from optiland.interactions.refractive_reflective_model import (
 )
 from optiland.materials.abbe import AbbeMaterial
 from optiland.materials.ideal import IdealMaterial
+from optiland.optic import Optic
 from optiland.phase.height_profile import HeightProfile
 from optiland.phase.radial import RadialPhaseProfile
 from optiland.rays.paraxial_rays import ParaxialRays
@@ -113,9 +114,8 @@ def test_interact_paraxial_rays(mock_surface):
 
     # Expected paraxial angle: u_out = u_in - y/f (for n2=1)
     # With n2 != 1, u_out = u_in/n2 - y/(n2*f)
-    # The sign convention was changed to match the diffractive model.
     n2 = mock_surface.material_post.n(w)
-    expected_u = 1.0 / (n2 * f)
+    expected_u = -1.0 / (n2 * f)
 
     interacted_rays = model.interact_paraxial_rays(rays)
 
@@ -140,7 +140,7 @@ def test_height_profile_interact_paraxial_rays_uses_wavelength(mock_surface):
 
     n_pre = mock_surface.material_pre.n(wavelengths)
     n_post = mock_surface.material_post.n(wavelengths)
-    expected_u = -(n_post - n_pre) * slope / n_post
+    expected_u = (n_post - n_pre) * slope / n_post
 
     interacted_rays = model.interact_paraxial_rays(rays)
 
@@ -260,3 +260,101 @@ def test_zero_phase_mirror_matches_plain_mirror_paraxially(mock_surface, radius,
     u_phase = reflected_slope(phase_mirror)
     assert_allclose(u_phase, reflected_slope(plain_mirror), atol=1e-12)
     assert_allclose(u_phase, be.array([-0.1 - 2 / radius]), atol=1e-12)
+
+
+def _metalens_system(f, wavelength, is_reflective=False, after_mirror=False):
+    """A focusing phase surface (phi = -pi r^2 / (lambda f)), image at its focus."""
+    profile = RadialPhaseProfile([-be.pi / (wavelength * 1e-3 * f)])
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    # An odd number of mirrors makes the light travel along -z afterwards.
+    if after_mirror:
+        lens.surfaces.add(index=1, thickness=-20.0, material="mirror", is_stop=True)
+    lens.surfaces.add(
+        index=1 + after_mirror,
+        thickness=-f if is_reflective != after_mirror else f,
+        phase_profile=profile,
+        material="mirror" if is_reflective else "air",
+        is_stop=not after_mirror,
+    )
+    lens.surfaces.add(index=2 + after_mirror)
+    lens.set_aperture("EPD", 2)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(wavelength, is_primary=True)
+    return lens
+
+
+@pytest.mark.parametrize("after_mirror", [False, True])
+@pytest.mark.parametrize("is_reflective", [False, True])
+def test_paraxial_marginal_ray_focuses_where_the_real_ray_does(
+    set_test_backend, is_reflective, after_mirror
+):
+    lens = _metalens_system(50.0, 0.55, is_reflective, after_mirror)
+
+    real = lens.trace_generic(0.0, 0.0, 0.0, 1.0, 0.55)
+    assert_allclose(real.y, be.array([0.0]), atol=1e-3)
+
+    lens.paraxial.trace(0.0, 1.0, 0.55)
+    assert_allclose(lens.surfaces.y[-1], be.array([0.0]), atol=1e-6)
+
+
+@pytest.mark.parametrize("n1, n2", [(1.0, 1.5), (1.5, 1.0)])
+@pytest.mark.parametrize("radius", [be.inf, -80.0, 80.0])
+@pytest.mark.parametrize("is_reflective", [False, True])
+def test_paraxial_slope_is_the_limit_of_the_real_slope(
+    set_test_backend, n1, n2, radius, is_reflective
+):
+    """Near the axis, the paraxial deflection equals dy/dz of the real ray."""
+    height, wavelength = 1e-3, 0.55
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf, material=IdealMaterial(n1))
+    lens.surfaces.add(
+        index=1,
+        radius=radius,
+        thickness=-10.0 if is_reflective else 10.0,
+        phase_profile=RadialPhaseProfile([-150.0]),
+        material="mirror" if is_reflective else IdealMaterial(n2),
+        is_stop=True,
+    )
+    lens.surfaces.add(index=2)
+    lens.set_aperture("EPD", 2 * height)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(wavelength, is_primary=True)
+
+    lens.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength)
+    expected = be.to_numpy(lens.surfaces.M[1] / lens.surfaces.N[1])
+    lens.paraxial.trace(0.0, 1.0, wavelength)
+
+    assert_allclose(lens.surfaces.u[1], expected, rtol=1e-5, atol=1e-12)
+
+
+@pytest.mark.parametrize("after_mirror", [False, True])
+def test_path_of_a_thin_lens_behind_a_metalens(set_test_backend, after_mirror):
+    """A thin lens that collimates the beam of a metalens keeps the paths equal."""
+    wavelength, f, gap = 0.55, 50.0, 10.0
+    lens = _metalens_system(f, wavelength, after_mirror=after_mirror)
+    index = 1 + after_mirror
+    # Phase of a perfect lens, -k * (sqrt(r^2 + f^2) - f), up to r^8.
+    k = 2 * be.pi / (wavelength * 1e-3)
+    lens.surfaces[index].interaction_model.phase_profile.coefficients = [
+        -k / (2 * f),
+        k / (8 * f**3),
+        -k / (16 * f**5),
+        5 * k / (128 * f**7),
+    ]
+    lens.set_aperture("EPD", 10)
+    lens.surfaces.remove(index + 1)
+    sign = -1.0 if after_mirror else 1.0
+    lens.updater.set_thickness(sign * gap, index)
+    # The wave converges to a point 40 mm behind the lens, which collimates it.
+    lens.surfaces.add(
+        index=index + 1, surface_type="paraxial", f=gap - f, thickness=sign * 10.0
+    )
+    lens.surfaces.add(index=index + 2)
+
+    chief = lens.trace_generic(0.0, 0.0, 0.0, 0.0, wavelength)
+    marginal = lens.trace_generic(0.0, 0.0, 0.0, 1.0, wavelength)
+    assert_allclose(marginal.M, be.array([0.0]), atol=1e-7)
+    assert_allclose(marginal.opd, chief.opd, rtol=0.0, atol=1e-6)
