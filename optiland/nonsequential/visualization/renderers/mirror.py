@@ -7,16 +7,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import numpy as np
-
 from optiland.nonsequential.visualization.renderers.base import (
     ComponentRenderer2D,
     ComponentRenderer3D,
-    _revolved_actor,
+    _swept_actor,
 )
 from optiland.nonsequential.visualization.renderers.lens import (
+    _face_contour,
     _project_contour,
-    _sag_array,
 )
 
 if TYPE_CHECKING:
@@ -48,12 +46,8 @@ class MirrorRenderer2D(ComponentRenderer2D):
         if not isinstance(component, Mirror):
             return
 
-        cfg = component._config
-        n_pts = 128
-        y = np.linspace(-cfg.aperture_radius, cfg.aperture_radius, n_pts)
-        z = _sag_array(cfg.radius, cfg.conic, y)
-
-        ph, pv = _project_contour(y, z, component.coordinate_system, projection)
+        contour = _face_contour(component.surfaces[0].geometry)
+        ph, pv = _project_contour(contour, component.coordinate_system, projection)
 
         color = (0.5, 0.5, 0.5)
         if theme is not None:
@@ -83,12 +77,8 @@ class MirrorRenderer3D(ComponentRenderer3D):
         if not isinstance(component, Mirror):
             return
 
-        cfg = component._config
-        n_pts = 128
-        r = np.linspace(0.0, cfg.aperture_radius, n_pts)
-        z = _sag_array(cfg.radius, cfg.conic, r)
-
-        actor = _revolved_actor(r, z, component.coordinate_system)
+        contour = _face_contour(component.surfaces[0].geometry)
+        actor = _swept_actor(contour, component.coordinate_system)
 
         # Style matching Sequential Mirror3D
         color = (0.75, 0.75, 0.75)
