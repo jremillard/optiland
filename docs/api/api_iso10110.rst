@@ -11,6 +11,13 @@ PDF and PNG output need no extra dependencies. DXF output requires the optional
 ``ezdxf`` package, available through the ``manufacturing`` extra
 (``pip install optiland[manufacturing]``).
 
+The lens is drawn at the ``diameter`` of its element specification. Without one, the
+largest surface aperture is used, and without apertures the traced
+beam of all fields, with no mounting margin. A ``UserWarning`` tells you when the lens
+cannot be made as drawn: its surfaces cross inside the diameter, a clear aperture is
+larger than the diameter, or a polynomial asphere turns sharply outside its clear
+aperture.
+
 .. note::
 
    Element inference groups surfaces by glass/air transitions. Reflective

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 import optiland.backend as be
+from optiland.iso10110._scale import largest_scale, scale_label
 from optiland.iso10110.elements import _to_float
 
 if TYPE_CHECKING:
@@ -465,19 +466,32 @@ def _tol_plain(tol) -> str:
     return f" {hi}/{lo}"
 
 
+def _sag_at(surface, y: np.ndarray) -> np.ndarray:
+    """Return the sag of *surface* at the heights *y*.
+
+    A strongly curved surface that ends below *y* continues as a flat annulus.
+    """
+
+    def _raw(h) -> np.ndarray:
+        sag = surface.geometry.sag(be.zeros(len(h)), be.array(h))
+        return np.asarray(be.to_numpy(sag))
+
+    with np.errstate(invalid="ignore"):
+        sag = _raw(y)
+        missing = ~np.isfinite(sag)
+        if missing.any():
+            inside, outside = 0.0, float(np.abs(y).max())
+            for _ in range(50):  # bisect for the height where the surface ends
+                mid = (inside + outside) / 2.0
+                found = np.isfinite(_raw([mid])[0])
+                inside, outside = (mid, outside) if found else (inside, mid)
+            sag = np.where(missing, _raw([inside])[0], sag)
+    return sag
+
+
 def _sag_curve(surface, sa: float, n: int = 200) -> np.ndarray:
     y = np.linspace(-sa, sa, n)
-    sag = np.asarray(be.to_numpy(surface.geometry.sag(be.zeros(n), be.array(y))))
-    return np.column_stack([_surf_z(surface) + sag, y])
-
-
-def _nice_scale(raw: float) -> float:
-    prev = 0.25
-    for s in [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 50]:
-        if s > raw:
-            return prev
-        prev = s
-    return 50.0
+    return np.column_stack([_surf_z(surface) + _sag_at(surface, y), y])
 
 
 # ── ISO 128-50 short-long-short glass hatch helper ───────────────────────────
@@ -496,6 +510,7 @@ class _Geo:
         cal_x: float = 22.5,
         cal_y: float = 30.0,
         border_margin: float = BORDER,
+        outer_diameter: float | None = None,
     ) -> None:
         self.element = element
         self.spec = spec
@@ -504,26 +519,27 @@ class _Geo:
         self._cal_x = cal_x
         self._cal_y = cal_y
         self._border = border_margin
+        self._outer_diameter = outer_diameter
         self._build()
 
     def _build(self):
         surfs = self.element.surfaces
         optic = self.spec.optic
 
-        self.sa = [self.element.semi_aperture(i, optic) for i in range(len(surfs))]
-        self.sa_max = max(self.sa)
+        #: Semi-aperture each surface needs, before the element's edge cuts it
+        self.needed = [self.element.semi_aperture(i, optic) for i in range(len(surfs))]
+        diameter = self._outer_diameter
+        self.sa_max = max(self.needed) if diameter is None else diameter / 2.0
+        self.sa = [min(sa, self.sa_max) for sa in self.needed]
 
-        curves = [_sag_curve(s, sa) for s, sa in zip(surfs, self.sa, strict=True)]
-        self.opt_z_min = min(c[:, 0].min() for c in curves)
-        self.opt_z_max = max(c[:, 0].max() for c in curves)
-        z_span = max(self.opt_z_max - self.opt_z_min, 0.5)
-        y_span = 2.0 * self.sa_max
-
+        z = np.concatenate([_sag_curve(s, self.sa_max)[:, 0] for s in surfs])
+        self.opt_z_min, self.opt_z_max = float(z.min()), float(z.max())
+        z_span, y_span = max(self.opt_z_max - self.opt_z_min, 0.5), 2.0 * self.sa_max
         aw = (self.pw - 2 * self._border) - 2 * self._cal_x
         ah = (self.ph - 2 * self._border - self._bottom_h) - 2 * self._cal_y
 
         raw = min(aw / z_span, ah / y_span)
-        self.scale = _nice_scale(raw)
+        self.scale = largest_scale(raw)
 
         cx = self.pw / 2.0
         cy = (
@@ -538,18 +554,8 @@ class _Geo:
     def pt(self, z: float, y: float) -> tuple[float, float]:
         return (self._ox + z * self.scale, self._oy + y * self.scale)
 
-    def curve(self, surf_idx: int, n: int = 200) -> np.ndarray:
-        return self.curve_at(surf_idx, self.sa[surf_idx], n)
-
-    def rim(self, surf_idx: int, sign: float) -> tuple[float, float]:
-        return self.rim_at(surf_idx, sign, self.sa[surf_idx])
-
     def curve_at(self, surf_idx: int, sa_val: float, n: int = 200) -> np.ndarray:
-        """Like :meth:`curve`, but for an explicit semi-aperture rather than
-        the surface's own fitted ``self.sa[surf_idx]`` — used by both
-        renderers to draw the shared outer envelope (``sa_max``) across all
-        surfaces of an element, and for individual cement interfaces.
-        """
+        """Return the sheet points of a surface out to the height *sa_val*."""
         raw = _sag_curve(self.element.surfaces[surf_idx], sa_val, n)
         return np.column_stack(
             [
@@ -559,16 +565,13 @@ class _Geo:
         )
 
     def rim_at(self, surf_idx: int, sign: float, sa_val: float) -> tuple[float, float]:
-        """Like :meth:`rim`, for an explicit semi-aperture (see :meth:`curve_at`)."""
+        """Return the sheet point of a surface at the height *sa_val*."""
         surf = self.element.surfaces[surf_idx]
-        sag = _to_float(surf.geometry.sag(be.zeros(1), be.array([sa_val]))[0])
+        sag = float(_sag_at(surf, np.array([sa_val]))[0])
         return self.pt(_surf_z(surf) + sag, sign * sa_val)
 
     def scale_label(self) -> str:
-        sc = self.scale
-        if sc >= 1:
-            return f"{int(sc) if sc == int(sc) else sc}:1"
-        return f"1:{int(round(1 / sc))}"
+        return scale_label(self.scale)
 
 
 # ── ISO 10110-11 general tolerance defaults ──────────────────────────────────

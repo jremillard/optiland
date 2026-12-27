@@ -18,6 +18,7 @@ import tempfile
 import warnings
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 # ---------------------------------------------------------------------------
@@ -3382,3 +3383,171 @@ class TestDrawingStyleRendering:
         assert len(report.drawings) >= 2
         for d in report.drawings:
             assert d.style is style
+
+
+class TestDrawnDiameter:
+    """The lens outline must show the size the element really has."""
+
+    @staticmethod
+    def _geo(spec, index=0):
+        from optiland.iso10110._mpl_renderer import _MatplotlibRenderer
+
+        return _MatplotlibRenderer(
+            spec.elements[index], spec, index, 1, 210.0, 297.0
+        )._geo
+
+    def test_no_aperture_covers_the_full_field(self, set_test_backend):
+        """Without apertures the off-axis beam must fit, whether or not
+        update_paraxial() ran, and drawing must not resize the optic."""
+        import optiland.backend as be
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_triplet()
+        drawn = self._geo(DrawingSpec(lens)).sa_max
+        assert all(s.semi_aperture is None for s in lens.surfaces)
+
+        updated = _make_triplet()
+        updated.updater.update_paraxial()
+        assert drawn == pytest.approx(self._geo(DrawingSpec(updated)).sa_max)
+
+        height = 0.0
+        for field in lens.fields.get_field_coords():
+            for wavelength in lens.wavelengths.get_wavelengths():
+                lens.trace(*field, wavelength, num_rays=65, distribution="line_y")
+                y = be.to_numpy(lens.surfaces.y)[[1, 2]]
+                height = max(height, float(np.max(np.abs(y))))
+        assert drawn == pytest.approx(height)
+
+    def test_specified_diameter_is_drawn(self):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, diameter=25.0)
+        assert self._geo(spec).sa_max == 12.5
+
+    def test_steep_surface_continues_as_flat_annulus(self):
+        """An R 10 surface on a 24 mm lens has no sag at the rim."""
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+
+        spec = DrawingSpec(_fast_biconvex())
+        spec.set_element(0, diameter=24.0)
+        with pytest.warns(UserWarning, match="surfaces 1 and 2 cross"):
+            fig = ElementDrawing(spec.elements[0], spec, 0)._mpl_figure()
+        fig.clear()
+        geo = self._geo(spec)
+        curve = geo.curve_at(0, geo.sa_max)
+        assert np.isfinite(curve).all()
+        assert curve[0, 0] == pytest.approx(geo.pt(10.0, 0)[0], abs=0.01)
+        assert geo.rim_at(0, 1, geo.sa_max) == pytest.approx(tuple(curve[-1]))
+
+    def test_drawing_keeps_the_recorded_rays(self, set_test_backend):
+        """The beam is traced on a copy, so the user's own rays stay."""
+        import optiland.backend as be
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_triplet()
+        lens.trace(0, 0, 0.55, num_rays=16, distribution="line_y")
+        before = be.to_numpy(lens.surfaces.y).copy()
+        self._geo(DrawingSpec(lens))
+        np.testing.assert_array_equal(be.to_numpy(lens.surfaces.y), before)
+
+    def test_without_field_type_the_axial_beam_is_used(self, set_test_backend):
+        from optiland.iso10110 import DrawingSpec
+        from optiland.optic import Optic
+
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=float("inf"))
+        lens.surfaces.add(
+            index=1, thickness=6.0, radius=50.0, material="N-BK7", is_stop=True
+        )
+        lens.surfaces.add(index=2, thickness=50.0)
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 20.0)
+        lens.wavelengths.add(value=0.5876, is_primary=True)
+        assert self._geo(DrawingSpec(lens)).sa_max == pytest.approx(10.0, abs=1e-4)
+        assert lens.fields.field_definition is None
+
+    def test_clear_aperture_stays_inside_the_diameter(self):
+        """A 20 mm beam on a 15 mm lens: Øe must not exceed the glass."""
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, diameter=15.0)
+        with pytest.warns(UserWarning, match="surface 1 needs a clear aperture of 20"):
+            geo = self._geo(spec)
+        assert geo.sa == [7.5, 7.5]
+
+    def test_stated_clear_aperture_beyond_the_diameter_warns(self):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, diameter=22.0)
+        spec.set_surface(1, ca_diameter=30.0)
+        with pytest.warns(UserWarning, match="surface 1 needs a clear aperture of 30"):
+            self._geo(spec)
+
+    def test_cement_interface_crossing_warns(self):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_cemented_doublet())
+        first, middle, _ = spec.elements[0].surface_indices
+        radius = abs(float(spec.elements[0].surfaces[1].geometry.radius))
+        spec.set_element(0, diameter=1.9 * radius)
+        with pytest.warns(UserWarning, match=f"surfaces {first} and {middle} cross"):
+            self._geo(spec)
+
+    def test_surfaces_meeting_at_the_edge_do_not_cross(self, recwarn):
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_singlet()
+        sag = float(lens.surfaces[1].geometry.sag(0.0, 10.0))
+        lens.updater.set_thickness(sag, 1)
+        spec = DrawingSpec(lens)
+        spec.set_element(0, diameter=20.0)
+        self._geo(spec)
+        assert not [w for w in recwarn if "cross" in str(w.message)]
+
+    def test_asphere_far_outside_its_aperture_warns(self):
+        from optiland.iso10110 import DrawingSpec
+        from optiland.optic import Optic
+
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=float("inf"))
+        lens.surfaces.add(
+            index=1,
+            thickness=6.0,
+            radius=50.0,
+            material="N-BK7",
+            is_stop=True,
+            surface_type="even_asphere",
+            coefficients=[0.0, 1e-6, 1e-8, -3e-10],
+        )
+        lens.surfaces.add(index=2, thickness=50.0)
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 20.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.5876, is_primary=True)
+        spec = DrawingSpec(lens)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self._geo(spec)
+        spec.set_element(0, diameter=50.0)
+        with pytest.warns(UserWarning, match="surface 1 turns sharply"):
+            self._geo(spec)
+
+    @pytest.mark.parametrize(
+        ("diameter", "label"), [(160.0, "3:4"), (400.0, "1:4"), (900.0, "1:10")]
+    )
+    def test_large_lens_fits_at_a_stated_reduction(self, diameter, label):
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_singlet()
+        lens.surfaces[1].geometry.radius = 1e5
+        spec = DrawingSpec(lens)
+        spec.set_element(0, diameter=diameter)
+        geo = self._geo(spec)
+        assert geo.scale_label() == label
+        larger, smaller = label.split(":")
+        assert geo.scale == int(larger) / int(smaller)
+        assert diameter * geo.scale < 297.0 - 20.0 - 100.0

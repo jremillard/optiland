@@ -394,7 +394,7 @@ class _MatplotlibRenderer(_BaseRenderer):
         ax.plot(closed[:, 0], closed[:, 1], "k-", lw=1.5, zorder=4)
 
         for i in range(1, n - 1):  # cement interfaces
-            cp = geo.curve(i)
+            cp = geo.curve_at(i, sa_e)
             ax.plot(cp[:, 0], cp[:, 1], "k-", lw=0.8, zorder=5)
 
         return sa_e, top_f, top_r, bot_r, bot_f

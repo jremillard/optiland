@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 import optiland.backend as be
+from optiland.iso10110._beam import beam_semi_diameters
 
 if TYPE_CHECKING:
     from optiland.optic.optic import Optic
@@ -116,14 +117,15 @@ class LensElement:
         edge of the surface — this matters both when it is smaller than the
         ray bundle (vignetting: the drawing must show the true, smaller
         mechanical edge, not the unclipped ray height) and when it is
-        larger (an intentionally oversized blank). Falls back to
-        ``semi_aperture`` populated by ``optic.updater.update_paraxial()``,
-        and finally to a direct paraxial marginal-ray estimate when neither
-        is available.
+        larger (an intentionally oversized blank). A ``semi_aperture`` set
+        on the surface comes next. Without either, real rays of all fields
+        are traced, and the outermost one gives the size. The estimate of
+        ``optic.updater.update_paraxial()`` is far off in wide-angle lenses,
+        so it is used only for a surface that no ray reaches.
 
         Args:
             surf_local_idx: 0-based index within this element's surface list.
-            optic: The parent optic (used for the paraxial fallback).
+            optic: The parent optic (used to trace the beam).
         """
         surf = self.surfaces[surf_local_idx]
 
@@ -132,17 +134,13 @@ class LensElement:
             if r is not None:
                 return r
 
-        if surf.semi_aperture is not None:
+        if surf.semi_aperture is not None and not surf.semi_aperture_is_derived:
             return abs(_to_float(surf.semi_aperture))
-        # Paraxial fallback
-        from optiland.paraxial import Paraxial
-
-        p = Paraxial(optic)
-        heights, _ = p.marginal_ray()
-        global_idx = self.surface_indices[surf_local_idx]
-        return float(
-            abs(np.asarray(be.to_numpy(be.array(heights[global_idx]))).ravel()[0])
-        )
+        index = self.surface_indices[surf_local_idx]
+        traced = float(beam_semi_diameters(optic)[index])
+        if traced > 0:
+            return traced
+        return _to_float(optic.updater.paraxial_semi_apertures()[index])
 
     def max_semi_aperture(self, optic: Optic) -> float:
         """Return the maximum semi-aperture across all surfaces of this element."""

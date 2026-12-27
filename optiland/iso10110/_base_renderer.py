@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import dataclasses
 import math
+import warnings
 from datetime import date
 
 import numpy as np
 
 import optiland.backend as be
+from optiland.iso10110._checks import drawing_problems
 from optiland.iso10110._geometry import (
     _BOT_H,
     _LAMBDA_R,
@@ -29,11 +31,11 @@ from optiland.iso10110._geometry import (
     _mat_display_name,
     _material_code_rows,
     _numbered_code_rows,
+    _sag_at,
     _surf_r,
     _surf_z,
     _surface_header_lines,
     _sym_transform,
-    _to_float,
 )
 from optiland.iso10110.style import DrawingStyle
 from optiland.materials.base import BaseMaterial
@@ -102,7 +104,10 @@ class _BaseRenderer:
             cal_x=12.0,
             cal_y=18.0,
             border_margin=self.style.border_margin,
+            outer_diameter=spec.get_element_spec(element_index).diameter,
         )
+        for problem in drawing_problems(self._geo):
+            warnings.warn(f"Element {element_index + 1}: {problem}", stacklevel=2)
 
     # ── primitives (implemented per format) ────────────────────────────────
     #
@@ -275,7 +280,7 @@ class _BaseRenderer:
                 sspec.ca_diameter if sspec.ca_diameter is not None else 2.0 * geo.sa[si]
             )
             ca_r = ca_d / 2.0
-            sag_ca = _to_float(surf.geometry.sag(be.zeros(1), be.array([ca_r]))[0])
+            sag_ca = float(_sag_at(surf, np.array([ca_r]))[0])
             ca_x = geo.pt(_surf_z(surf) + sag_ca, 0)[0]
             ca_y_top = geo.pt(0, ca_r)[1]
             ca_y_bot = geo.pt(0, -ca_r)[1]
@@ -320,11 +325,11 @@ class _BaseRenderer:
         for si, frac in sym_fracs.items():
             surf = surfs[si]
             y_pos = frac * sa_e
-            sag_v = _to_float(surf.geometry.sag(be.zeros(1), be.array([y_pos]))[0])
+            sag_v = float(_sag_at(surf, np.array([y_pos]))[0])
             vx, vy = geo.pt(_surf_z(surf) + sag_v, y_pos)
 
             r_val = _surf_r(surf)
-            if math.isinf(r_val):
+            if abs(r_val) <= y_pos or math.isinf(r_val):
                 nx, ny = (-1.0, 0.0) if si == 0 else (1.0, 0.0)
             else:
                 abs_r = abs(r_val)
@@ -707,17 +712,11 @@ class _BaseRenderer:
         )
 
         # Edge thickness (above lens, reference dimension in brackets)
-        z1r = _surf_z(surfs[0]) + _to_float(
-            surfs[0].geometry.sag(be.zeros(1), be.array([sa_e]))[0]
-        )
-        zNr = _surf_z(surfs[-1]) + _to_float(
-            surfs[-1].geometry.sag(be.zeros(1), be.array([sa_e]))[0]
-        )
-        et = abs(zNr - z1r)
         et_dy = geo.pt(0, sa_e + 8.0 / s)[1]
         et_ey = geo.pt(0, sa_e + 1.5 / s)[1]
         et_x0 = top_f[0]
         et_x1 = top_r[0]
+        et = abs(et_x1 - et_x0) / s
         self._prim_vline(et_x0, et_ey, et_dy, role="dims")
         self._prim_vline(et_x1, et_ey, et_dy, role="dims")
         self._prim_dim_arrow((et_x0, et_dy), (et_x1, et_dy), role="dims")
@@ -775,7 +774,7 @@ class _BaseRenderer:
     def _axis_margin_mm(self) -> float:
         """How far the optical/rotational axis line extends past the lens
         outline, in optical mm — a pre-existing per-format tuning difference
-        (10mm matplotlib, 15mm DXF), not a shared layout decision."""
+        (10mm matplotlib, 17mm DXF), not a shared layout decision."""
         raise NotImplementedError
 
     def _draw_reference_annotation(self) -> None:

@@ -284,7 +284,7 @@ class _DxfRenderer(_BaseRenderer):
         return f"{value}{tol_m}"
 
     def _axis_margin_mm(self) -> float:
-        return 15.0
+        return 17.0
 
     def _prim_dim_arrow(
         self, p1: tuple[float, float], p2: tuple[float, float], *, role: str
@@ -341,7 +341,7 @@ class _DxfRenderer(_BaseRenderer):
         )
         for i in range(1, n - 1):
             msp.add_lwpolyline(
-                _dxf_curve_sa(i, geo.sa[i]),
+                _dxf_curve_sa(i, sa_e),
                 dxfattribs={"layer": L_CEMENT, "lineweight": 25},
             )
 

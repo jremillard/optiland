@@ -657,7 +657,7 @@ class ElementSpec:
 
     Dimensions
     ----------
-    - *diameter*: physical edge diameter of the element in mm.
+    - *diameter*: physical edge diameter in mm (default: largest aperture or beam).
     - *diameter_tolerance*: symmetric ± tolerance on the physical diameter (mm).
     - *ct_tolerance*: symmetric ± tolerance on the centre thickness (mm).
 
