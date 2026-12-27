@@ -610,6 +610,25 @@ def test_image_without_a_beam_is_left_out(tmp_path, monkeypatch):
     assert "image" not in reference_parts(step)
 
 
+def test_export_keeps_the_last_trace(set_test_backend, tmp_path):
+    lens = CookeTriplet()
+    lens.trace(0, 1, 0.55, num_rays=9, distribution="line_y")
+    before = be.to_numpy(lens.surfaces.y).copy()
+    export(lens, tmp_path, reference_geometry=True)
+    assert_allclose(lens.surfaces.y, before, rtol=0, atol=0)
+
+
+def test_lens_without_a_field_type(tmp_path):
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=np.inf)
+    lens.surfaces.add(index=1, radius=50, thickness=5, material="N-BK7", is_stop=True)
+    lens.surfaces.add(index=2, radius=-50, thickness=40)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 10.0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    assert_allclose(cylinder_radii(export(lens, tmp_path)), [5.0], rtol=1e-6)
+
+
 def cylinder_radii(step):
     return [step.numbers(i)[-1] for i in step.ids("CYLINDRICAL_SURFACE")]
 
