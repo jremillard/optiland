@@ -537,3 +537,57 @@ class TestLoadCodeVFile:
     def test_nonexistent_file_raises(self):
         with pytest.raises(FileNotFoundError):
             load_codev_file("nonexistent.seq")
+
+
+# ---------------------------------------------------------------------------
+# FNO is the F-number at the used conjugates
+# ---------------------------------------------------------------------------
+
+
+class TestFNumberAtUsedConjugates:
+    """FNO 4 for a 50 mm thin lens."""
+
+    @staticmethod
+    def _load(tmp_path, object_distance, image_distance, element="S 0 {}\nMFL 50"):
+        lines = ["RDM Y", "FNO 4", "WL 550", "REF 1", "YAN 0"]
+        lines += [f"SO 0 {object_distance}", element.format(image_distance), "STO"]
+        path = tmp_path / "fno.seq"
+        path.write_text("\n".join([*lines, "SI 0 0", "GO", ""]))
+        return load_codev_file(str(path))
+
+    @staticmethod
+    def _image_slope(optic):
+        _, u = optic.paraxial.marginal_ray()
+        return abs(be.to_numpy(u).ravel()[-1])
+
+    # 1/s' = 1/50 - 1/s; the pupil at the lens is s'/4 wide.
+    @pytest.mark.parametrize("distance, image", [(100.0, 100.0), (75.0, 150.0)])
+    def test_finite_object(self, distance, image, tmp_path, set_test_backend):
+        with pytest.warns(UserWarning, match="FNO 4 with an object at a finite"):
+            optic = self._load(tmp_path, distance, image)
+        assert_allclose(self._image_slope(optic), 1 / 8, rtol=1e-6)
+        assert_allclose(optic.paraxial.EPD(), image / 4, rtol=1e-6)
+
+    def test_image_surface_out_of_focus(self, tmp_path, set_test_backend):
+        # The F-number is that of the cone, wherever the image surface is.
+        optic = self._load(tmp_path, 100.0, 90.0)
+        assert_allclose(self._image_slope(optic), 1 / 8, rtol=1e-6)
+
+    def test_mirror(self, tmp_path, set_test_backend):
+        # A mirror with f = 50 mm at twice its focal length.
+        optic = self._load(tmp_path, 100.0, 100.0, element="S -100 -{} REFL")
+        assert_allclose(self._image_slope(optic), 1 / 8, rtol=1e-6)
+        assert_allclose(optic.paraxial.EPD(), 25.0, rtol=1e-6)
+
+    def test_object_at_infinity_keeps_the_f_number(
+        self, tmp_path, set_test_backend, recwarn
+    ):
+        optic = self._load(tmp_path, 1e10, 50.0)
+        assert optic.aperture.ap_type == "imageFNO"
+        assert_allclose(self._image_slope(optic), 1 / 8, rtol=1e-6)
+        assert_allclose(optic.paraxial.EPD(), 12.5, rtol=1e-6)
+        assert not [w for w in recwarn if "FNO" in str(w.message)]
+
+    def test_image_at_infinity_is_refused(self, tmp_path, set_test_backend):
+        with pytest.raises(ValueError, match="image is at infinity"):
+            self._load(tmp_path, 50.0, 10.0)
