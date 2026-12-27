@@ -30,6 +30,14 @@ The file is an assembly with one part per piece of glass. ``lens_0`` is element 
 ``lens.surfaces[3]``. Each part has its glass and, where the catalog gives it, its
 density as STEP material properties.
 
+To choose the name of a part, set ``glass_name`` on the surface where its glass starts. The
+name is saved with the lens and moves with the glass when the lens is flipped:
+
+.. code-block:: python
+
+   lens.surfaces.add(index=1, radius=60, thickness=6, material="N-BK7", glass_name="crown")
+   lens.surfaces[2].glass_name = "flint"
+
 Planes, spheres and conics are exact, and other rotationally symmetric surfaces are
 splines within 1 nm of the sag. Lens diameters come from the apertures on the surfaces.
 Without one, the lens is just wide enough for the traced beam, with no mounting margin,

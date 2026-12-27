@@ -393,6 +393,30 @@ def test_names_match_the_python_side(tmp_path):
     assert "'My lens'" in step.entities[step.ids("PRODUCT")[0]]
 
 
+def part_names(step):
+    return [step.entities[i].split("'")[1] for i in step.ids("PRODUCT")][1:]
+
+
+def test_glass_name_becomes_the_part_name(tmp_path):
+    lens = DoubleGauss()
+    lens.surfaces[1].glass_name = "front"
+    lens.surfaces[4].glass_name = "flint"
+    names = ["front", "lens_1_0", "flint", "lens_2_0", "lens_2_1", "lens_3"]
+    assert part_names(export(lens, tmp_path)) == names
+
+    lens.updater.flip()
+    names = ["lens_0", "lens_1_0", "lens_1_1", "flint", "lens_2_1", "front"]
+    assert part_names(export(lens, tmp_path)) == names
+
+
+def test_part_names_are_unique(tmp_path):
+    lens = CookeTriplet()
+    for index, name in {1: "crown", 3: "lens_2", 5: "crown"}.items():
+        lens.surfaces[index].glass_name = name
+    names = ["crown (lens_0)", "lens_2 (lens_1)", "crown (lens_2)"]
+    assert part_names(export(lens, tmp_path)) == names
+
+
 def _materials(step):
     """Material name and density in g/cm3 by part name, read from the properties."""
     found = {}

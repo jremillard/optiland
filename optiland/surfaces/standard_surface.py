@@ -82,6 +82,9 @@ class Surface(ObserverMixin):
 
     _registry = {}  # registry for all surfaces
 
+    # Name of the glass piece after the surface. A class default suits old pickles.
+    glass_name: str | None = None
+
     def __init__(
         self,
         previous_surface: Surface | None,
@@ -211,6 +214,7 @@ class Surface(ObserverMixin):
     def flip(self):
         """Flips the surface, swapping materials and reversing geometry."""
         self.material_post = self.previous_surface.material_post
+        self.glass_name = self.previous_surface.glass_name
         self.geometry.flip()
 
         # Re-create the interaction model with flipped properties
@@ -392,6 +396,7 @@ class Surface(ObserverMixin):
             "aperture": self.aperture.to_dict() if self.aperture else None,
             "comment": self.comment,
             "interaction_model": self.interaction_model.to_dict(),
+            **({"glass_name": self.glass_name} if self.glass_name else {}),
         }
 
     @classmethod
@@ -460,4 +465,5 @@ class Surface(ObserverMixin):
         )
         interaction_model.parent_surface = surface
         surface.thickness = data.get("thickness", 0.0)
+        surface.glass_name = data.get("glass_name")
         return surface

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+
 import pytest
 
 import optiland.backend as be
@@ -8,6 +10,7 @@ from optiland.coordinate_system import CoordinateSystem
 from optiland.geometries import Plane
 from optiland.interactions.refractive_reflective_model import RefractiveReflectiveModel
 from optiland.materials import IdealMaterial
+from optiland.optic import Optic
 from optiland.rays import ParaxialRays, RealRays
 from optiland.surfaces.standard_surface import Surface
 from tests.utils import assert_allclose
@@ -351,3 +354,39 @@ class TestSurface:
             surf2.interaction_model.coating.material_post.to_dict()
             == IdealMaterial(1.2, 0.0).to_dict()
         )
+
+
+class TestGlassName:
+    @staticmethod
+    def make_lens(**kwargs):
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(index=1, thickness=5, material="N-BK7", **kwargs)
+        lens.surfaces.add(index=2, thickness=20, is_stop=True)
+        lens.surfaces.add(index=3)
+        return lens
+
+    def test_is_kept_by_copies_and_files(self, set_test_backend):
+        lens = self.make_lens(glass_name="crown")
+        for copied in (copy.deepcopy(lens), Optic.from_dict(lens.to_dict())):
+            names = [surface.glass_name for surface in copied.surfaces]
+            assert names == [None, "crown", None, None]
+
+    def test_is_not_in_the_file_when_unset(self, set_test_backend):
+        surface = self.make_lens().surfaces[1]
+        assert surface.glass_name is None
+        assert "glass_name" not in surface.to_dict()
+
+    def test_moves_with_the_glass(self, set_test_backend):
+        lens = self.make_lens()
+        lens.surfaces.add(index=3, thickness=2, material="SF5", glass_name="flint")
+        lens.surfaces.add(index=4, thickness=9)
+        lens.surfaces[1].glass_name = "crown"
+        lens.surfaces.flip()
+        media = [(s.glass_name, s.material_post.display_name) for s in lens.surfaces]
+        assert media[1:5] == [
+            ("flint", "SF5"),
+            (None, "Air"),
+            ("crown", "N-BK7"),
+            (None, "Air"),
+        ]

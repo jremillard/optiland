@@ -33,10 +33,11 @@ def save_step_file(
     tilts and decenters of whole lenses.
 
     Names match the Python side. The assembly has the name of the optic, or else
-    of its class. ``lens_1`` is the lens with index 1 in *elements*, ``lens_1_0`` is
-    the first piece of it if it is cemented, and the face ``surface_3`` is
-    ``optic.surfaces[3]``. Each part has its glass as the STEP material, with the
-    density if the glass has one.
+    of its class. ``lens_1`` is the lens with index 1 in *elements*, and
+    ``lens_1_0`` is the first piece of it if it is cemented. If the surface where a
+    piece starts has a ``glass_name``, that is its name instead. The face
+    ``surface_3`` is ``optic.surfaces[3]``. Each part has its glass as the
+    STEP material, with the density if the glass has one.
 
     Planes, spheres and conics are exact. Other rotationally symmetric surfaces
     are splines that follow the sag to 1 nm. Every element is a cylinder at

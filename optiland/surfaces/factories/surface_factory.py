@@ -205,4 +205,5 @@ class SurfaceFactory:
 
         # Add the thickness as an attribute to the surface
         surface_obj.thickness = kwargs.get("thickness", 0.0)
+        surface_obj.glass_name = kwargs.get("glass_name")
         return surface_obj

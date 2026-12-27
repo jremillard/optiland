@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import warnings
+from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -89,7 +90,8 @@ class Body:
     """One piece of glass, described in the frame of its lower-z face.
 
     Attributes:
-        name: Part name, such as ``lens_1_0``.
+        name: Name by position, such as ``lens_1_0``.
+        glass_name: Name the user gave to the piece, if any.
         material: Name of the glass.
         density: Density of the glass in g/cm³, or None if it is unknown.
         semi_diameter: Mechanical semi-diameter.
@@ -100,6 +102,7 @@ class Body:
     """
 
     name: str
+    glass_name: str | None
     material: str
     density: float | None
     semi_diameter: float
@@ -368,6 +371,7 @@ def _build_bodies(sized: _SizedElement) -> list[Body]:
         bodies.append(
             Body(
                 name=f"lens_{sized.index}{suffix}",
+                glass_name=element.surfaces[i].glass_name,
                 material=_material_name(glass),
                 density=glass.density,
                 semi_diameter=sized.rim,
@@ -378,6 +382,25 @@ def _build_bodies(sized: _SizedElement) -> list[Body]:
             )
         )
     return bodies
+
+
+def _with_part_names(bodies: list[Body]) -> list[Body]:
+    """Return *bodies* with the names from the user where there are any.
+
+    CAD programs may merge parts of the same name, so a name that is already in
+    use gets the name by position as well.
+    """
+    taken = Counter(body.glass_name for body in bodies if body.glass_name)
+    taken.update(body.name for body in bodies)
+
+    def part_name(body: Body) -> str:
+        if not body.glass_name or body.glass_name == body.name:
+            return body.name
+        if taken[body.glass_name] == 1:
+            return body.glass_name
+        return f"{body.glass_name} ({body.name})"
+
+    return [replace(body, name=part_name(body)) for body in bodies]
 
 
 def _chamfer_widths(
@@ -440,4 +463,4 @@ def optic_bodies(
     for first, second in zip(sized, sized[1:], strict=False):
         if second.index == first.index + 1:
             _warn_about_collision(first, second)
-    return [body for item in sized for body in _build_bodies(item)]
+    return _with_part_names([body for item in sized for body in _build_bodies(item)])

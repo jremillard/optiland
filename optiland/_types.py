@@ -131,6 +131,9 @@ class SurfaceParameters(TypedDict, total=False):
     ry: float
     rz: float
 
+    # Name of the piece of glass after the surface
+    glass_name: str | None
+
     # Coating parameters
     coating: str | BaseCoating
 
