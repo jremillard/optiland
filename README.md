@@ -217,6 +217,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 - [x] **Multi-Sequence Ray Tracing** (beta) - ghost paths, reverse traces, and sub-component views as alternate traversal orders over the same surfaces. Per-sequence first-order analysis, a visualization overlay, and a ghost-enumeration helper are follow-ups.
 - [x] **Scalar Physical Optics** (Gaussian beams, angular spectrum propagation)
   - [ ] Physical optics propagation through full systems (diffraction, beam clipping)
+    - [x] Slow, uncoated refracting systems on one axis (`propagate_through_system`)
 - [ ] **Multi-Path Sequential Ray Tracing** (branching arms / beamsplitters)
 - [ ] **Additional Freeforms** (Superconic, etc.)
 
