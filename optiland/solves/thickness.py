@@ -8,6 +8,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
 
 import optiland.backend as be
@@ -60,7 +61,10 @@ class ThicknessSolve(BaseSolve, ABC):
 
         This method calculates the necessary shift in z-position for the
         target surface and all subsequent surfaces to achieve the desired
-        ray height.
+        ray height. Since the shift can change the ray itself (it can move the
+        stop, or change the size of the entrance pupil), this solve is
+        iterative. If no shift gives the height, the surfaces stay where they
+        are and a warning is issued.
 
         Raises:
             UnsupportedParaxialGeometryError: If the system's unfolded axial
@@ -92,7 +96,6 @@ class ThicknessSolve(BaseSolve, ABC):
 
         offset = (self.height - y[self.surface_idx]) / u_incident
 
-        # Shift current surface and all subsequent surfaces
         num_surfaces_in_group = len(self.optic.surfaces)
         if not (0 <= self.surface_idx < num_surfaces_in_group):
             raise IndexError(
@@ -100,7 +103,34 @@ class ThicknessSolve(BaseSolve, ABC):
                 f"of length {num_surfaces_in_group}."
             )
 
-        for i in range(self.surface_idx, num_surfaces_in_group):
+        surfaces = self.optic.surfaces
+        positions = [surface.geometry.cs.z for surface in surfaces[self.surface_idx :]]
+        gap = surfaces[self.surface_idx - 1].thickness
+
+        self._shift(offset)
+        miss = y[self.surface_idx] - self.height
+        if not self._correct(self._miss, self._shift, miss, offset):
+            for i, z in enumerate(positions, start=self.surface_idx):
+                surfaces[i].geometry.cs.z = z
+            if self.surface_idx >= 2:
+                surfaces[self.surface_idx - 1].thickness = gap
+            warnings.warn(
+                f"{type(self).__name__}: found no thickness that gives the ray "
+                f"height {self.height} at surface {self.surface_idx}. The thickness "
+                "was not changed.",
+                stacklevel=2,
+            )
+
+    def _miss(self):
+        """Return the distance of the ray from the target, and its largest height."""
+        y, _ = self._get_ray_y_u()
+        # not at the object, where the height can be very large
+        heights = abs(be.to_numpy(y[1:]))
+        return y[self.surface_idx] - self.height, float(heights.max())
+
+    def _shift(self, offset):
+        """Shift the solved surface and all subsequent surfaces along z."""
+        for i in range(self.surface_idx, len(self.optic.surfaces)):
             surface = self.optic.surfaces[i]
             current_z = surface.geometry.cs.z
             new_z = current_z + offset

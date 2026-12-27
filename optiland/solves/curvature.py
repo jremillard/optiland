@@ -8,8 +8,10 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
 
+import optiland.backend as be
 from optiland.solves.base import BaseSolve
 
 
@@ -100,7 +102,45 @@ class MarginalRayAngleCurvatureSolve(CurvatureSolve):
         self.angle = angle
 
     def apply(self):
-        """Applies the marginal ray angle solve."""
+        """Applies the marginal ray angle solve.
+
+        Since the curvature can change the ray itself (with an image-space
+        aperture, it changes the size of the entrance pupil), this solve is
+        iterative. If no curvature gives the angle, the surface is not changed
+        and a warning is issued.
+        """
+        start = self._curvature()
+        miss, _ = self._miss()
+        self._apply_once()
+        step = self._curvature() - start
+        if step == 0:
+            return
+
+        def bend(change):
+            self._set_curvature(self._curvature() + change.item())
+
+        if not self._correct(self._miss, bend, miss, step):
+            self._set_curvature(start)
+            warnings.warn(
+                f"{type(self).__name__}: found no curvature that gives the ray "
+                f"angle {self.angle} after surface {self.surface_idx}. The surface "
+                "was not changed.",
+                stacklevel=2,
+            )
+
+    def _curvature(self) -> float:
+        """Return the present curvature of the surface."""
+        radius = self.optic.surfaces[self.surface_idx].geometry.radius
+        return 1.0 / float(be.to_numpy(radius).reshape(-1)[0])
+
+    def _miss(self):
+        """Return the distance of the slope from the target, and its scale."""
+        _, u = self.optic.paraxial.marginal_ray()
+        slopes = abs(be.to_numpy(u))
+        return u[self.surface_idx] - self.angle, float(slopes.max())
+
+    def _apply_once(self):
+        """Set the curvature that gives the angle for the present ray."""
         y, u = self.optic.paraxial.marginal_ray()
 
         u_in = u[0] if self.surface_idx == 0 else u[self.surface_idx - 1]
