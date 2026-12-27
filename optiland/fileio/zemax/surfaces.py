@@ -124,6 +124,15 @@ def _radius(curvature: float) -> float:
     return 1.0 / curvature
 
 
+def _asphere_terms(surface: Surface) -> list[float]:
+    """Return the coefficients of an asphere without its trailing zeros."""
+    coeffs = surface.geometry.coefficients
+    terms = [float(c) for c in coeffs] if coeffs is not None else []
+    while terms and terms[-1] == 0.0:
+        terms.pop()
+    return terms
+
+
 def _format_asphere(zemax_type: str, surface: Surface) -> dict[str, Any]:
     """Format an even/odd asphere surface to a Zemax operand dict.
 
@@ -135,9 +144,7 @@ def _format_asphere(zemax_type: str, surface: Surface) -> dict[str, Any]:
         Raw operand dict with ``CURV``, ``CONI`` and ``PARM_1``..``PARM_8``.
     """
     radius, conic = radius_and_conic(surface)
-    coeffs: list[float] = (
-        list(surface.geometry.coefficients) if surface.geometry.coefficients else []
-    )
+    coeffs = _asphere_terms(surface)
     # Pad to 8 terms
     while len(coeffs) < 8:
         coeffs.append(0.0)
@@ -252,6 +259,20 @@ class OddAsphereSurfaceHandler(_PolyAsphereHandler):
 
     zemax_type: ClassVar[str] = "ODDASPHE"
     optiland_type: ClassVar[str] = "odd_asphere"
+
+    def format(self, surface: Surface) -> dict[str, Any]:
+        """Format an odd asphere surface to Zemax operand dict.
+
+        Args:
+            surface: The Optiland surface.
+
+        Returns:
+            Raw operand dict for ZemaxFileEncoder, of type XOSPHERE if the
+            surface has more than 8 terms.
+        """
+        if len(_asphere_terms(surface)) > 8:
+            return get_handler("XOSPHERE").format(surface)
+        return super().format(surface)
 
 
 @register

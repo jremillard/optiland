@@ -120,6 +120,9 @@ Surface types
      - ``even_asphere``, up to 8 coefficients
    * - ``ODDASPHE``
      - ``odd_asphere``, up to 8 coefficients
+   * - ``XOSPHERE``
+     - ``odd_asphere``, up to 240 coefficients. Export uses this type only for more
+       than 8 coefficients
    * - ``TOROIDAL``
      - ``toroidal``
    * - ``PARAXIAL``

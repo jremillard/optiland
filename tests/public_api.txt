@@ -1304,6 +1304,7 @@ optiland.fileio.zemax.surfaces.CoordinateBreakSurfaceHandler.format_cs: (self, d
 optiland.fileio.zemax.surfaces.CoordinateBreakSurfaceHandler.parse: (self, raw)
 optiland.fileio.zemax.surfaces.EvenAsphereSurfaceHandler: class(_PolyAsphereHandler)
 optiland.fileio.zemax.surfaces.OddAsphereSurfaceHandler: class(_PolyAsphereHandler)
+optiland.fileio.zemax.surfaces.OddAsphereSurfaceHandler.format: (self, surface)
 optiland.fileio.zemax.surfaces.ParaxialSurfaceHandler: class(BaseSurfaceHandler)
 optiland.fileio.zemax.surfaces.ParaxialSurfaceHandler.format: (self, surface)
 optiland.fileio.zemax.surfaces.ParaxialSurfaceHandler.parse: (self, raw)
