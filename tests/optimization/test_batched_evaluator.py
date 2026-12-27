@@ -21,6 +21,7 @@ from optiland.optimization.batched_evaluator import BatchedRayEvaluator
 from optiland.optimization.operand.operand import operand_registry
 from optiland.samples.microscopes import Microscope20x, Objective60x
 from optiland.samples.objectives import CookeTriplet
+from tests.utils import assert_allclose
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1242,6 +1243,54 @@ def test_all_wavelength_plan_follows_wavelength_changes(set_test_backend):
     residuals, counts = _counted(problem)
     assert counts["trace_generic"] == len(lens.wavelengths.get_wavelengths())
     _assert_golden(residuals, _unbatched(problem))
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [{"Hy": 0.3}, {"Px": 0.5}, {"wavelength": 0.65}, {"surface_number": 4}],
+    ids=lambda edit: next(iter(edit)),
+)
+def test_merit_follows_an_edited_single_ray_operand(set_test_backend, edit):
+    lens = CookeTriplet()
+    problem = optimization.OptimizationProblem()
+    problem.add_operand("real_y_intercept", target=0.0, input_data=_ray(lens))
+    problem.add_operand("real_L", target=0.0, input_data=_ray(lens, Px=0.2))
+    problem.residual_vector()
+
+    problem.operands[0].input_data.update(edit)
+    data = problem.operands[0].input_data
+    lens.trace_generic(*(data[k] for k in ("Hx", "Hy", "Px", "Py", "wavelength")))
+    expected = be.to_numpy(lens.surfaces.y)[data["surface_number"], 0]
+    assert_allclose(problem.residual_vector()[0], expected, atol=1e-10)
+    _assert_golden(problem.residual_vector(), _unbatched(problem))
+
+
+@pytest.mark.parametrize(
+    "edit", [{"Hy": 1.0}, {"num_rays": 6}, {"distribution": "uniform"}], ids=str
+)
+def test_merit_follows_an_edited_spot_operand(set_test_backend, edit):
+    lens = CookeTriplet()
+    problem = optimization.OptimizationProblem()
+    problem.add_operand("rms_spot_size", target=0.0, input_data=_spot(lens, 0.7, 0.55))
+    before = be.to_numpy(problem.residual_vector()).copy()
+
+    problem.operands[0].input_data.update(edit)
+    after = be.to_numpy(problem.residual_vector())
+    assert not np.allclose(after, before, rtol=1e-6)
+    _assert_golden(after, _unbatched(problem))
+
+
+def test_plan_is_kept_while_the_operands_stay_the_same(set_test_backend):
+    lens = CookeTriplet()
+    problem = optimization.OptimizationProblem()
+    problem.add_operand("real_y_intercept", target=0.0, input_data=_ray(lens))
+    problem.add_operand("rms_spot_size", target=0.0, input_data=_spot(lens, 0.7, 0.55))
+    problem.add_operand("f2", target=50.0, input_data={"optic": lens})
+    bundles = problem._batched_evaluator._bundles
+    problem.operands[0].target = 1.0
+    lens.updater.set_radius(25.0, 1)
+    problem.residual_vector()
+    assert problem._batched_evaluator._bundles is bundles
 
 
 def test_failing_part_marks_only_its_operands_nan(set_test_backend):
