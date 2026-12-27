@@ -807,6 +807,50 @@ def test_FNO_is_positive_for_a_diverging_lens(set_test_backend):
     assert_allclose(lens.paraxial.FNO(), -f2 / 10)
 
 
+def _finite_conjugate_mirror_system(mirrors):
+    """An object at 300 mm, and mirrors given as (radius, distance after)."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=300)
+    for k, (radius, thickness) in enumerate(mirrors, start=1):
+        optic.surfaces.add(
+            index=k,
+            radius=radius,
+            thickness=thickness,
+            material="mirror",
+            is_stop=k == 1,
+        )
+    optic.surfaces.add(index=len(mirrors) + 1)
+    optic.set_aperture("EPD", 5)
+    optic.fields.set_type("object_height")
+    optic.fields.add(y=0)
+    optic.fields.add(y=1)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+@pytest.mark.parametrize(
+    ("mirrors", "expected"),
+    [
+        # f = 100: 1/300 + 1/s' = 1/100 gives s' = 150, m = -s'/s
+        ([(-200, -150)], -0.5),
+        # a plane mirror has a virtual, upright image of the same size
+        ([(be.inf, -40)], 1.0),
+        # an even number of reflections: the plane mirror does not change m
+        ([(-200, -100), (be.inf, 50)], -0.5),
+        ([(-200, -100), (be.inf, 30), (be.inf, -20)], -0.5),
+    ],
+)
+def test_magnification_of_mirrors_is_image_over_object_height(
+    mirrors, expected, set_test_backend
+):
+    optic = _finite_conjugate_mirror_system(mirrors)
+    assert_allclose(optic.paraxial.magnification(), expected)
+
+    if expected < 0:  # the image is on the image surface: compare a real chief ray
+        rays = optic.trace_generic(0, 1, 0, 0, 0.55)
+        assert_allclose(rays.y, [expected], atol=1e-6)
+
+
 @pytest.mark.parametrize("optic_and_values", get_optic_data(), indirect=True)
 def test_calculate_invariant(optic_and_values):
     optic_instance, values = optic_and_values
