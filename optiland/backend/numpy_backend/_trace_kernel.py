@@ -396,9 +396,8 @@ def _roots(
 
     The conic arithmetic of the generic trace (``optiland.backend._conic``),
     with the scalar functions of its compiled NumPy loop, so there is no
-    second solver. ``_sqrt`` gives the bits of ``math.sqrt`` of that loop:
-    both are correctly rounded. Numba's cache does not see a change in
-    ``_conic``: after one, delete ``__pycache__``.
+    second solver. ``_sqrt`` gives the bits of ``math.sqrt`` of that loop: both
+    are correctly rounded. After a change in ``_conic``, delete ``__pycache__``.
     """
     return _conic_candidates(
         x,

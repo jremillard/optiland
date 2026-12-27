@@ -7,9 +7,10 @@ rims has then passed the next surface already, and must travel back to it, t < 0
   50 mm F/1.45 lens of spheres. The lower rays of the edge of the field leave surface
   4 up to 2.9 mm behind the vertex of surface 5, and past its sag.
 - US 9,164,261 B2, "Super wide angle lens and imaging apparatus" (FUJIFILM),
-  Example 4: the same between surfaces 4 and 5.
-- US 11,372,219 B2 (Canon), Example 2: behind the fisheye front lens the lower rays
-  run slightly backward, and must still stop at the near side of surface 3.
+  Example 4, Table 4: the same between surfaces 4 and 5.
+- US 11,372,219 B2, "Zoom lens and image pickup apparatus having the same" (Canon),
+  Numerical Example 2, Surface data: behind the fisheye front lens the lower rays run
+  slightly backward, and must still stop at the near side of surface 3.
 - US 7,920,334 B2, "Zoom lens system, optical apparatus and method for zooming the
   same" (Nikon), Example 2, Table 2: the stop is 0.4 mm behind the vertex of surface 6.
   Only the radius and the conic constant of its asphere are used here.
