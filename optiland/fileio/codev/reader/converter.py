@@ -13,6 +13,7 @@ import warnings
 from typing import Any
 
 import optiland.backend as be
+from optiland.fields.field_types import AngleField
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.reader._decenters import surface_poses
@@ -115,6 +116,7 @@ class CodeVToOpticConverter(BaseOpticReader):
         self._configure_wavelengths()
         self._configure_aperture()
         self._configure_fields()
+        self._configure_telecentricity()
         return self.optic
 
     # ------------------------------------------------------------------
@@ -250,7 +252,11 @@ class CodeVToOpticConverter(BaseOpticReader):
         ``|f2| / EPD``, which equals it only for an object at infinity. For a
         finite object the aperture is the object-space NA of the same cone.
         """
-        aperture_data = self.data.get("aperture", {})
+        aperture_data = {
+            key: value
+            for key, value in self.data.get("aperture", {}).items()
+            if key != "TEL"
+        }
         if not aperture_data:
             return
 
@@ -294,6 +300,33 @@ class CodeVToOpticConverter(BaseOpticReader):
             x = field_x[k] if k < len(field_x) else 0.0
             y = field_y[k]
             self.optic.fields.add(x=float(x), y=float(y))
+
+    def _configure_telecentricity(self) -> None:
+        """Make the object space telecentric (TEL Y), if it can then be traced.
+
+        Optiland launches telecentric beams only from a finite object, with
+        field heights and an aperture that fixes the cone of light. With other
+        settings this warns and leaves the lens as it is, so that it can still
+        be traced.
+        """
+        if self.data.get("aperture", {}).get("TEL") != "Y":
+            return
+        aperture = self.optic.aperture
+        if self.optic.object_surface.is_infinite:
+            reason = "the object is at infinity"
+        elif isinstance(self.optic.fields.field_definition, AngleField):
+            reason = "the fields are angles"
+        elif aperture is not None and not aperture.supports_telecentric:
+            reason = f"the aperture type is '{aperture.ap_type}'"
+        else:
+            self.optic.obj_space_telecentric = True
+            return
+        warnings.warn(
+            "The file has a telecentric object space (TEL Y), which Optiland "
+            f"does not support when {reason}; the lens is loaded without it, and "
+            "its chief rays are not parallel to the axis in object space.",
+            stacklevel=2,
+        )
 
     def _configure_wavelengths(self) -> None:
         """Configure the wavelength group on the optic."""
