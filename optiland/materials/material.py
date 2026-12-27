@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from optiland.materials._catalog_parsing import _catalog_dir_from_filename
 from optiland.materials._material_matching import _reference_mask
 from optiland.materials.material_file import MaterialFile
 from optiland.materials.material_spec import MatchPolicy
@@ -277,14 +278,16 @@ class Material(MaterialFile):
         Some names are in the catalogs of several makers. Without a catalog or
         reference that settles it, the lookup picks one of them, and this is ``None``.
         """
-        if not self.material_data["filename"].startswith("glass/"):
+        if self.material_data["group"] != "glass":
             return None  # not a catalog glass, such as the gas SF6
         df = self._load_dataframe()
         chosen = df["filename_no_ext"].str.lower() == self.name.lower()
         chosen &= df["filename"].str.startswith("glass/")
         if self.reference:
             chosen &= _reference_mask(df, self.reference)
-        makers = {self._catalog_from_filename(name) for name in df["filename"][chosen]}
+        makers = {
+            _catalog_dir_from_filename(name, "glass") for name in df["filename"][chosen]
+        }
         if self._catalog:
             makers &= {self._catalog.lower()}
         return makers.pop() if len(makers) == 1 else None

@@ -152,6 +152,24 @@ surfaces and not in image space. Rays that do not reach the next surface
 within ``max_steps`` steps are vignetted. Exporters to other formats reject
 GRIN media.
 
+Glass Data for Fabrication
+--------------------------
+
+Every material has a ``density`` in g/cm³, a ``manufacturer`` and a six-digit
+``glass_code``. Each is ``None`` when it is not known, as for a material that is defined
+by its index only:
+
+.. code-block:: python
+
+   from optiland.materials import Material
+
+   glass = Material("N-BK7", catalog="schott")
+   glass.density  # 2.51
+   glass.manufacturer  # "schott"
+   glass.glass_code  # "517642"
+
+STEP export writes them to the file (see :doc:`api_fileio`).
+
 Materials at Other Conditions
 -----------------------------
 

@@ -17,9 +17,14 @@ from scipy.interpolate import BSpline
 import optiland.backend as be
 from optiland.fileio.step import StepWriter, save_step_file
 from optiland.fileio.step._part21 import encode_real, encode_string
-from optiland.materials import IdealMaterial, Material
+from optiland.materials import IdealMaterial, Material, MaterialAtConditions
 from optiland.optic import Optic
-from optiland.physical_apertures import RectangularAperture
+from optiland.physical_apertures import (
+    EllipticalAperture,
+    OffsetRadialAperture,
+    RadialAperture,
+    RectangularAperture,
+)
 from optiland.samples.objectives import CookeTriplet, DoubleGauss, WideAngle170FOV
 from optiland.samples.telescopes import HubbleTelescope
 
@@ -499,6 +504,11 @@ def test_material_description(tmp_path):
         (Material("F5"), "F5, glass code 603380"),  # sold by several makers
         (Material("J-SF11"), "HIKARI J-SF11"),  # its file has no code
         (IdealMaterial(1.5), "n=1.5"),
+        (Material("4786", catalog="hikari"), "HIKARI 4786"),
+        (
+            MaterialAtConditions(Material("N-BK7"), 40.0),
+            "SCHOTT N-BK7, glass code 517642",
+        ),
     ):
         assert material_description(material, tmp_path) == text
 
@@ -598,6 +608,103 @@ def test_image_without_a_beam_is_left_out(tmp_path, monkeypatch):
         step = export(lens, tmp_path, reference_geometry=True)
     assert "stop" in reference_parts(step)
     assert "image" not in reference_parts(step)
+
+
+def cylinder_radii(step):
+    return [step.numbers(i)[-1] for i in step.ids("CYLINDRICAL_SURFACE")]
+
+
+def test_single_precision(set_test_backend, tmp_path):
+    """The limits of the export are far below the rounding of float32."""
+    precision = be.get_precision() if be.get_backend() == "torch" else 64
+    if be.get_backend() == "torch":
+        be.set_precision("float32")
+    try:
+        lens = make_singlet()
+        step = export(lens, tmp_path)
+        assert be.get_backend() != "torch" or be.get_precision() == 32
+    finally:
+        if be.get_backend() == "torch":
+            be.set_precision(f"float{precision}")
+    assert_allclose(cylinder_radii(step), [10.0], rtol=1e-6)
+    assert len(step.ids("SPHERICAL_SURFACE")) == 2
+
+
+@pytest.mark.parametrize("radius", [3.3, 5.0, 12.7])
+def test_half_ball(set_test_backend, tmp_path, radius):
+    lens = make_singlet(
+        {"radius": radius}, {"radius": np.inf}, 2.0 * radius, 2.0 * radius
+    )
+    step = export(lens, tmp_path)
+    assert_allclose(cylinder_radii(step), [radius])
+
+
+def test_aperture_without_an_outer_limit_is_no_size(tmp_path):
+    lens = CookeTriplet()
+    expected = cylinder_radii(export(lens, tmp_path))
+    for index in (1, 2):
+        lens.surfaces[index].aperture = RadialAperture(r_max=np.inf)
+    assert_allclose(cylinder_radii(export(lens, tmp_path)), expected)
+
+
+@pytest.mark.parametrize(
+    "aperture, radius",
+    [
+        (RectangularAperture(-8, 8, -6, 6), 10.0),
+        (EllipticalAperture(9.0, 5.0), 9.0),
+        (OffsetRadialAperture(r_max=5.0, r_min=0.0, offset_x=3.0), 8.0),
+    ],
+)
+@pytest.mark.filterwarnings("ignore:The aperture of surface")
+def test_round_lens_covers_the_aperture(tmp_path, aperture, radius):
+    step = export(make_singlet(aperture=aperture), tmp_path)
+    assert_allclose(cylinder_radii(step), [radius], rtol=1e-4)
+
+
+def test_mirror_on_the_glass_is_rejected(tmp_path):
+    glass = {"material": "N-BK7", "aperture": 20.0}
+    lens = make_lens(
+        {"radius": -50.0, "thickness": 4.0, **glass},
+        {"radius": -60.0, "thickness": -4.0, "material": "mirror", "aperture": 20.0},
+        {"radius": -50.0, "thickness": -40.0, "aperture": 20.0},
+    )
+    with pytest.raises(NotImplementedError, match="Surface 2 is a mirror"):
+        export(lens, tmp_path)
+
+
+@pytest.mark.filterwarnings("ignore:identify_elements")
+def test_second_pass_through_a_lens_is_left_out(tmp_path):
+    glass = {"material": "N-BK7", "aperture": 20.0}
+    lens = make_lens(
+        {"radius": 80.0, "thickness": 5.0, **glass},
+        {"radius": -80.0, "thickness": 20.0, "aperture": 20.0},
+        {"thickness": -20.0, "material": "mirror", "aperture": 20.0},
+        {"radius": -80.0, "thickness": -5.0, **glass},
+        {"radius": 80.0, "thickness": -40.0, "aperture": 20.0},
+    )
+    with pytest.warns(UserWarning, match="lens_1 is at the place of lens_0"):
+        step = export(lens, tmp_path)
+    assert part_names(step) == ["lens_0"]
+
+
+def test_touching_lenses_that_overlap_warn(tmp_path):
+    glass = {"material": "N-BK7", "aperture": 20.0}
+    lens = make_lens(
+        {"thickness": 5.0, **glass},
+        {"radius": 50.0, "thickness": 0.0, "aperture": 20.0},
+        {"radius": -50.0, "thickness": 5.0, **glass},
+        {"thickness": 40.0, "aperture": 20.0},
+    )
+    with pytest.warns(UserWarning, match="lens_0 and lens_1 overlap"):
+        export(lens, tmp_path)
+
+
+def test_part_names_differ_from_the_other_names(tmp_path):
+    lens = CookeTriplet()
+    lens.surfaces[1].glass_name = "stop"
+    lens.surfaces[3].glass_name = "CookeTriplet"
+    names = ["stop (lens_0)", "CookeTriplet (lens_1)", "lens_2"]
+    assert part_names(export(lens, tmp_path)) == names
 
 
 def test_no_glass_left_at_the_edge(tmp_path):

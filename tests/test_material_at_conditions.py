@@ -199,6 +199,8 @@ def test_manufacturer_is_unknown_when_it_was_not_chosen(set_test_backend):
         assert Material("SF6").manufacturer is None  # the gas
     assert Material("F5", catalog="hikari").manufacturer == "hikari"
     assert Material("F5", reference="schott").manufacturer == "schott"
+    for catalog in (None, "schott"):  # a file in a folder of its own
+        assert Material("IRG22", catalog=catalog).manufacturer == "schott"
     assert IdealMaterial(1.5).manufacturer is None
     assert IdealMaterial(1.5).glass_code is None
 

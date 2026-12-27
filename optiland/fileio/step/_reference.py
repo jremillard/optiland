@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from optiland.fileio.step._bodies import Face
+from optiland.fileio.step._bodies import IMAGE_NAME, STOP_NAME, Face
 from optiland.fileio.step._profile import (
     PlaneProfile,
     build_profile,
@@ -115,10 +115,8 @@ def build_reference_geometry(
     """
     beam = beam_semi_diameters(optic)
     image = len(beam) - 1
-    sheets = [
-        _sheet(optic, name, index, float(beam[index]))
-        for name, index in (("stop", optic.surfaces.stop_index), ("image", image))
-    ]
+    places = ((STOP_NAME, optic.surfaces.stop_index), (IMAGE_NAME, image))
+    sheets = [_sheet(optic, name, index, float(beam[index])) for name, index in places]
     found = identify_elements(optic)
     circles = []
     for element in found if elements is None else [found[i] for i in elements]:

@@ -472,4 +472,5 @@ Optiland also reads and writes OSLO ``.len`` files (``load_oslo_file()``,
 :func:`~optiland.fileio.oslo.save_oslo_file`, see :doc:`oslo_import`), and saves
 any system as JSON with :func:`~optiland.fileio.save_optiland_file` and
 :func:`~optiland.fileio.load_optiland_file`. All of these are imported from
-``optiland.fileio``.
+``optiland.fileio``, as is ``save_step_file()``, which writes the lenses as STEP solids
+for CAD (see :doc:`api/api_fileio`).

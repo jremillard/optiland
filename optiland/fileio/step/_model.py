@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple, TypeAlias
 
 import numpy as np
 
-from optiland.fileio.step._bodies import Body, Lens
+from optiland.fileio.step._bodies import APERTURES_NAME, REFERENCE_NAME, Body, Lens
 from optiland.fileio.step._part21 import (
     DERIVED,
     FALSE,
@@ -451,7 +451,7 @@ class StepModel:
             children = [*item.sheets]
             if item.clear_apertures:
                 children.append(item.clear_apertures)
-            return self._assembly("reference_geometry", children, *_placement(item))
+            return self._assembly(REFERENCE_NAME, children, *_placement(item))
         if isinstance(item, Sheet):
             model = _SheetModel(self._file, item.face).ref
             return self._reference_part(
@@ -463,9 +463,9 @@ class StepModel:
             frame = add_frame(self._file, circle.center, axis, x_direction)
             circles.append(self._file.add("CIRCLE", circle.name, frame, circle.radius))
         return self._reference_part(
-            "clear_apertures",
+            APERTURES_NAME,
             "GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION",
-            self._file.add("GEOMETRIC_CURVE_SET", "clear_apertures", circles),
+            self._file.add("GEOMETRIC_CURVE_SET", APERTURES_NAME, circles),
         )
 
     def _reference_part(self, name: str, kind: str, shape: Ref) -> _Component:

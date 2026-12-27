@@ -46,7 +46,8 @@ name is saved with the lens and moves with the glass when the lens is flipped:
 
 Planes, spheres and conics are exact, and other rotationally symmetric surfaces are
 splines within 1 nm of the sag. Lens diameters come from the apertures on the surfaces.
-Without one, the lens is just wide enough for the traced beam, with no mounting margin,
+The lens is round, so a rectangular aperture gives the circle around it. Without an
+aperture, the lens is just wide enough for the traced beam, with no mounting margin,
 so set apertures or pass ``diameters`` for parts that will be made.
 
 Both outer edges of a lens have a protective chamfer, by default as wide as the middle
@@ -66,8 +67,9 @@ are as wide as the traced beam:
 
    save_step_file(lens, "lens.step", reference_geometry=True)
 
-Mirrors are left out of the file. A lens with a freeform or cylindrical surface, or with
-surfaces tilted relative to each other, raises an error.
+Mirrors are left out of the file, and a lens that light passes twice by way of a mirror is
+in it once. A lens with a freeform or cylindrical surface, with a mirror on the glass
+itself, or with surfaces tilted relative to each other raises an error.
 
 .. autosummary::
    :toctree: generated

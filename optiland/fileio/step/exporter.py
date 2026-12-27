@@ -53,7 +53,8 @@ def save_step_file(
     the outermost clear aperture unless the lens is made wider. Edges at a cement
     interface stay sharp.
 
-    Mirrors have no thickness and are left out.
+    Mirrors have no thickness and are left out. A lens that light passes twice, by way
+    of a mirror, is exported once.
 
     Args:
         optic: The optic to export.
@@ -73,18 +74,19 @@ def save_step_file(
             circle around the beam on each outer surface of the lenses.
 
     Raises:
-        NotImplementedError: If a lens has a freeform surface, or surfaces that
-            are tilted or decentered relative to each other.
-        ValueError: If the optic has no lenses, an index, diameter or
-            chamfer width is invalid, a lens has no room for a requested chamfer, or
-            the surfaces of a lens meet inside its diameter.
+        NotImplementedError: If a lens has a freeform surface, a mirror on the
+            glass, or surfaces that are tilted or decentered relative to each other.
+        ValueError: If the optic has no lenses or no stop to trace a beam with, an
+            index, diameter or chamfer width is invalid, a lens has no room for a
+            requested chamfer, or the surfaces of a lens meet inside its diameter.
     """
-    lenses = optic_lenses(optic, elements, diameters, chamfers)
+    path = Path(filepath)
+    name = _assembly_name(optic) or path.stem
+    lenses = optic_lenses(optic, elements, diameters, chamfers, name)
     reference = (
         build_reference_geometry(optic, elements) if reference_geometry else None
     )
-    path = Path(filepath)
-    text = StepModel(_assembly_name(optic) or path.stem, lenses, reference).text()
+    text = StepModel(name, lenses, reference).text()
     path.write_text(text, encoding="ascii", newline="\n")
 
 

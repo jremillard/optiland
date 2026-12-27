@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+import optiland.backend as be
 from optiland.fileio.step._chamfer import (
     Chamfer,
     default_chamfer_width,
@@ -24,6 +25,13 @@ from optiland.fileio.step._profile import (
 )
 from optiland.iso10110._beam import beam_semi_diameters, surface_placement
 from optiland.iso10110.elements import identify_elements
+from optiland.materials import (
+    AbbeMaterial,
+    AbbeMaterialE,
+    IdealMaterial,
+    MaterialAtConditions,
+    OffsetMaterial,
+)
 from optiland.physical_apertures import RadialAperture
 
 if TYPE_CHECKING:
@@ -36,7 +44,15 @@ if TYPE_CHECKING:
     from optiland.optic import Optic
     from optiland.surfaces.standard_surface import Surface
 
-_ALIGNMENT = 1e-9
+# Tilts (rad) and offsets (mm) below these are rounding, also in float32.
+_TILT = 1e-6
+_OFFSET = 1e-5
+# Names of everything that is not glass, which no lens may have.
+REFERENCE_NAME = "reference_geometry"
+STOP_NAME = "stop"
+IMAGE_NAME = "image"
+APERTURES_NAME = "clear_apertures"
+_RESERVED_NAMES = (REFERENCE_NAME, STOP_NAME, IMAGE_NAME, APERTURES_NAME)
 
 
 @dataclass(frozen=True)
@@ -134,6 +150,17 @@ class Lens:
         return min(self.pieces, key=lambda piece: float(piece.position @ axis))
 
 
+def _reject_mirror(element: LensElement) -> None:
+    """Raise if light turns back inside the glass, as in a Mangin mirror."""
+    for index, surface in zip(element.surface_indices, element.surfaces, strict=True):
+        if surface.interaction_model.is_reflective:
+            raise NotImplementedError(
+                f"Surface {index} is a mirror on the glass between surfaces "
+                f"{element.surface_indices[0]} and {element.surface_indices[-1]}. STEP "
+                "export does not support mirrors yet. Use elements to leave it out."
+            )
+
+
 def _axial_positions(element: LensElement) -> list[float]:
     """Return the vertices of *element* along the axis of its first surface."""
     origin, rotation = surface_placement(element.surfaces[0])
@@ -142,8 +169,8 @@ def _axial_positions(element: LensElement) -> list[float]:
     for index, surface in zip(element.surface_indices, element.surfaces, strict=True):
         position, other = surface_placement(surface)
         offset = position - origin
-        tilted = np.linalg.norm(other[:, 2] - axis) > _ALIGNMENT
-        if tilted or np.linalg.norm(np.cross(axis, offset)) > _ALIGNMENT:
+        tilted = np.linalg.norm(other[:, 2] - axis) > _TILT
+        if tilted or np.linalg.norm(np.cross(axis, offset)) > _OFFSET:
             raise NotImplementedError(
                 f"Surface {index} is tilted or decentered relative to surface "
                 f"{element.surface_indices[0]} of the same lens. STEP export "
@@ -153,12 +180,26 @@ def _axial_positions(element: LensElement) -> list[float]:
     return positions
 
 
-def _is_sized(surface: Surface) -> bool:
-    """Whether the user gave the surface a size, rather than a paraxial update."""
-    explicit = (
-        surface.semi_aperture is not None and not surface.semi_aperture_is_derived
-    )
-    return surface.aperture is not None or explicit
+def _set_semi_diameter(surface: Surface) -> float | None:
+    """Return the size the user gave to the surface, or None if there is none.
+
+    It is the radius of the circle around the aperture. An aperture without an outer
+    limit is no size, and neither is a semi-aperture from a paraxial update.
+    """
+    aperture = surface.aperture
+    if aperture is not None:
+        extent = [float(np.ravel(be.to_numpy(be.array(v)))[0]) for v in aperture.extent]
+        if np.isfinite(extent).all():
+            if type(aperture) is RadialAperture:
+                return extent[1]
+            x, y = np.meshgrid(
+                np.linspace(*extent[:2], 257), np.linspace(*extent[2:], 257)
+            )
+            inside = be.to_numpy(aperture.contains(be.array(x), be.array(y)))
+            return float(np.max(np.hypot(x, y)[inside], initial=0.0))
+    if surface.semi_aperture is None or surface.semi_aperture_is_derived:
+        return None
+    return abs(float(np.ravel(be.to_numpy(be.array(surface.semi_aperture)))[0]))
 
 
 def _clear_semi_diameters(
@@ -171,10 +212,9 @@ def _clear_semi_diameters(
     """
     beam = None
     sizes = []
-    for local, index in enumerate(element.surface_indices):
-        if _is_sized(element.surfaces[local]):
-            size = element.semi_aperture(local, optic)
-        else:
+    for index, surface in zip(element.surface_indices, element.surfaces, strict=True):
+        size = _set_semi_diameter(surface)
+        if size is None:
             beam = beam_semi_diameters(optic) if beam is None else beam
             size = float(beam[index])
         if fallback is not None and not size > 0:
@@ -308,6 +348,7 @@ def _size_element(
     widths: Mapping[int, float],
 ) -> _SizedElement:
     """Settle the size of an element, by default the largest clear diameter."""
+    _reject_mirror(element)
     vertices = _axial_positions(element)
     _warn_about_outline(element)
     requested = None if diameter is None else diameter / 2.0
@@ -326,6 +367,28 @@ def _size_element(
     return _SizedElement(element, position, vertices, edges, rim, chamfers)
 
 
+def _without_repeats(sized: list[_SizedElement]) -> list[_SizedElement]:
+    """Return the elements without those that light passes again, after a mirror."""
+    kept: list[_SizedElement] = []
+    ends: list[NDArray[np.floating]] = []
+    for item in sized:
+        own = np.array(
+            [surface_placement(item.element.surfaces[k])[0] for k in (0, -1)]
+        )
+        for other, both in zip(kept, ends, strict=True):
+            if min(np.max(np.abs(own - e)) for e in (both, both[::-1])) < _OFFSET:
+                warnings.warn(
+                    f"lens_{item.index} is at the place of lens_{other.index}, so it "
+                    "is taken as a second pass through the same glass and left out.",
+                    stacklevel=4,
+                )
+                break
+        else:
+            kept.append(item)
+            ends.append(own)
+    return kept
+
+
 def _warn_about_collision(first: _SizedElement, second: _SizedElement) -> None:
     """Warn if two coaxial neighbours run into each other away from the axis."""
     rear, front = first.element.surfaces[-1], second.element.surfaces[0]
@@ -334,18 +397,19 @@ def _warn_about_collision(first: _SizedElement, second: _SizedElement) -> None:
     axis = rear_rotation[:, 2]
     offset = front_position - rear_position
     if (
-        np.linalg.norm(front_rotation[:, 2] - axis) > _ALIGNMENT
-        or np.linalg.norm(np.cross(axis, offset)) > _ALIGNMENT
+        np.linalg.norm(front_rotation[:, 2] - axis) > _TILT
+        or np.linalg.norm(np.cross(axis, offset)) > _OFFSET
     ):
         return
     r = np.linspace(0.0, min(first.rim, second.rim), 257)
     distance = float(offset @ axis)
+    direction = distance or first.vertices[-1] - first.vertices[0]
     gap = (
         distance
         + outline(front, second.edges[0], r, second.chamfers[0])
         - outline(rear, first.edges[-1], r, first.chamfers[-1])
     )
-    if np.min(gap * np.sign(distance)) < -_ALIGNMENT:
+    if np.min(gap * np.sign(direction)) < -_OFFSET:
         warnings.warn(
             f"lens_{first.index} and lens_{second.index} overlap near their edges in "
             "the STEP model. Set apertures or pass smaller diameters.",
@@ -355,8 +419,11 @@ def _warn_about_collision(first: _SizedElement, second: _SizedElement) -> None:
 
 def _material_name(material: BaseMaterial) -> str:
     """Return the glass name. A glass known by its index only starts with "n="."""
+    while isinstance(material, MaterialAtConditions | OffsetMaterial):
+        material = material.material
     name = material.display_name
-    return f"n={name}" if name[:1].isdigit() else name
+    by_index = isinstance(material, IdealMaterial | AbbeMaterial | AbbeMaterialE)
+    return f"n={name}" if by_index else name
 
 
 def _material_description(material: BaseMaterial) -> str:
@@ -418,13 +485,13 @@ def _build_lens(sized: _SizedElement) -> Lens:
     return Lens(name, pieces)
 
 
-def _with_part_names(lenses: list[Lens]) -> list[Lens]:
+def _with_part_names(lenses: list[Lens], system: str) -> list[Lens]:
     """Return *lenses* with the names from the user where there are any.
 
     CAD programs may merge parts of the same name, so a name that is already in
-    use gets the name by position as well.
+    use, also by the assembly *system*, gets the name by position as well.
     """
-    taken: Counter[str | None] = Counter()
+    taken: Counter[str | None] = Counter({system, *_RESERVED_NAMES})
     for lens in lenses:
         names = {lens.name, *(piece.name for piece in lens.pieces)}
         taken.update([*names, *(piece.glass_name for piece in lens.pieces)])
@@ -470,6 +537,7 @@ def optic_lenses(
     elements: Sequence[int] | None,
     diameters: Mapping[int, float] | None,
     chamfers: Mapping[int, float] | float | None,
+    system: str,
 ) -> list[Lens]:
     """Return the lenses of *optic* as solids.
 
@@ -479,6 +547,7 @@ def optic_lenses(
         diameters: Mechanical diameter in mm by element index.
         chamfers: Chamfer width in mm by surface index, one width for all outer
             surfaces, or None for the default.
+        system: Name of the assembly, which no part may have.
     """
     found = identify_elements(optic)
     if not found:
@@ -499,7 +568,8 @@ def optic_lenses(
         _size_element(optic, found[index], index, diameters.get(index), widths)
         for index in chosen
     ]
+    sized = _without_repeats(sized)
     for first, second in zip(sized, sized[1:], strict=False):
         if second.index == first.index + 1:
             _warn_about_collision(first, second)
-    return _with_part_names([_build_lens(item) for item in sized])
+    return _with_part_names([_build_lens(item) for item in sized], system)

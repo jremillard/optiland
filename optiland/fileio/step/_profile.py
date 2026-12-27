@@ -9,6 +9,7 @@ choice is made from the sag itself, so a new geometry type needs no entry here.
 from __future__ import annotations
 
 import math
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -18,6 +19,8 @@ from scipy.interpolate import make_interp_spline
 import optiland.backend as be
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from numpy.typing import NDArray
 
     from optiland.geometries.base import BaseGeometry
@@ -66,11 +69,24 @@ class SplineProfile:
 Profile = PlaneProfile | SphereProfile | SplineProfile
 
 
+@contextmanager
+def _double_precision() -> Iterator[None]:
+    """Compute in float64. The limits here are far below what float32 resolves."""
+    if be.get_backend() != "torch" or be.get_precision() == 64:
+        yield
+        return
+    be.set_precision("float64")
+    try:
+        yield
+    finally:
+        be.set_precision("float32")
+
+
 def sag_at(
     geometry: BaseGeometry, r: NDArray[np.floating], azimuth: float = 0.0
 ) -> NDArray[np.floating]:
     """Return the sag at radial heights *r*, NaN where the surface is undefined."""
-    with np.errstate(invalid="ignore", divide="ignore"):
+    with np.errstate(invalid="ignore", divide="ignore"), _double_precision():
         x = be.array(r * math.cos(azimuth))
         y = be.array(r * math.sin(azimuth))
         sag = be.to_numpy(geometry.sag(x, y))
@@ -79,7 +95,8 @@ def sag_at(
 
 def is_rotationally_symmetric(geometry: BaseGeometry, semi_diameter: float) -> bool:
     """Whether the sag depends only on the radial height within *semi_diameter*."""
-    r = np.linspace(0.0, semi_diameter, _SAMPLES)
+    # Stay just inside: at the full radius of a sphere, rounding can miss it.
+    r = np.linspace(0.0, semi_diameter * (1.0 - 1e-9), _SAMPLES)
     sags = np.array([sag_at(geometry, r, azimuth) for azimuth in _AZIMUTHS])
     return bool(np.all(np.ptp(sags, axis=0) <= _EXACT))
 
