@@ -110,9 +110,11 @@ class CodeVDataParser:
             "ADE": self._read_ade,
             "BDE": self._read_bde,
             "CDE": self._read_cde,
-            "DAR": lambda t: None,
-            "BEN": lambda t: None,
-            "REV": lambda t: None,
+            "DAR": self._read_decenter_type,
+            "BEN": self._read_decenter_type,
+            "REV": self._read_decenter_type,
+            "RET": self._read_decenter_type,
+            "GLB": self._read_decenter_type,
             "CIR": self._read_cir,
             "REX": lambda t: None,
             "REY": lambda t: None,
@@ -420,6 +422,9 @@ class CodeVDataParser:
 
     def _read_cde(self, tokens: list[str]) -> None:
         self._current_surf_data["cde"] = float(tokens[1])
+
+    def _read_decenter_type(self, tokens: list[str]) -> None:
+        self._current_surf_data["decenter_type"] = tokens[0].upper()
 
     def _read_paraxial(self, tokens: list[str]) -> None:
         self._current_surf_data["mfl"] = float(tokens[1])

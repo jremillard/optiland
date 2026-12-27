@@ -13,6 +13,7 @@ from typing import Any
 import optiland.backend as be
 from optiland.fileio.base import BaseOpticReader
 from optiland.fileio.codev.model import CodeVDataModel
+from optiland.fileio.codev.reader._decenters import surface_poses
 from optiland.fileio.codev.reader.parser import CodeVDataParser
 from optiland.optic import Optic
 
@@ -91,9 +92,9 @@ class CodeVToOpticConverter(BaseOpticReader):
         (SI) — are added sequentially. The Optiland surface factory
         automatically creates an ObjectSurface for index 0.
 
-        CODE V XDE/YDE/ADE/BDE/CDE modifiers are mapped directly to the
-        ``dx``/``dy``/``rx``/``ry``/``rz`` surface parameters so that
-        thickness-based sequential propagation is preserved.
+        A lens without decenters is placed by its thicknesses. With a CODE V
+        decenter or tilt, which also moves the surfaces after it, every surface
+        is placed at its absolute position and orientation.
         """
         surfaces = self.data.get("surfaces", {})
         sto_index = self.data.get("sto_surface_index")
@@ -128,6 +129,7 @@ class CodeVToOpticConverter(BaseOpticReader):
             if sto_index is not None:
                 sto_index += 1  # shift by 1 for the inserted object surface
 
+        poses = surface_poses([surfaces[idx] for idx in sorted_keys])
         has_stop = any(sd.get("is_stop", False) for sd in surfaces.values())
 
         for surf_idx, idx in enumerate(sorted_keys):
@@ -142,16 +144,18 @@ class CodeVToOpticConverter(BaseOpticReader):
                 surf = dict(surf)
                 surf["is_stop"] = True
             surface_params = self._build_surface_params(surf, surf_idx)
-            self.optic.surfaces.add(**surface_params)
+            if poses is None:
+                self.optic.surfaces.add(**surface_params)
+                continue
+            # "thickness" and an absolute "z" exclude each other in add().
+            thickness = surface_params.pop("thickness")
+            self.optic.surfaces.add(**surface_params, **poses[surf_idx])
+            self.optic.surfaces[surf_idx].thickness = thickness
 
     def _build_surface_params(
         self, surf: dict[str, Any], surf_idx: int
     ) -> dict[str, Any]:
         """Build the kwargs dict for ``optic.surfaces.add()``.
-
-        CODE V XDE/YDE/ZDE/ADE/BDE/CDE modifiers are mapped to Optiland's
-        ``dx``/``dy``/``rx``/``ry``/``rz`` surface parameters so that the
-        sequential propagation thickness is preserved.
 
         Args:
             surf: Raw surface dict from the parser.
@@ -200,19 +204,6 @@ class CodeVToOpticConverter(BaseOpticReader):
 
         if surf.get("aperture") is not None:
             params["aperture"] = surf["aperture"]
-
-        # Map CODE V surface decenters/tilts to Optiland surface parameters.
-        xde = float(surf.get("xde", 0.0))
-        yde = float(surf.get("yde", 0.0))
-        ade_deg = float(surf.get("ade", 0.0))
-        bde_deg = float(surf.get("bde", 0.0))
-        cde_deg = float(surf.get("cde", 0.0))
-        if xde or yde or ade_deg or bde_deg or cde_deg:
-            params["dx"] = xde
-            params["dy"] = yde
-            params["rx"] = float(be.deg2rad(ade_deg))
-            params["ry"] = float(be.deg2rad(bde_deg))
-            params["rz"] = float(be.deg2rad(cde_deg))
 
         return params
 

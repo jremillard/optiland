@@ -6,8 +6,10 @@ and the load_codev_file public entry point.
 
 from __future__ import annotations
 
+import math
 import os
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
@@ -537,3 +539,120 @@ class TestLoadCodeVFile:
     def test_nonexistent_file_raises(self):
         with pytest.raises(FileNotFoundError):
             load_codev_file("nonexistent.seq")
+
+
+# ---------------------------------------------------------------------------
+# Decenters and tilts
+# ---------------------------------------------------------------------------
+
+
+def _load_plates(tmp_path, first: str, second_thickness: float = 20.0, glass: str = ""):
+    """Load a stop, a surface 10 mm behind it with modifiers, and two planes."""
+    lines = ["RDM Y", "EPD 2", "WL 550", "REF 1", "YAN 0", "SO 0 1e13", "S 0 10", "STO"]
+    lines += [f"S 0 {second_thickness} {glass}", first, "S 0 30", "SI 0 0", "GO"]
+    path = tmp_path / "plates.seq"
+    path.write_text("\n".join(lines))
+    return load_codev_file(str(path))
+
+
+def _vertex_and_axes(optic, index: int):
+    position, rotation = optic.surfaces[index].geometry.cs.get_effective_transform()
+    return be.to_numpy(position).ravel(), be.to_numpy(rotation)
+
+
+class TestCodeVDecenters:
+    """A decenter moves the axes of its surface and of all later surfaces."""
+
+    def test_shift_carries_to_the_later_surfaces(self, set_test_backend, tmp_path):
+        optic = _load_plates(tmp_path, "XDE 1; YDE 2; ZDE 3")
+        assert_allclose(_vertex_and_axes(optic, 1)[0], [0, 0, 0])
+        assert_allclose(_vertex_and_axes(optic, 2)[0], [1, 2, 13])
+        assert_allclose(_vertex_and_axes(optic, 3)[0], [1, 2, 33])
+        assert_allclose(_vertex_and_axes(optic, 4)[0], [1, 2, 63])
+
+    def test_tilt_carries_to_the_later_surfaces(self, set_test_backend, tmp_path):
+        # A positive alpha turns the z axis towards +y.
+        s, c = math.sin(math.radians(30)), math.cos(math.radians(30))
+        optic = _load_plates(tmp_path, "YDE 1; ADE 30")
+        for index, vertex in {
+            2: [0, 1, 10],
+            3: [0, 1 + 20 * s, 10 + 20 * c],
+            4: [0, 1 + 50 * s, 10 + 50 * c],
+        }.items():
+            position, axes = _vertex_and_axes(optic, index)
+            assert_allclose(position, vertex, atol=1e-12)
+            assert_allclose(axes[:, 2], [0, s, c], atol=1e-12)
+        assert_allclose(optic.surfaces[2].thickness, 20)
+
+    def test_decenter_and_return_moves_one_surface(self, set_test_backend, tmp_path):
+        s, c = math.sin(math.radians(30)), math.cos(math.radians(30))
+        optic = _load_plates(tmp_path, "YDE 1; ADE 30; DAR")
+        position, axes = _vertex_and_axes(optic, 2)
+        assert_allclose(position, [0, 1, 10])
+        assert_allclose(axes[:, 2], [0, s, c], atol=1e-12)
+        for index, z in ((3, 30), (4, 60)):
+            position, axes = _vertex_and_axes(optic, index)
+            assert_allclose(position, [0, 0, z], atol=1e-12)
+            assert_allclose(axes, np.eye(3), atol=1e-12)
+
+    @pytest.mark.parametrize(
+        "command, x_axis, y_axis, z_axis",
+        [
+            # alpha and beta are left-handed, gamma is right-handed
+            ("ADE 90", [1, 0, 0], [0, 0, -1], [0, 1, 0]),
+            ("BDE 90", [0, 0, 1], [0, 1, 0], [-1, 0, 0]),
+            ("CDE 90", [0, 1, 0], [-1, 0, 0], [0, 0, 1]),
+            # beta turns about the y axis that alpha has already turned
+            ("ADE 90; BDE 90", [0, 1, 0], [0, 0, -1], [-1, 0, 0]),
+            # gamma turns about the z axis that alpha has already turned
+            ("ADE 90; CDE 90", [0, 0, -1], [-1, 0, 0], [0, 1, 0]),
+        ],
+    )
+    def test_tilt_signs_and_order(
+        self, command, x_axis, y_axis, z_axis, set_test_backend, tmp_path
+    ):
+        _, axes = _vertex_and_axes(_load_plates(tmp_path, command), 2)
+        assert_allclose(axes, np.array([x_axis, y_axis, z_axis]).T, atol=1e-12)
+
+    @pytest.mark.parametrize("tilt", ["ADE 45", "ADE -30", "BDE 45", "BDE -20"])
+    def test_bend_follows_the_reflected_axis(self, tilt, set_test_backend, tmp_path):
+        optic = _load_plates(tmp_path, f"{tilt}; BEN", -20.0, "REFL")
+        rays = optic.trace_generic(0, 0, 0, 0, 0.55)
+        position, axes = _vertex_and_axes(optic, 3)
+        # The axial ray meets the next vertex, 20 mm away, at normal incidence.
+        hit = [be.to_numpy(getattr(optic.surfaces, k))[3, 0] for k in "xyz"]
+        assert_allclose(hit, position, atol=1e-9)
+        assert_allclose(np.linalg.norm(position - [0, 0, 10]), 20)
+        direction = [be.to_numpy(getattr(rays, k))[0] for k in "LMN"]
+        assert_allclose(np.abs(np.dot(direction, axes[:, 2])), 1.0)
+
+    @pytest.mark.parametrize("command", ["DAR", "BEN", "REV", "ADE 0; DAR"])
+    def test_zero_decenter_keeps_the_axial_layout(
+        self, command, set_test_backend, tmp_path
+    ):
+        optic = _load_plates(tmp_path, command)
+        assert_allclose(_vertex_and_axes(optic, 4)[0], [0, 0, 60])
+
+    def test_tilted_object_plane(self, set_test_backend, tmp_path):
+        lines = "EPD 2\nWL 550\nREF 1\nYOB 0\nSO 0 100\nADE 30\nDAR\nS 0 10\nSTO\nSI 0 0"
+        path = tmp_path / "object.seq"
+        path.write_text(lines)
+        optic = load_codev_file(str(path))
+        position, axes = _vertex_and_axes(optic, 0)
+        assert_allclose(position, [0, 0, -100])
+        assert_allclose(axes[:, 2], [0, 0.5, math.sqrt(0.75)], atol=1e-12)
+        assert_allclose(_vertex_and_axes(optic, 1)[1], np.eye(3), atol=1e-12)
+
+    @pytest.mark.parametrize(
+        "commands, glass, match",
+        [
+            ("ADE 5; REV", "", "REV"),
+            ("RET S1", "", "RET"),
+            ("ADE 5; GLB S1", "", "GLB"),
+            ("ADE 5; BEN", "", "only on a mirror"),
+            ("ADE 5; BDE 5; BEN", "REFL", "one axis"),
+        ],
+    )
+    def test_unsupported_decenter_is_refused(self, commands, glass, match, tmp_path):
+        with pytest.raises(NotImplementedError, match=match):
+            _load_plates(tmp_path, commands, glass=glass)
