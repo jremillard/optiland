@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from optiland import backend as be
-from optiland.materials import GradientMaterial
+from optiland.materials import GradientMaterial, IdealMaterial
 from optiland.propagation.grin import GRINPropagation
 
 from .utils import assert_allclose
@@ -71,3 +71,23 @@ def test_to_dict_stores_coefficients():
     assert data["type"] == "GradientMaterial"
     for key, value in COEFFICIENTS.items():
         assert np.isclose(data[key], value)
+
+
+def test_flipped_medium_is_measured_from_the_other_end(set_test_backend):
+    """``n'(x, y, z) = n(x, y, t - z)``, with the same integrator settings."""
+    material = GradientMaterial(
+        **COEFFICIENTS, propagation_model=GRINPropagation(step_size=0.05)
+    )
+    flipped = material.flipped(8.0)
+    x, y, z = be.array([0.0, 1.0, -2.0]), be.array([0.0, 0.5, 1.5]), be.array([0, 3, 8])
+    n, _, _, dn_dz = flipped.index_and_gradient(x, y, z, 0.55)
+    assert_allclose(n, _expected_index(x, y, 8.0 - z))
+    assert_allclose(dn_dz, -material.index_and_gradient(x, y, 8.0 - z, 0.55)[3])
+    assert flipped.propagation_model.step_size == 0.05
+
+
+def test_medium_without_axial_gradient_is_its_own_flip():
+    material = GradientMaterial(n0=1.6, nr2=-0.02)
+    assert material.flipped(8.0) is material
+    glass = IdealMaterial(1.5)
+    assert glass.flipped(8.0) is glass

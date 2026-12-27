@@ -134,6 +134,35 @@ class GradientMaterial(BaseMaterial):
             return value + be.zeros_like(be.array(wavelength))
         return value
 
+    def flipped(self, thickness: ScalarOrArray) -> GradientMaterial:
+        """Returns the medium with the axial gradient running the other way.
+
+        The law is expanded about the far vertex: with ``z`` replaced by
+        ``thickness - z`` it stays a cubic with other coefficients. The radial
+        terms do not change.
+
+        Args:
+            thickness: Distance in mm along z between the vertices of the two
+                surfaces that bound the medium.
+
+        Returns:
+            A new material, or this one if the index does not depend on ``z``.
+        """
+        axial = (self.nz1, self.nz2, self.nz3)
+        if all(not self._requires_grad(c) and c == 0 for c in axial):
+            return self
+        t = thickness
+        return type(self)(
+            n0=self.n0 + t * (self.nz1 + t * (self.nz2 + t * self.nz3)),
+            nr2=self.nr2,
+            nr4=self.nr4,
+            nr6=self.nr6,
+            nz1=-(self.nz1 + t * (2 * self.nz2 + 3 * t * self.nz3)),
+            nz2=self.nz2 + 3 * t * self.nz3,
+            nz3=-self.nz3,
+            propagation_model=self.propagation_model,
+        )
+
     def to_dict(self) -> dict:
         """Returns a dictionary representation of the material.
 
