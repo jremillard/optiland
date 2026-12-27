@@ -422,6 +422,10 @@ class OpticUpdater:
             if surface.aperture is not None:
                 surface.aperture.scale(scale_factor)
 
+        # The next update() applies these, so their lengths must match
+        self.optic.pickups.scale_lengths(scale_factor)
+        self.optic.solves.scale_lengths(scale_factor)
+
     def update_paraxial(self):
         """Update the semi-aperture of all surfaces based on paraxial marginal
         and chief ray heights. Also updates normalization radii for relevant
