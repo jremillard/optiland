@@ -291,13 +291,13 @@ class DefaultMeritBlock(ResidualBlock):
             center = chief.x[0], chief.y[0], chief.z[0]
         else:
             center = tuple(_weighted_mean(v, live) for v in (rays.x, rays.y, rays.z))
+        n_image = strategy.image_index(request.wavelength)
         geometry = chief_reference_sphere(
             center,
             tuple(be.ravel(p)[0] for p in strategy.exit_pupil_point),
             chief.opd[0],
-            strategy.n_image,
+            n_image,
         )
-        n_image = strategy.n_image
         path = rays.opd - geometry._relative_path_length(rays, n_image)
         path = strategy._restore_launch_phase(rays, path, request.wavelength, chief)
         if self.reference == "chief":
