@@ -20,6 +20,7 @@ Kramer Harrison, 2025
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 
 import optiland.backend as be
 from optiland.coordinate_system import transform
@@ -28,6 +29,7 @@ from optiland.psf.base import BasePSF
 from optiland.psf.huygens_fresnel_strategies import (
     NumbaSummation,
     TorchSummation,
+    _huygens_sum,
     _require_sphere,
 )
 from optiland.wavefront import Wavefront
@@ -423,21 +425,14 @@ class ScalarHuygensPSF(BasePSF):
             )
             data = _require_sphere(wf.get_data((0, 0), wavelength_um))
 
-        pupil_opd_ideal = be.zeros_like(data.opd)  # ideal case has no OPD
-        image_x, image_y, image_z = image_vertex_grid(self.optic)
+        data = replace(data, opd=be.zeros_like(data.opd))  # ideal case has no OPD
 
-        psf_max = self._summation_strategy.compute(
-            image_x,
-            image_y,
-            image_z,
-            data.pupil_x,
-            data.pupil_y,
-            data.pupil_z,
+        psf_max = _huygens_sum(
+            self._summation_strategy,
+            data,
+            image_vertex_grid(self.optic),
             be.ones_like(data.intensity),
-            pupil_opd_ideal,
             self._medium_wavelength_mm(wavelength_um),
-            data.radius,
-            data.reference_center,
         )
 
         return psf_max[0, 0]  # Normalize by the peak of the ideal PSF
@@ -464,18 +459,12 @@ class ScalarHuygensPSF(BasePSF):
             be.ndarray: The unnormalized 2D intensity.
         """
         data = self.get_data(self.fields[0], wavelength_um)
-        wavelength_mm = self._medium_wavelength_mm(wavelength_um)
-        return self._summation_strategy.compute(
-            *image,
-            data.pupil_x,
-            data.pupil_y,
-            data.pupil_z,
+        return _huygens_sum(
+            self._summation_strategy,
+            data,
+            image,
             be.sqrt(data.intensity),
-            # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
-            data.opd * wavelength_mm,
-            wavelength_mm,
-            data.radius,
-            data.reference_center,
+            self._medium_wavelength_mm(wavelength_um),
         )
 
     def _get_psf_units(self, image):

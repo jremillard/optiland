@@ -24,6 +24,7 @@ import optiland.backend as be
 from optiland.backend._torch import loaded_torch
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray
     from optiland.wavefront.wavefront_data import WavefrontData
 
 
@@ -39,8 +40,56 @@ def _require_sphere(data: WavefrontData) -> WavefrontData:
     return data
 
 
+def _huygens_sum(
+    summation: HuygensFresnelSummation,
+    data: WavefrontData,
+    image: tuple[BEArray, BEArray, BEArray],
+    amplitude: BEArray,
+    wavelength: float,
+) -> BEArray:
+    """Sum the samples of a wavefront at the image points.
+
+    With the exit pupil at infinity, the OPD belongs to a sphere of infinite
+    radius. Each sample is then a plane wave along its ray, and not a point source
+    on the finite sphere that holds the pupil coordinates.
+
+    Args:
+        summation: The summation strategy of the backend.
+        data: The wavefront.
+        image: 2D arrays of the global x, y and z coordinates of the image points.
+        amplitude: 1D array of the amplitudes, one for each sample.
+        wavelength: Wavelength in the image medium in mm.
+
+    Returns:
+        2D array of the squared magnitude of the field.
+    """
+    # waves to mm in the image medium, so the pupil phase stays 2*pi*opd
+    opd = data.opd * wavelength
+    if data.ray_directions is not None:
+        center = data.reference_center
+        offsets = tuple(axis - c for axis, c in zip(image, center, strict=True))
+        psf = summation.compute_plane_waves(
+            offsets, data.ray_directions, amplitude, opd, wavelength
+        )
+        # The factor 1 / R of the spherical waves, which PSFSpectrum expects.
+        return psf / data.radius**2
+    return summation.compute(
+        *image,
+        data.pupil_x,
+        data.pupil_y,
+        data.pupil_z,
+        amplitude,
+        opd,
+        wavelength,
+        data.radius,
+        data.reference_center,
+    )
+
+
 class HuygensFresnelSummation(ABC):
     """Abstract base class for Huygens-Fresnel summation strategies."""
+
+    batch_size = 1024
 
     @abstractmethod
     def compute(
@@ -74,9 +123,70 @@ class HuygensFresnelSummation(ABC):
         """
         pass  # pragma: no cover
 
+    def compute_plane_waves(
+        self,
+        offsets: tuple[BEArray, BEArray, BEArray],
+        directions: tuple[BEArray, BEArray, BEArray],
+        amplitude: BEArray,
+        opd: BEArray,
+        wavelength: float,
+    ) -> BEArray:
+        """Compute the squared sum of plane waves, for an exit pupil at infinity.
+
+        This is the limit of :meth:`compute` for an infinite radius ``Rp``,
+        without the common factor ``exp(i * k * Rp) / Rp``.
+
+        Args:
+            offsets: 2D arrays of the x, y and z distances of the image points
+                from the center of the reference sphere, in mm.
+            directions: 1D arrays of the direction cosines L, M and N.
+            amplitude: 1D array of the amplitudes, real or complex.
+            opd: 1D array of the optical path differences in mm.
+            wavelength: Wavelength of the light in mm.
+
+        Returns:
+            2D array of the squared magnitude of the field.
+        """
+        k = 2.0 * np.pi / wavelength
+        x, y, z = (be.reshape(axis, (-1, 1)) for axis in offsets)
+        L, M, N = (be.reshape(axis, (1, -1)) for axis in directions)
+        amplitude, opd = be.reshape(amplitude, (1, -1)), be.reshape(opd, (1, -1))
+        intensity = []
+        for i in range(0, x.shape[0], self.batch_size):
+            part = slice(i, i + self.batch_size)
+            phase = k * (x[part] * L + y[part] * M + z[part] * N - opd)
+            field = be.sum(amplitude * be.exp(1j * phase), axis=1)
+            intensity.append(be.abs(field) ** 2)
+        return be.reshape(be.concatenate(intensity), offsets[0].shape)
+
 
 class NumbaSummation(HuygensFresnelSummation):
     """Huygens-Fresnel summation using Numba for NumPy arrays."""
+
+    def compute_plane_waves(self, offsets, directions, amplitude, opd, wavelength):
+        """
+        Compute the squared sum of plane waves with a Numba-jitted loop.
+        """
+        k = 2.0 * np.pi / wavelength
+        return self._plane_wave_summation(offsets, directions, amplitude, k * opd, k)
+
+    @staticmethod
+    @njit(parallel=True, fastmath=True, cache=True)
+    def _plane_wave_summation(
+        offsets, directions, amplitude, phase, k
+    ):  # pragma: no cover
+        """The jitted loop of ``compute_plane_waves``, with phase = k * opd."""
+        x, y, z = offsets
+        L, M, N = directions
+        psf = np.zeros(x.shape)
+        for ix in prange(x.shape[0]):
+            for iy in range(x.shape[1]):
+                total = 0.0 + 0.0j
+                for j in range(L.shape[0]):
+                    path = x[ix, iy] * L[j] + y[ix, iy] * M[j] + z[ix, iy] * N[j]
+                    total += amplitude[j] * np.exp(1j * (k * path - phase[j]))
+                psf[ix, iy] = abs(total) ** 2
+        return psf
 
     def compute(
         self,

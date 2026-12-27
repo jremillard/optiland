@@ -26,6 +26,12 @@ class WavefrontData(Generic[BEArrayT]):
         radius (float): Radius of curvature of the exit pupil reference sphere.
         reference_center (tuple[float, float, float] | None): Global coordinates of
             the exit-pupil reference sphere center. ``None`` for planar references.
+        ray_directions (tuple[be.ndarray, be.ndarray, be.ndarray] | None): The
+            direction cosines (L, M, N) of the rays in image space, if the
+            exit pupil is at infinity. ``opd`` then belongs to a reference
+            sphere of infinite radius, and ``radius`` and the pupil coordinates
+            to a finite sphere that only places the samples. ``None`` for every
+            other reference.
         E_exits (list[be.ndarray] | None): A list of 3D electric field vectors at
             the exit pupil, representing incoherent polarization states.
             Includes launch power and scalar loss in the amplitudes. Vectorial
@@ -44,3 +50,4 @@ class WavefrontData(Generic[BEArrayT]):
     prt_matrix: BEArrayT | None = None
     E_exits: list[BEArrayT] | None = None
     reference_center: tuple[float, float, float] | None = None
+    ray_directions: tuple[BEArrayT, BEArrayT, BEArrayT] | None = None
