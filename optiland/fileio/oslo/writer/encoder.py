@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from optiland.fileio.common import (
     FIELD_CLASS_TO_TYPE,
     validate_material_propagation,
+    warn_apodization,
 )
 from optiland.fileio.oslo.model import OsloDataModel
 from optiland.fileio.oslo.validation import validate_object_na
@@ -81,6 +82,7 @@ class OpticToOsloEncoder:
         self.data_model.settings["telecentric"] = self.optic.obj_space_telecentric
 
         self._encode_aperture()
+        warn_apodization(self.optic, ".len", stacklevel=2)
         self._encode_fields()
         self._encode_wavelengths()
         self._encode_surfaces()  # surfaces must be configured before EFL is valid

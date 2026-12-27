@@ -14,6 +14,7 @@ import warnings
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
+from optiland.apodization import UniformApodization
 from optiland.materials.base import BaseMaterial
 from optiland.materials.ideal import IdealMaterial
 from optiland.propagation.homogeneous import HomogeneousPropagation
@@ -124,6 +125,26 @@ def compute_abbe_number(
         v_d = fallback_vd
 
     return n_d, v_d
+
+
+def warn_apodization(optic: Optic, file_kind: str, stacklevel: int = 3) -> None:
+    """Warn that the pupil apodization is not written, so the pupil is uniform.
+
+    Args:
+        optic: The optic being exported.
+        file_kind: File extension of the target format (e.g. ``".zmx"``).
+        stacklevel: Stack level passed to ``warnings.warn``; counted from
+            the function that calls this helper plus one.
+    """
+    apodization = optic.apodization
+    if apodization is None or isinstance(apodization, UniformApodization):
+        return
+    warnings.warn(
+        f"The pupil apodization ({type(apodization).__name__}) is not written to "
+        f"the {file_kind} file; the exported lens has a uniform pupil.",
+        UserWarning,
+        stacklevel=stacklevel + 1,
+    )
 
 
 def warn_pickups_solves(optic: Optic, file_kind: str, stacklevel: int = 3) -> None:

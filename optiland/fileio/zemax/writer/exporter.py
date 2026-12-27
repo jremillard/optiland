@@ -28,6 +28,7 @@ def save_zemax_file(optic: Optic, filepath: str) -> None:
 
     - Glasses with no Zemax catalog entry (written as MODEL glass).
     - Pickups or solves that cannot be represented (resolved values exported).
+    - A pupil apodization that is not Gaussian (a uniform pupil is exported).
 
     Args:
         optic: The optic to export.
