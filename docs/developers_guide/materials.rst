@@ -286,7 +286,8 @@ A spatial material is another ``BaseMaterial`` implementation.
 position as ``n(wavelength, x=, y=, z=)`` and returns its reference index
 ``n0`` without a position, for callers that only need to know the space is
 glass. It does not opt in to the cache. Medium coordinates are the local frame
-of the surface where the medium starts. A future dispersive spatial law can
+of the surface where the medium starts; a mirror inside the medium does not
+start a new one. A future dispersive spatial law can
 compose an existing material as its homogeneous spectral background.
 
 ``GRINPropagation`` traces any material that provides
