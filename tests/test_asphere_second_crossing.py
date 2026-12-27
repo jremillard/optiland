@@ -87,15 +87,19 @@ def test_mirror_image_has_the_same_distances(set_test_backend):
     assert_allclose(mirrored.distance(_rays(reverse=True)), expected)
 
 
-def test_ray_that_starts_on_the_far_side_keeps_its_crossing(set_test_backend):
-    # Between the two crossings the ray is past the surface, and it can only
-    # come out of it.
+@pytest.mark.parametrize("r_min, sign", [(None, -1), (3.6, 1)])
+def test_ray_that_starts_between_the_crossings(set_test_backend, r_min, sign):
+    # The ray is past the surface and its vertex, as from a stop inside a lens, so
+    # it went in at the crossing behind. Only an aperture around the other crossing,
+    # as of a mirror, says that it comes out there.
     rays = _rays(np.array([2.3]))
     first, second = _crossings(2.3)
     middle = (first + second) / 2
     rays.y = rays.y + middle * rays.M
     rays.z = rays.z + middle * rays.N
-    assert_allclose(_asphere().distance(rays), [(second - first) / 2], atol=2e-4)
+    aperture = None if r_min is None else RadialAperture(r_max=5.0, r_min=r_min)
+    distance = _asphere().distance(rays, aperture=aperture)
+    assert_allclose(distance, [sign * (second - first) / 2], atol=2e-4)
 
 
 @pytest.mark.parametrize("bounds, index", [((0.0, 5.0), 0), ((3.5, 5.0), 1)])

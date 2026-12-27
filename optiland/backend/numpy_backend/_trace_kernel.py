@@ -107,7 +107,7 @@ conic and refines it with the Newton-Raphson iteration of
 the asphere and the products i * C_i, the coefficients of d(sag)/d(r**2),
 for Horner's method. The rows of other surfaces are zero. ``seed_stats``
 has one row per surface, with the columns SEED_NAN and SEED_MAX (see
-``_add_seeds``), and FAR_SIDE (see ``_mark_far_side``).
+``_add_seeds``), and WRONG_CROSSING (see ``_crossing_check``).
 
 ``ray_values`` has one row per material value that differs from ray to ray,
 for example the refractive index of a glass in a bundle of several
@@ -128,6 +128,7 @@ import numpy as np
 from numba import njit
 
 from optiland.backend._conic import _conic_candidates
+from optiland.backend.numpy_backend import _crossing_check
 from optiland.backend.numpy_backend._compiled_math import _sqrt
 from optiland.backend.numpy_backend.conic import (
     _FLOAT64_EPS,
@@ -192,7 +193,7 @@ FLOAT_COLUMNS = 33
 # Columns of ``seed_stats``.
 SEED_NAN = 0
 SEED_MAX = 1
-FAR_SIDE = 2
+WRONG_CROSSING = 2
 SEED_COLUMNS = 3
 
 # Rows of ``work``, the buffers of the Newton-Raphson iteration of a block.
@@ -774,35 +775,29 @@ def _asphere_normal(
 
 
 @njit(inline="always", error_model="numpy", cache=True)
-def _mark_far_side(
-    ray: tuple, work: np.ndarray, row: np.ndarray, aperture: int, m: int
-) -> bool:
-    """True if a ray needs ``_leave_far_side``, which only the generic trace has.
+def _keep_starts(
+    ray: tuple, work: np.ndarray, row: np.ndarray, asphere: tuple, m: int
+) -> None:
+    """Prepare ``any_wrong_crossing``, which runs after the rays have moved.
 
-    ``ray`` holds the position, direction, distance and normal buffers.
+    The rows _PX, _PY and _T_NEXT of ``work`` receive the start of each ray, and
+    _RESIDUAL receives F halfway. ``asphere`` is a row of ``coef`` and its length.
     """
-    (bx, by, bz), (bL, bM, bN), distance, (bnx, bny, bnz) = ray
-    count = 0
+    (bx, by, bz), (bL, bM, bN), distance = ray
+    x, y, z, halfway = work[_PX], work[_PY], work[_T_NEXT], work[_RESIDUAL]
+    px, py, sag = work[_DFDX], work[_DFDY], work[_SAG]
     for j in range(m):
-        slope = bnx[j] * bL[j] + bny[j] * bM[j] + bnz[j] * bN[j]
-        count += (slope * bN[j] > 0) & (distance[j] > 0)
-    if count == 0 or aperture == NO_APERTURE:
-        return count > 0
-    # leaves_conic, at the seeds that the aperture chose.
-    x, y, z, seed = work[_PX], work[_PY], work[_SAG], work[_T_NEXT]
+        x[j], y[j], z[j] = bx[j], by[j], bz[j]
+        t = _crossing_check.halfway_distance(
+            distance[j], (bx[j], by[j], bz[j], bL[j], bM[j], bN[j])
+        )
+        halfway[j] = bz[j] + t * bN[j]
+        px[j] = bx[j] + t * bL[j]
+        py[j] = by[j] + t * bM[j]
+    scratch, (coef, n_coef) = (work[_R2], work[_ROOT], work[_HORNER]), asphere
+    _asphere_sag((px, py), sag, scratch, row, coef, n_coef, m)
     for j in range(m):
-        t = distance[j]
-        x[j], y[j], z[j] = bx[j] - t * bL[j], by[j] - t * bM[j], bz[j] - t * bN[j]
-    _conic_distance_in_aperture((x, y, z), (bL, bM, bN), seed, row, aperture, m)
-    for j in range(m):
-        t = seed[j]
-        axial = row[ONE_PLUS_K] * (z[j] + t * bN[j]) - row[RADIUS]
-        along = (x[j] + t * bL[j]) * bL[j] + (y[j] + t * bM[j]) * bM[j] + axial * bN[j]
-        slope = bnx[j] * bL[j] + bny[j] * bM[j] + bnz[j] * bN[j]
-        far = slope * bN[j] > 0 and distance[j] > 0
-        if far and not along * row[RADIUS] * bN[j] > 0:
-            return True
-    return False
+        halfway[j] = sag[j] - halfway[j]
 
 
 @njit(inline="always", error_model="numpy", cache=True)
@@ -1048,6 +1043,7 @@ def _newton(
             break
         _step(position, direction, distance, work, flags, row, coef, dcoef, n_coef, m)
     _finish(distance, flags, m)
+    _keep_starts((position, direction, distance), work, row, (coef, n_coef), m)
 
 
 @njit(inline="always", error_model="numpy", cache=True)
@@ -1292,9 +1288,13 @@ def _trace_blocks(
                     # Also without coefficients: EvenAsphere.surface_normal never
                     # flips nz past the widest point, and _conic_normal does.
                     _asphere_normal(position, normal, work, row, dcoef[s], n_coef, m)
-                    ray = (position, direction, bdist, normal)
-                    if _mark_far_side(ray, work, row, aperture, m):
-                        seed_stats[s, FAR_SIDE] = 1.0
+                    starts = (work[_PX], work[_PY], work[_T_NEXT], work[_RESIDUAL])
+                    conic = (row[RADIUS], row[ONE_PLUS_K], row[RADIUS_SQUARED])
+                    shape = (conic, coef[s, :n_coef], row[TOL], ints[s, MAX_ITER])
+                    ray = (starts, direction, bdist, normal)
+                    clip = (aperture != NO_APERTURE, row[R_MAX_SQUARED : OFFSET_Y + 1])
+                    if _crossing_check.any_wrong_crossing(ray, shape, clip, m):
+                        seed_stats[s, WRONG_CROSSING] = 1.0
                 else:
                     _conic_normal(position, normal, row, m)
                 # RefractiveReflectiveModel.interact_real_rays.
@@ -1362,7 +1362,7 @@ def trace_plan(
         clipped: One row per aperture. Row CLIP_ROW of a surface receives
             True for each ray that its aperture clips.
         seed_stats: One row per surface, with the columns SEED_NAN,
-            SEED_MAX and FAR_SIDE. The kernel never resets the row of an even
+            SEED_MAX and WRONG_CROSSING. The kernel never resets the row of an even
             asphere, so it accumulates over the blocks and over calls. The
             caller fills the table with zeros. No rows without an asphere.
         rays_out: Receive x, y, z, L, M, N, i and opd after the last surface,

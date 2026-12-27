@@ -325,8 +325,9 @@ A trace with a plan has four steps:
    step, the propagation past the image surface (see below).
 2. Only if a surface is an even asphere: ``_floor_applies`` checks the
    tolerance of its Newton-Raphson iteration (see "Even aspheres" below).
-   If the generic code would raise the tolerance, or if a ray came out of
-   the surface instead of into it, ``trace_with_plan`` returns False.
+   If the generic code would raise the tolerance, or if a ray has another
+   crossing than the one that the kernel found, ``trace_with_plan`` returns
+   False.
 3. Only if a medium absorbs: the kernel writes the exponent
    ``-alpha * t * 1e3`` of each ray in each absorbing medium, with the
    absorption coefficient of the medium or of the ray, and the clip mask of
@@ -598,11 +599,15 @@ It is above ``tol`` only if a seed is above ``tol / (8 * eps)``: about
 Then ``trace_with_plan`` returns False and the generic trace runs, so such
 a trace pays for both traces.
 
-The same happens if a ray ends where it comes out of an asphere. The rim of a
-steep asphere can bend back into the rays, and the iteration can end at that
-second crossing. ``_mark_far_side`` finds these rays from the normal, and
-only the generic solve moves them back to where they went in
-(``optiland.geometries._earlier_crossing``).
+The same happens if the iteration missed the right crossing of a ray. A steep
+asphere can be far from its base conic, where the iteration starts, and a ray
+can cross it more than once. ``optiland.geometries._crossing_search`` states
+which crossing is the right one, and only the generic solve goes there. The
+kernel checks each ray at two points: the slope at its crossing, and the side of
+the surface halfway to it. That is one more evaluation of the sag, 3 to 8 percent
+of the time of a trace. Only for a ray that fails the check, or that has no
+crossing, ``_crossing_check`` looks along the ray as the generic solve does. A
+bundle with rays that miss the surface therefore stays in the kernel.
 
 Rules for compiled code
 ~~~~~~~~~~~~~~~~~~~~~~~

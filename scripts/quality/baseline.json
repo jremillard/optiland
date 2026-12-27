@@ -10,7 +10,7 @@
    "path": "optiland/backend/numpy_backend/_trace_kernel.py",
    "metric": "lines",
    "limit": 1494,
-   "reason": "_mark_far_side finds the rays that only the generic trace can move to an earlier crossing. It reads the columns of the plan and calls _conic_distance_in_aperture, so it cannot live in a module that the kernel imports."
+   "reason": "_keep_starts saves where the rays start, for the search of a wrong crossing in _crossing_check. It reads the columns of the plan and calls _asphere_sag, so it cannot live in a module that the kernel imports."
   },
   {
    "path": "optiland/geometries/base.py",

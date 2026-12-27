@@ -916,7 +916,7 @@ def _floor_applies(plan: _Plan, seed_stats: np.ndarray) -> bool:
     Args:
         plan: The plan of the trace.
         seed_stats: The seed summary that the kernel wrote, one row per
-            surface (columns SEED_NAN, SEED_MAX and FAR_SIDE).
+            surface (columns SEED_NAN, SEED_MAX and WRONG_CROSSING).
 
     Returns:
         True if the floor is above TOL for an asphere of the plan. The
@@ -1311,10 +1311,10 @@ def trace_with_plan(
     seed_stats = _run_kernel(trace_range, n, seed_rows, threads=threads)
     # The kernel iterated with the tolerance of each asphere. If the generic
     # solve raises a tolerance, the generic trace runs instead. It also runs if
-    # a ray came out of an asphere: only the generic solve looks for the
-    # crossing where it went in.
+    # a ray has another crossing with an asphere than the one that the iteration
+    # found: only the generic solve goes there.
     if plan.aspheres and (
-        np.any(seed_stats[:, kernel.FAR_SIDE]) or _floor_applies(plan, seed_stats)
+        _floor_applies(plan, seed_stats) or np.any(seed_stats[:, kernel.WRONG_CROSSING])
     ):
         return False
     if plan.absorbing:

@@ -35,12 +35,8 @@ import optiland.backend as be
 from optiland import _trace_probe
 from optiland.backend._torch import loaded_torch
 from optiland.coordinate_system import CoordinateSystem
+from optiland.geometries._crossing_search import Residual, right_crossing, suspects
 from optiland.geometries._derivatives import requires_grad_in, reverse_mode_only
-from optiland.geometries._earlier_crossing import (
-    Residual,
-    earlier_crossing,
-    leaves_conic,
-)
 from optiland.geometries.standard import StandardGeometry
 from optiland.utils import machine_eps
 
@@ -695,26 +691,25 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             final = (x, y, self._sag_and_terms(x, y)[1])
         return _residual_dt_from_slopes(*self._slopes_from_terms(*final), rays)
 
-    def _leave_far_side(self, result, rays, aperture):
-        """Move rays that came out of the surface back to where they went in.
-
-        See :mod:`optiland.geometries._earlier_crossing`. The compiled trace
-        leaves such rays to this method (``_mark_far_side`` in its kernel).
-        """
-        slope = self._residual_dt_at_roots(result, rays)[0]
-        far = be.logical_and(result.t > 0, slope * rays.N > 0)
-        if aperture is not None and bool(be.any(far)):
-            seed = super().distance(rays, aperture=aperture)
-            far = far & ~leaves_conic(seed, rays, self.radius, self.k)
-        if not bool(be.any(far)):
-            return result
-        subset = _RaySubset(*(getattr(rays, name)[far] for name in _RAY_FIELDS))
+    def _correct_crossings(self, result, rays, aperture):
+        """Correct the crossings by the rule of ``_crossing_search``."""
         tol = _effective_tolerance(self.tol, result.t)
         residual = Residual(self._surface_residual, self._surface_residual_dt, tol)
-        new = earlier_crossing(residual, result.t[far], subset, aperture)
-        t = _put(result.t, far, new)
+        slope = self._residual_dt_at_roots(result, rays)[0]
+        suspect = suspects(residual, result.t, slope, rays, self.max_iter)
+        if not bool(be.any(suspect)):
+            return result
+        subset = _RaySubset(*(getattr(rays, name)[suspect] for name in _RAY_FIELDS))
+        new, moved = right_crossing(residual, result.t[suspect], subset, aperture)
+        t = _put(result.t, suspect, new)
+        moved = _put(suspect, suspect, moved)
         return replace(
-            result, t=t, residual=self._surface_residual(t, rays), final=None
+            result,
+            t=t,
+            residual=be.where(moved, self._surface_residual(t, rays), result.residual),
+            converged=result.converged | moved,
+            reached=None if result.reached is None else result.reached | moved,
+            final=None,
         )
 
     def _iterate_with_sag_and_normal(self, t, rays, tol, budget=None):
@@ -1124,7 +1119,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
 
         with ctx:
             result = self._solve_distance_primal(rays, aperture=aperture)
-            result = self._leave_far_side(result, rays, aperture)
+            result = self._correct_crossings(result, rays, aperture)
             state = self._classify_final_roots(result, rays) if use_torch_diff else None
 
         if not use_torch_diff:
