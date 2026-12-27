@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 import optiland.backend as be
-from optiland.materials import AbbeMaterial, AbbeMaterialE
+from optiland.materials import AbbeMaterial, AbbeMaterialE, IdealMaterial
 from optiland.materials.base import BaseMaterial
 from optiland.optic import Optic
 from optiland.prescription.document import KeyValueBlock, TableBlock, TextBlock
@@ -92,6 +92,112 @@ class TestFirstOrderSection:
         section = FirstOrderSection().build(cooke_triplet)
         kv = section.blocks[0]
         assert len(kv.rows) == 14
+
+    @staticmethod
+    def _rows(lens):
+        return dict(FirstOrderSection().build(lens).blocks[0].rows)
+
+    @staticmethod
+    def _thick_lens(image_distance):
+        # Biconvex, R = 50 and -50, 20 mm of n = 1.5, in air
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        lens.surfaces.add(
+            index=1, radius=50, thickness=20, material=IdealMaterial(1.5), is_stop=True
+        )
+        lens.surfaces.add(index=2, radius=-50, thickness=image_distance)
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 5.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.wavelengths.add(0.55, is_primary=True)
+        return lens
+
+    @pytest.mark.parametrize("image_distance", [30.0, 325 / 7, 60.0])
+    def test_focal_lengths_are_measured_from_the_lens(
+        self, set_test_backend, monkeypatch, image_distance
+    ):
+        # The report cannot format tensors that track gradients.
+        if be.get_backend() == "torch":
+            monkeypatch.setattr(be.grad_mode, "requires_grad", False)
+        rows = self._rows(self._thick_lens(image_distance))
+        # Thick lens in air: f = 375/7, BFL = f (1 - (n - 1) t / (n R1)) = 325/7,
+        # wherever the image surface is. By symmetry FFL = -BFL.
+        assert_allclose(
+            float(rows["Effective Focal Length (EFL)"]), 375 / 7, atol=1e-3
+        )
+        assert_allclose(float(rows["Back Focal Length (BFL)"]), 325 / 7, atol=1e-3)
+        assert_allclose(float(rows["Front Focal Length (FFL)"]), -325 / 7, atol=1e-3)
+        # The principal planes keep their reference: P2 is 50/7 inside the lens
+        # from its last surface, given from the image surface.
+        assert_allclose(
+            float(rows["Back Principal Plane (P2)"]),
+            -50 / 7 - image_distance,
+            atol=1e-3,
+        )
+
+    def test_back_focal_length_of_a_patent_lens(self):
+        # US 8,355,215 B2, Example 1 (Table 1), which prints f = 8.46 and Bf = 4.2
+        # radius, distance to the next surface, (nd, Abbe number) or None for air
+        table_1 = [
+            (8.6572, 1.7900, (1.58913, 61.1)),
+            (3.9432, 1.6700, None),
+            (8.7006, 3.0300, (1.88300, 40.8)),
+            (-18.0073, 0.3700, None),
+            (np.inf, 0.7100, None),  # aperture stop
+            (-11.5705, 0.9500, (1.92286, 18.9)),
+            (17.0984, 0.4000, None),
+            (np.inf, 2.9000, (1.88300, 40.8)),
+            (-6.8482, 0.1500, None),
+            (22.9780, 3.1000, (1.88300, 40.8)),
+            (-11.7631, 1.0800, None),
+            (-7.1302, 0.8300, (1.92286, 18.9)),
+            (-50.0658, 4.1955, None),
+        ]
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        for i, (radius, distance, glass) in enumerate(table_1, start=1):
+            medium = {"material": AbbeMaterial(*glass)} if glass else {}
+            lens.surfaces.add(
+                index=i, radius=radius, thickness=distance, is_stop=i == 5, **medium
+            )
+        lens.surfaces.add(index=len(table_1) + 1)
+        lens.set_aperture("imageFNO", 1.8)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.wavelengths.add(0.5876, is_primary=True)
+        rows = self._rows(lens)
+        assert_allclose(float(rows["Effective Focal Length (EFL)"]), 8.46, atol=0.005)
+        assert_allclose(float(rows["Back Focal Length (BFL)"]), 4.2, atol=0.05)
+
+    def test_front_and_back_focal_length_differ_for_a_plano_convex_lens(self):
+        # f = 100, 10 mm thick, curved side first: F1 lies f before the curved
+        # surface, F2 lies f - t / n behind the flat one.
+        lens = self._thick_lens(80.0)
+        lens.updater.set_radius(np.inf, 2)
+        lens.updater.set_thickness(10.0, 1)
+        rows = self._rows(lens)
+        assert_allclose(float(rows["Front Focal Length (FFL)"]), -100.0, atol=1e-3)
+        assert_allclose(
+            float(rows["Back Focal Length (BFL)"]), 100.0 - 10 / 1.5, atol=1e-3
+        )
+
+    def test_back_focal_length_after_a_mirror_has_the_sign_of_the_travel(self):
+        # Concave mirror, R = -100: the focus is 50 mm before the mirror. The
+        # image surface is 20 mm in front of the focus.
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=np.inf)
+        lens.surfaces.add(
+            index=1, radius=-100, thickness=-30, material="mirror", is_stop=True
+        )
+        lens.surfaces.add(index=2)
+        lens.set_aperture("EPD", 5.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0.0)
+        lens.wavelengths.add(0.55, is_primary=True)
+        rows = self._rows(lens)
+        assert_allclose(float(rows["Back Focal Length (BFL)"]), -50.0, atol=1e-3)
+        assert_allclose(float(rows["Effective Focal Length (EFL)"]), -50.0, atol=1e-3)
 
 
 class TestSurfaceGeometryTableSection:
