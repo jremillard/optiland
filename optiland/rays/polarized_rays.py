@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 import optiland.backend as be
 from optiland.rays.polarization_state import PolarizationState
 from optiland.rays.real_rays import RealRays
+from optiland.utils import machine_eps
 
 if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
@@ -225,13 +226,18 @@ class PolarizedRays(RealRays):
 
     @staticmethod
     def get_local_basis(
-        k0: be.ndarray, k1: be.ndarray
+        k0: be.ndarray, k1: be.ndarray, normal: be.ndarray | None = None
     ) -> tuple[be.ndarray, be.ndarray, be.ndarray, be.ndarray]:
         """Get the local s, p0, p1 vectors and transforming matrices.
 
         Args:
             k0: (N, 3) array of pre-interaction ray directions.
             k1: (N, 3) array of post-interaction ray directions.
+            normal: (N, 3) array of surface normals. A ray that is not bent, as
+                between media of equal index, does not define the plane of
+                incidence by itself; with the normal, s is perpendicular to that
+                plane for such a ray too. Without it, s of an unbent ray is an
+                arbitrary direction normal to the ray.
 
         Returns:
             tuple: (s, p0, p1, o_in, o_out) where s, p0, p1 are (N, 3) vectors
@@ -241,8 +247,19 @@ class PolarizedRays(RealRays):
         s = be.cross(k0, k1)
         mag = be.linalg.norm(s, axis=1)
 
-        # handle case when mag = 0 (i.e., k0 parallel to k1)
-        mask = mag == 0
+        # Below this the difference between k0 and k1 is mostly round-off, and so
+        # is the direction of their cross product.
+        tolerance = machine_eps(k0) ** 0.5
+
+        if normal is not None:
+            # k1 = a k0 + b n, so k0 x k1 = b (k0 x n) has the direction of k0 x n.
+            s_normal = be.cross(k0, normal)
+            unbent = mag < tolerance * be.linalg.norm(s_normal, axis=1)
+            s = be.where(be.unsqueeze_last(unbent), s_normal, s)
+            mag = be.linalg.norm(s, axis=1)
+
+        # handle case when k0 is parallel to k1 and no plane is known
+        mask = mag < tolerance
         if be.any(mask):
             x = be.broadcast_to(be.array([1.0, 0.0, 0.0]), k0[mask].shape)
             p_fallback = be.cross(k0[mask], x)
@@ -268,20 +285,30 @@ class PolarizedRays(RealRays):
 
         return s, p0, p1, o_in, o_out
 
-    def update(self, jones_matrix: be.ndarray = None):
+    def update(
+        self,
+        jones_matrix: BEArray | None = None,
+        normal: tuple[BEArray, BEArray, BEArray] | None = None,
+    ):
         """Update polarization matrices after interaction with surface.
 
         Args:
             jones_matrix (be.ndarray, optional): Jones matrix representing the
                 interaction with the surface. If not provided, the
                 polarization matrix is computed assuming an identity matrix.
+            normal (tuple, optional): The x, y and z components of the surface
+                normals. Pass them when the Jones matrix refers to the plane of
+                incidence; see ``get_local_basis``.
 
         """
         # merge k-vector components into matrix for speed
         k0 = be.stack([self.L0, self.M0, self.N0]).T
         k1 = be.stack([self.L, self.M, self.N]).T
 
-        s, p0, p1, o_in, o_out = self.get_local_basis(k0, k1)
+        if normal is not None:
+            normal = be.stack([n * be.ones_like(self.L) for n in normal]).T
+
+        s, p0, p1, o_in, o_out = self.get_local_basis(k0, k1, normal)
 
         # compute polarization matrix for surface
         if jones_matrix is None:
