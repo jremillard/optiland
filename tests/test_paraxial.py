@@ -1517,6 +1517,78 @@ def test_f2_range_respects_wavelength(set_test_backend):
     assert blue < red
 
 
+def _lens_into(gap_medium, gap, image_medium=None):
+    """A biconvex lens in air in front of a medium, with the image after ``gap``."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, radius=80, thickness=5, material=IdealMaterial(1.5), is_stop=True
+    )
+    lens.surfaces.add(index=2, radius=-70, thickness=gap, material=gap_medium)
+    if image_medium is None:
+        lens.surfaces.add(index=3)
+    else:
+        lens.surfaces.add(index=3, material=image_medium)
+    lens.set_aperture("EPD", 5)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def _back_focal_distance(n):
+    """From the last vertex to the focal point in index n, surface by surface."""
+    y, nu = 1.0, 0.0
+    nu -= y * (1.5 - 1.0) / 80
+    y += 5 * nu / 1.5
+    nu -= y * (n - 1.5) / -70
+    return -y * n / nu
+
+
+WATER = 1.33
+
+
+@pytest.mark.filterwarnings("error::UserWarning")
+@pytest.mark.parametrize("gap", [30.0, 60.0, 120.0])
+def test_back_focal_point_with_image_surface_in_the_image_space(set_test_backend, gap):
+    """The focal point of a lens does not move with the detector."""
+    water = IdealMaterial(WATER)
+    F2 = _lens_into(water, gap, water).paraxial.F2()
+    assert_allclose(gap + F2, _back_focal_distance(WATER))
+
+
+@pytest.mark.filterwarnings("error::UserWarning")
+def test_back_focal_point_warns_if_image_surface_is_left_in_air(set_test_backend):
+    lens = _lens_into(IdealMaterial(WATER), 60.0)
+    with pytest.warns(UserWarning, match="material of the image space") as record:
+        F2 = lens.paraxial.F2()
+    assert record[0].filename == __file__
+    # The value is as before: the ray is refracted into air at the image surface.
+    assert_allclose(F2, (_back_focal_distance(WATER) - 60.0) / WATER)
+
+    # The remedy named in the message.
+    lens.surfaces[-1].material_post = lens.surfaces[-2].material_post
+    assert_allclose(60.0 + lens.paraxial.F2(), _back_focal_distance(WATER))
+
+
+@pytest.mark.filterwarnings("error::UserWarning")
+@pytest.mark.parametrize(
+    ("n", "gap"), [(1.0, 30.0), (1.0, 120.0), (WATER, _back_focal_distance(WATER))]
+)
+def test_back_focal_point_is_silent_in_air_and_in_focus(set_test_backend, n, gap):
+    lens = _lens_into(IdealMaterial(n), gap)
+    F2 = lens.paraxial.F2()
+    assert_allclose(gap + F2, _back_focal_distance(n))
+
+
+@pytest.mark.filterwarnings("error::UserWarning")
+def test_back_focal_point_of_an_afocal_lens_is_silent(set_test_backend):
+    lens = _lens_into(IdealMaterial(WATER), 30.0)
+    lens.updater.set_radius(be.inf, 1)
+    lens.updater.set_radius(be.inf, 2)
+    assert be.isinf(lens.paraxial.F2())
+
+
 def test_ray_transfer_matrix_determinant(set_test_backend):
     """det(M) equals n_before / n_after for a purely refractive range."""
     lens = CookeTriplet()

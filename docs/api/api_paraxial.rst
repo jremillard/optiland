@@ -20,6 +20,17 @@ object-space quantities are measured relative to the first physical surface
   follow the same per-surface convention, where ``1`` denotes object space and
   ``2`` denotes image space.
 
+The image-space quantities are stated in the medium of the image surface, which is
+air unless a ``material`` is given. When the space in front of the image is not air
+(an eye, an immersed detector), give the image surface the same material as that
+space::
+
+    lens.surfaces.add(index=2, radius=-80, thickness=60, material=water)
+    lens.surfaces.add(index=3, material=water)  # the image surface
+
+Otherwise ``f2`` is the focal length in air, and ``F2`` is off when the image is out
+of focus, together with the planes derived from it. ``F2`` warns in that case.
+
 When the entrance pupil is needed on the same axial coordinate as surface
 positions (for instance to compare it against object or surface positions)
 use :py:meth:`~paraxial.Paraxial.entrance_pupil_axial_position`, which

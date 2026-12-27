@@ -25,6 +25,7 @@ from optiland._epoch import epoch_memo
 from optiland.interactions.abbe_lens_interaction_model import _abbe_ray_matrix
 from optiland.paraxial_path import _is_abbe_lens, paraxial_seed_key
 from optiland.raytrace.paraxial_ray_tracer import ParaxialRayTracer
+from optiland.surfaces._image_medium import warn_if_image_medium_shifts_focus
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
@@ -201,7 +202,9 @@ class Paraxial:
     def F2(self) -> ScalarOrArray:
         """Calculate the back focal point (F2) location.
 
-        Note that this is defined relative to the image surface location.
+        Note that this is defined relative to the image surface location, in the
+        medium of the image surface. Give the image surface the material of the
+        image space if that is not air; a warning tells when it matters.
 
         Returns:
             Back focal point location.
@@ -212,6 +215,7 @@ class Paraxial:
         z_start = path.axial_positions.reshape(-1, 1)[1] - 1
         wavelength = self.optic.primary_wavelength
         y, u = self.trace_generic(1.0, 0.0, z_start, wavelength, path=path)
+        warn_if_image_medium_shifts_focus(self.surfaces, y, u, wavelength)
         F2 = -y[-1] / u[-1]
         return F2[0]
 
