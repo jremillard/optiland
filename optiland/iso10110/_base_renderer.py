@@ -15,6 +15,7 @@ from datetime import date
 import numpy as np
 
 import optiland.backend as be
+from optiland.iso10110._checks import drawing_problems
 from optiland.iso10110._dimension import _LinearDimension
 from optiland.iso10110._geometry import (
     _BOT_H,
@@ -107,6 +108,8 @@ class _BaseRenderer:
             border_margin=self.style.border_margin,
             outer_diameter=spec.get_element_spec(element_index).diameter,
         )
+        for problem in drawing_problems(self._geo):
+            warnings.warn(f"Element {element_index + 1}: {problem}", stacklevel=2)
 
     # ── primitives (implemented per format) ────────────────────────────────
     #
@@ -712,13 +715,6 @@ class _BaseRenderer:
 
         # Edge thickness (above lens, reference dimension in brackets)
         edge = (top_r[0] - top_f[0]) / geo.scale
-        if edge * (z[-1] - z[0]) < 0:
-            warnings.warn(
-                f"Element {self.element_index + 1}: the outer surfaces cross inside "
-                f"the drawn diameter of {phys_d:.2f} mm, so the lens cannot be made "
-                "as drawn. Set surface apertures or the element diameter.",
-                stacklevel=2,
-            )
         et_ey = geo.pt(0, sa_e + gap)[1]
         et_dy = geo.pt(0, sa_e + reach)[1]
         self._draw_dimension(

@@ -3442,6 +3442,27 @@ class TestDxfForCad:
         shown = {t.plain_text() for t in _dimension_entities(doc, "MTEXT")}
         assert "Ø 25.00 0/-0.1" in shown
 
+    def test_arrow_tips_touch_the_measured_ends(self, doc):
+        """The arrows of each dimension span exactly what it measures."""
+        from ezdxf.disassemble import recursive_decompose
+
+        for dim in doc.modelspace().query("DIMENSION"):
+            arrows = [e for e in recursive_decompose([dim]) if e.dxftype() == "SOLID"]
+            assert len(arrows) == 2
+            first, second = (a.vertices()[1] for a in arrows)
+            gap = first.distance(second)
+            assert gap == pytest.approx(dim.get_measurement(), abs=1e-6)
+
+    def test_tolerance_class_has_no_lower_limit(self):
+        pytest.importorskip("ezdxf")
+        from optiland.iso10110 import DrawingSpec, ElementDrawing
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, diameter=25.0, diameter_tolerance="h7")
+        doc = ElementDrawing(spec.elements[0], spec, 0).generate()
+        texts = {d.dxf.text for d in doc.modelspace().query("DIMENSION")}
+        assert "Ø <> h7" in texts
+
     def test_header_repeats_the_dimension_style(self, doc):
         """LibreCAD redraws dimensions from the header variables."""
         style = doc.dimstyles.get("ISO10110")
@@ -3567,7 +3588,7 @@ class TestDrawnDiameter:
 
         spec = DrawingSpec(_fast_biconvex())
         spec.set_element(0, diameter=24.0)
-        with pytest.warns(UserWarning, match="surfaces cross"):
+        with pytest.warns(UserWarning, match="surfaces 1 and 2 cross"):
             fig = ElementDrawing(spec.elements[0], spec, 0)._mpl_figure()
         fig.clear()
         geo = self._geo(spec)
@@ -3575,3 +3596,115 @@ class TestDrawnDiameter:
         assert np.isfinite(curve).all()
         assert curve[0, 0] == pytest.approx(geo.pt(10.0, 0)[0], abs=0.01)
         assert geo.rim_at(0, 1, geo.sa_max) == pytest.approx(tuple(curve[-1]))
+
+    def test_drawing_keeps_the_recorded_rays(self, set_test_backend):
+        """The beam is traced on a copy, so the user's own rays stay."""
+        import optiland.backend as be
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_triplet()
+        lens.trace(0, 0, 0.55, num_rays=16, distribution="line_y")
+        before = be.to_numpy(lens.surfaces.y).copy()
+        self._geo(DrawingSpec(lens))
+        np.testing.assert_array_equal(be.to_numpy(lens.surfaces.y), before)
+
+    def test_without_field_type_the_axial_beam_is_used(self, set_test_backend):
+        from optiland.iso10110 import DrawingSpec
+        from optiland.optic import Optic
+
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=float("inf"))
+        lens.surfaces.add(
+            index=1, thickness=6.0, radius=50.0, material="N-BK7", is_stop=True
+        )
+        lens.surfaces.add(index=2, thickness=50.0)
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 20.0)
+        lens.wavelengths.add(value=0.5876, is_primary=True)
+        assert self._geo(DrawingSpec(lens)).sa_max == pytest.approx(10.0, abs=1e-4)
+        assert lens.fields.field_definition is None
+
+    def test_clear_aperture_stays_inside_the_diameter(self):
+        """A 20 mm beam on a 15 mm lens: Øe must not exceed the glass."""
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, diameter=15.0)
+        with pytest.warns(UserWarning, match="surface 1 needs a clear aperture of 20"):
+            geo = self._geo(spec)
+        assert geo.sa == [7.5, 7.5]
+
+    def test_stated_clear_aperture_beyond_the_diameter_warns(self):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_singlet())
+        spec.set_element(0, diameter=22.0)
+        spec.set_surface(1, ca_diameter=30.0)
+        with pytest.warns(UserWarning, match="surface 1 needs a clear aperture of 30"):
+            self._geo(spec)
+
+    def test_cement_interface_crossing_warns(self):
+        from optiland.iso10110 import DrawingSpec
+
+        spec = DrawingSpec(_make_cemented_doublet())
+        first, middle, _ = spec.elements[0].surface_indices
+        radius = abs(float(spec.elements[0].surfaces[1].geometry.radius))
+        spec.set_element(0, diameter=1.9 * radius)
+        with pytest.warns(UserWarning, match=f"surfaces {first} and {middle} cross"):
+            self._geo(spec)
+
+    def test_surfaces_meeting_at_the_edge_do_not_cross(self, recwarn):
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_singlet()
+        sag = float(lens.surfaces[1].geometry.sag(0.0, 10.0))
+        lens.updater.set_thickness(sag, 1)
+        spec = DrawingSpec(lens)
+        spec.set_element(0, diameter=20.0)
+        self._geo(spec)
+        assert not [w for w in recwarn if "cross" in str(w.message)]
+
+    def test_asphere_far_outside_its_aperture_warns(self):
+        from optiland.iso10110 import DrawingSpec
+        from optiland.optic import Optic
+
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=float("inf"))
+        lens.surfaces.add(
+            index=1,
+            thickness=6.0,
+            radius=50.0,
+            material="N-BK7",
+            is_stop=True,
+            surface_type="even_asphere",
+            coefficients=[0.0, 1e-6, 1e-8, -3e-10],
+        )
+        lens.surfaces.add(index=2, thickness=50.0)
+        lens.surfaces.add(index=3)
+        lens.set_aperture("EPD", 20.0)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.5876, is_primary=True)
+        spec = DrawingSpec(lens)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self._geo(spec)
+        spec.set_element(0, diameter=50.0)
+        with pytest.warns(UserWarning, match="surface 1 turns sharply"):
+            self._geo(spec)
+
+    @pytest.mark.parametrize(
+        ("diameter", "label"), [(160.0, "3:4"), (400.0, "1:4"), (900.0, "1:10")]
+    )
+    def test_large_lens_fits_at_a_stated_reduction(self, diameter, label):
+        from optiland.iso10110 import DrawingSpec
+
+        lens = _make_singlet()
+        lens.surfaces[1].geometry.radius = 1e5
+        spec = DrawingSpec(lens)
+        spec.set_element(0, diameter=diameter)
+        geo = self._geo(spec)
+        assert geo.scale_label() == label
+        larger, smaller = label.split(":")
+        assert geo.scale == int(larger) / int(smaller)
+        assert diameter * geo.scale < 297.0 - 20.0 - 100.0

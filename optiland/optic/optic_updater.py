@@ -422,14 +422,14 @@ class OpticUpdater:
             if surface.aperture is not None:
                 surface.aperture.scale(scale_factor)
 
-    def paraxial_semi_apertures(self):
+    def paraxial_semi_apertures(self) -> BEArray:
         """Return the semi-aperture each surface needs for the full-field beam.
 
         This is the paraxial marginal plus chief ray height. The optic is not
         changed, and physical apertures are not considered.
 
         Returns:
-            be.ndarray: One semi-aperture per surface.
+            One semi-aperture per surface.
         """
         ya, _ = self.optic.paraxial.marginal_ray()
         yb, _ = self.optic.paraxial.chief_ray()
