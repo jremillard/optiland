@@ -700,6 +700,46 @@ class TestSourceViewer:
         fig, _ = viewer.view(num_rays=32, propagation_distance=0.01)
         plt.close(fig)
 
+    def test_cross_sections_show_the_specified_gaussian_widths(self):
+        """The 1/e^2 half-widths are half the divergence and half the mode field."""
+        src = SMFSource(mfd_um=10.4, wavelength_um=1.55, divergence_deg_1e2=10.0)
+        fig, axes = src.draw(num_rays=4096)
+
+        for ax, half_width in ((axes[1], 5.2e-3), (axes[4], math.radians(5.0))):
+            assert len(ax.lines) == 2
+            for line in ax.lines:
+                position, height = line.get_data()
+                variance = np.sum(height * position**2) / np.sum(height)
+                assert 2.0 * np.sqrt(variance) == pytest.approx(half_width, rel=0.05)
+        plt.close(fig)
+
+    def test_cross_sections_count_each_ray_by_its_power(self):
+        """Two rays with a power ratio of 1 to 3 give peaks of 1/3 and 1."""
+
+        class TwoRaySource(BaseSource):
+            def generate_rays(self, num_rays):
+                return RealRays(
+                    x=[-1.0, 1.0],
+                    y=[-1.0, 1.0],
+                    z=[0.0, 0.0],
+                    L=[-0.1, 0.1],
+                    M=[-0.1, 0.1],
+                    N=[math.sqrt(0.98)] * 2,
+                    intensity=[0.25, 0.75],
+                    wavelength=[0.55, 0.55],
+                )
+
+            def __repr__(self):
+                return "TwoRaySource()"
+
+        fig, axes = TwoRaySource().draw(num_rays=2)
+        for ax in (axes[1], axes[4]):
+            for line in ax.lines:
+                height = line.get_ydata()
+                assert height[[0, -1]] == pytest.approx([1.0 / 3.0, 1.0])
+                assert not height[1:-1].any()
+        plt.close(fig)
+
 
 # ===========================================================================
 # Standard Analysis Delegation Tests
