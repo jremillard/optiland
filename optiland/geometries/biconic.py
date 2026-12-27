@@ -53,7 +53,8 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         tol: float = 1e-10,
         max_iter: int = 100,
     ):
-        # Pass radius_x as the primary radius for NewtonRaphsonGeometry
+        # Pass radius_x as the primary radius for NewtonRaphsonGeometry. The
+        # paraxial trace works in the y-z plane and uses paraxial_radius (Ry).
         super().__init__(coordinate_system, radius_x, conic_x, tol, max_iter)
 
         self.Rx = be.array(radius_x)
@@ -157,10 +158,16 @@ class BiconicGeometry(NewtonRaphsonGeometry):
 
         return nx, ny, nz
 
+    @property
+    def paraxial_radius(self):
+        """The y radius Ry, because paraxial rays travel in the y-z plane."""
+        return self.Ry
+
     def set_radius(self, value: float) -> None:
         """Set the primary radius of curvature, which is the x radius Rx.
 
-        Updates the curvature cx accordingly. The y radius remains unchanged.
+        Updates the curvature cx accordingly. The y radius, and with it
+        the paraxial radius, remains unchanged.
 
         Args:
             value: The new radius of curvature in x.
@@ -168,6 +175,15 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         self.Rx = be.array(value)
         self.radius = self.Rx
         self.cx = be.where(be.isinf(self.Rx) | (self.Rx == 0), 0.0, 1.0 / self.Rx)
+
+    def set_radius_y(self, value: float) -> None:
+        """Set the y radius Ry and the y curvature cy.
+
+        Args:
+            value: The new radius of curvature in y.
+        """
+        self.Ry = be.array(value)
+        self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
 
     def flip(self):
         """Flip the geometry.
@@ -177,10 +193,7 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         The conic constants kx and ky remain unchanged.
         """
         self.set_radius(-self.Rx)
-        self.Ry = -self.Ry
-
-        # Update curvature, handling potential division by zero if radius is zero
-        self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
+        self.set_radius_y(-self.Ry)
 
     def __str__(self) -> str:
         return "Biconic"
@@ -193,10 +206,7 @@ class BiconicGeometry(NewtonRaphsonGeometry):
         """
         # Scale radii
         self.set_radius(self.Rx * scale_factor)
-        self.Ry = self.Ry * scale_factor
-
-        # Update curvature
-        self.cy = be.where(be.isinf(self.Ry) | (self.Ry == 0), 0.0, 1.0 / self.Ry)
+        self.set_radius_y(self.Ry * scale_factor)
 
     def to_dict(self) -> dict:
         """Converts the geometry to a dictionary.
