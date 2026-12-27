@@ -388,3 +388,82 @@ def test_scaled_system_keeps_ray_directions(set_test_backend):
     assert_allclose(scaled_x, s * x)
     assert_allclose(scaled_y, s * y)
     assert_allclose(scaled_path, s * path)
+
+
+def _silvered_block(material, length=8.0, **mirror):
+    """A block with a silvered back face: rays leave through the front plane."""
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(index=1, thickness=length, material=material, is_stop=True)
+    optic.surfaces.add(index=2, thickness=-length, material="mirror", **mirror)
+    optic.surfaces.add(index=3, thickness=-5.0, material="air")
+    optic.surfaces.add(index=4)
+    optic.set_aperture("EPD", 2.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=20.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def test_mirror_returns_rays_through_the_same_axial_gradient(set_test_backend):
+    """The way back from a flat mirror is the mirror image of the way in."""
+    n0, slope, length = 1.6, 0.02, 8.0
+    optic = _silvered_block(GradientMaterial(n0=n0, nz1=slope), length)
+
+    optic.trace_generic(0.0, 0.0, 0.0, 0.0, 0.55)
+    opd = optic.surfaces.opd
+    expected = be.array([n0 * length + slope * length**2 / 2])
+    assert_allclose(opd[2] - opd[1], expected)
+    assert_allclose(opd[3] - opd[2], expected)
+
+    # Obliquely, n(z) sin(angle) = s is constant: dy/dz = s / sqrt(n² - s²).
+    optic.trace_generic(0.0, 1.0, 0.0, 0.0, 0.55)
+    s = np.sin(np.radians(20.0))
+    n1 = n0 + slope * length
+    height = be.array([s / slope * (np.arccosh(n1 / s) - np.arccosh(n0 / s))])
+    y = optic.surfaces.y
+    assert_allclose(y[2] - y[1], height, atol=1e-7)
+    assert_allclose(y[3] - y[2], height, atol=1e-7)
+    # The block has parallel faces, so the ray leaves at the angle it came in.
+    assert_allclose(optic.surfaces.M[3], be.array([s]))
+
+
+def test_sliding_a_flat_mirror_in_its_plane_changes_nothing(set_test_backend):
+    """The radial profile belongs to the rod, not to the vertex of the mirror."""
+    exits = []
+    for dy in (0.0, 1.0):
+        material = GradientMaterial(n0=N0, nr2=-N0 * A / 2)
+        rays = _silvered_block(material, dy=dy).trace_generic(0.0, 1.0, 0.3, 0.8, 0.55)
+        exits.append(rays)
+    centred, slid = exits
+    for name in ("x", "y", "L", "M", "N", "opd"):
+        assert_allclose(getattr(slid, name), getattr(centred, name))
+
+
+def test_two_mirrors_in_a_gradient_keep_its_origin(set_test_backend):
+    """Folded twice, the axis ray crosses the same axial profile three times."""
+    n0, slope, length = 1.6, 0.02, 8.0
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=np.inf)
+    optic.surfaces.add(
+        index=1,
+        thickness=length,
+        material=GradientMaterial(n0=n0, nz1=slope),
+        is_stop=True,
+    )
+    optic.surfaces.add(index=2, thickness=-5.0, material="mirror")
+    optic.surfaces.add(index=3, thickness=5.0, material="mirror")
+    optic.surfaces.add(index=4, material="air")
+    optic.set_aperture("EPD", 1.0)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0.0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    # A reloaded system has a separate material object at every surface.
+    for system in (optic, Optic.from_dict(optic.to_dict())):
+        system.trace_generic(0.0, 0.0, 0.0, 0.0, 0.55)
+        opd = system.surfaces.opd
+
+        # Integral of n from z = 3 to 8.
+        expected = be.array([n0 * 5.0 + slope * (8.0**2 - 3.0**2) / 2])
+        assert_allclose(opd[3] - opd[2], expected)
+        assert_allclose(opd[4] - opd[3], expected)

@@ -43,10 +43,13 @@ class GRINPropagation(BasePropagationModel):
     """Propagates rays through a gradient-index medium.
 
     The medium is the ``material_post`` of the surface where it starts, and its
-    coordinates are that surface's local frame. Rays are integrated in steps of
-    about ``step_size`` along the path until they cross the next surface, and
-    a shortened last step lands them on it. This model accumulates the optical
-    path itself and evaluates the index at each ray hit for refraction.
+    coordinates are that surface's local frame. A mirror inside the medium sends
+    the rays back through the same medium and does not start a new one.
+
+    Rays are integrated in steps of about ``step_size`` along the path until
+    they cross the next surface, and a shortened last step lands them on it. This
+    model accumulates the optical path itself and evaluates the index at each ray
+    hit for refraction.
 
     Rays that do not reach the next surface within ``max_steps`` steps, or that
     leave the region where the index is valid, are vignetted.
@@ -123,7 +126,7 @@ class GRINPropagation(BasePropagationModel):
             The refractive index for each ray.
         """
         medium = _medium(entrance)
-        to_medium = _frame_map(surface, entrance)
+        to_medium = _frame_map(surface, _origin(entrance))
         x, y, z = _transform(to_medium, rays.x, rays.y, rays.z)
         return medium.index_and_gradient(x, y, z, rays.w)[0]
 
@@ -162,8 +165,9 @@ class GRINPropagation(BasePropagationModel):
         """Integrates rays onto ``surface``; optionally returns sampled points."""
         entrance = _entrance(surface)
         medium = _medium(entrance)
-        to_surface = _frame_map(entrance, surface)
-        to_medium = _frame_map(surface, entrance)
+        origin = _origin(entrance)
+        to_surface = _frame_map(origin, surface)
+        to_medium = _frame_map(surface, origin)
 
         x, y, z = _transform(to_medium, rays.x, rays.y, rays.z)
         L, M, N = _rotate(to_medium[0], rays.L, rays.M, rays.N)
@@ -292,7 +296,7 @@ def _land(
     """
     entrance = _entrance(surface)
     medium = _medium(entrance)
-    to_surface = _frame_map(entrance, surface)
+    to_surface = _frame_map(_origin(entrance), surface)
 
     n = _place(rays, state, to_surface)
     chord = _aperture_aware_distance(surface, rays)
@@ -341,7 +345,7 @@ def _surface_gap(rays: RealRays, surface: Surface, near: BEArray) -> BEArray:
 
 
 def _entrance(surface: Surface) -> Surface:
-    """Returns the surface where the medium before ``surface`` starts."""
+    """Returns the surface where rays set out through the medium to ``surface``."""
     previous = surface.previous_surface
     if getattr(previous, "geometry", None) is None:
         raise NotImplementedError(
@@ -356,8 +360,23 @@ def _entrance(surface: Surface) -> Surface:
     return previous
 
 
+def _origin(entrance: Surface) -> Surface:
+    """Returns the surface whose local frame holds the medium behind ``entrance``.
+
+    That is the refracting surface where the medium starts. A mirror keeps the
+    medium in front of it, so its own frame has no meaning for the index law.
+    """
+    origin = entrance
+    while (
+        origin.interaction_model.is_reflective
+        and getattr(origin.previous_surface, "geometry", None) is not None
+    ):
+        origin = origin.previous_surface
+    return origin
+
+
 def _medium(entrance: Surface) -> SupportsIndexGradient:
-    """Returns the GRIN medium that starts at ``entrance``."""
+    """Returns the GRIN medium behind ``entrance``."""
     medium = entrance.material_post
     if not hasattr(medium, "index_and_gradient"):
         raise TypeError(
