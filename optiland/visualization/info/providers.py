@@ -13,11 +13,24 @@ import abc
 from typing import TYPE_CHECKING
 
 from optiland.materials.base import BaseMaterial
+from optiland.surfaces._thickness import current_thickness
 
 if TYPE_CHECKING:
+    from optiland._types import ScalarOrArray
+    from optiland.surfaces.standard_surface import Surface
+    from optiland.surfaces.surface_group import SurfaceGroup
     from optiland.visualization.system.lens import Lens2D
     from optiland.visualization.system.ray_bundle import RayBundle
     from optiland.visualization.system.surface import Surface2D
+
+
+def _thickness(surface_group: SurfaceGroup, surface: Surface) -> ScalarOrArray:
+    """Thickness behind a surface, or its stored value outside the group."""
+    try:
+        index = surface_group.index(surface)
+    except ValueError:
+        return surface.thickness
+    return current_thickness(surface_group, index)
 
 
 class BaseInfoProvider(abc.ABC):
@@ -58,7 +71,7 @@ class SurfaceInfoProvider(BaseInfoProvider):
 
         # Add Thickness and Material
         if hasattr(surface, "thickness"):
-            info.append(f"Thickness: {surface.thickness:.3f}")
+            info.append(f"Thickness: {_thickness(self.surfaces, surface):.3f}")
         if hasattr(surface, "material_post") and hasattr(surface.material_post, "name"):
             info.append(f"Material: {surface.material_post.name}")
 
@@ -98,7 +111,8 @@ class LensInfoProvider(BaseInfoProvider):
 
         # Get Center Thickness (from first surface's thickness)
         if hasattr(first_surf, "thickness"):
-            info.append(f"Center Thickness: {first_surf.thickness:.3f}")
+            thickness = _thickness(self.surfaces, first_surf)
+            info.append(f"Center Thickness: {thickness:.3f}")
 
         return "\n".join(info)
 

@@ -17,6 +17,7 @@ import numpy as np
 import pandas as pd
 
 import optiland.backend as be
+from optiland.surfaces._thickness import current_thickness
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -115,7 +116,9 @@ def _optic_properties(optic: Optic) -> dict[str, Any]:
         # curved ones (a Plane and a flat standard surface compare equal).
         if hasattr(geometry, "k") and math.isfinite(radius):
             props[f"{prefix} conic"] = _safe_float(lambda g=geometry: g.k)
-        props[f"{prefix} thickness"] = _safe_float(lambda s=surface: s.thickness)
+        props[f"{prefix} thickness"] = _safe_float(
+            lambda i=k: current_thickness(optic.surfaces, i)
+        )
         props[f"{prefix} material"] = _material_label(surface)
         for suffix, attr in _CS_ATTRS:
             props[f"{prefix} {suffix}"] = _safe_float(

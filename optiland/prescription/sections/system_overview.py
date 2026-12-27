@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from optiland.prescription._formatting import safe_eval
 from optiland.prescription.document import KeyValueBlock, Section, TableBlock
 from optiland.prescription.sections.base import BaseSection
+from optiland.surfaces._thickness import current_thickness
 
 if TYPE_CHECKING:
     from optiland.optic.optic import Optic
@@ -30,9 +31,9 @@ class SystemOverviewSection(BaseSection):
         surfaces = optic.surfaces.surfaces
         n_real = len(surfaces) - 2  # exclude object and image
 
-        obj_thick = safe_eval(lambda: surfaces[0].thickness)
+        obj_thick = safe_eval(lambda: current_thickness(optic.surfaces, 0))
         last_real_idx = len(surfaces) - 2
-        img_thick = safe_eval(lambda: surfaces[last_real_idx].thickness)
+        img_thick = safe_eval(lambda: current_thickness(optic.surfaces, last_real_idx))
 
         ap = optic.aperture
         ap_type = type(ap).__name__

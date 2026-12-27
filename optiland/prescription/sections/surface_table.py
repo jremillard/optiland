@@ -12,6 +12,7 @@ from optiland.materials.base import BaseMaterial
 from optiland.prescription._formatting import fmt_float, fmt_infinity, safe_eval
 from optiland.prescription.document import Section, TableBlock, TextBlock
 from optiland.prescription.sections.base import BaseSection
+from optiland.surfaces._thickness import current_thickness
 
 if TYPE_CHECKING:
     from optiland.optic.optic import Optic
@@ -75,7 +76,7 @@ class SurfaceGeometryTableSection(BaseSection):
                 has_freeform = True
                 radius_str = radius_str + " †"
 
-            thick_str = fmt_infinity(s.thickness)
+            thick_str = fmt_infinity(current_thickness(optic.surfaces, i))
             conic_str = _conic_str(s)
             stop_str = "✓" if getattr(s, "is_stop", False) else ""
             comment = getattr(s, "comment", "") or ""

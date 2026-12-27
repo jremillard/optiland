@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.diagnostics.report import Diagnostic, Severity
+from optiland.surfaces._thickness import current_thickness
 from optiland.surfaces.object_surface import ObjectSurface
 
 if TYPE_CHECKING:
@@ -228,19 +229,19 @@ def check_stop_at_object_or_image(lens: Optic) -> list[Diagnostic]:
 
 
 def _interior_thickness_diagnostic(
-    index: int, surf: Surface, n: int
+    index: int, thickness: ScalarOrArray, n: int
 ) -> Diagnostic | None:
     # The object surface (index 0) may legitimately sit at infinity, and
     # the image surface's thickness is not meaningful, so only interior
     # surfaces are checked for non-finite thickness.
     if not (0 < index < n - 1):
         return None
-    if be.isfinite(be.array(surf.thickness)).all():
+    if be.isfinite(be.array(thickness)).all():
         return None
     return Diagnostic(
         severity=Severity.WARNING,
         code="OPT008",
-        message=f"Surface {index} has a non-finite thickness ({surf.thickness}).",
+        message=f"Surface {index} has a non-finite thickness ({thickness}).",
         fix=f"Set a finite thickness on surface {index}.",
         where=index,
         doc_url=_doc_url("OPT008"),
@@ -267,8 +268,10 @@ def check_non_finite_interior_thickness(lens: Optic) -> list[Diagnostic]:
     surfaces = lens.surfaces.surfaces
     n = len(surfaces)
     candidates = [
-        _interior_thickness_diagnostic(index, surf, n)
-        for index, surf in enumerate(surfaces)
+        _interior_thickness_diagnostic(
+            index, current_thickness(lens.surfaces, index), n
+        )
+        for index in range(n)
     ] + [_nan_radius_diagnostic(index, surf) for index, surf in enumerate(surfaces)]
     return [d for d in candidates if d is not None]
 
@@ -375,7 +378,7 @@ def check_non_positive_thickness(lens: Optic) -> list[Diagnostic]:
         if getattr(interaction_model, "is_reflective", False):
             reflections += 1
 
-        thickness = surfaces[index].thickness
+        thickness = current_thickness(lens.surfaces, index)
         if not be.isfinite(be.array(thickness)).all():
             continue
 
