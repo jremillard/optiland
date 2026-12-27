@@ -12,6 +12,8 @@ import math
 import warnings
 from typing import TYPE_CHECKING, Any
 
+from scipy.spatial.transform import Rotation
+
 import optiland.backend as be
 from optiland.apodization import GaussianApodization
 from optiland.fileio._surface_common import vertex_spacings
@@ -37,6 +39,7 @@ from optiland.materials.material import Material
 from optiland.materials.model_material import ModelMaterial
 
 if TYPE_CHECKING:
+    from optiland.coordinate_system import CoordinateSystem
     from optiland.optic import Optic
 
 # Map from Optiland aperture type to Zemax operand string
@@ -216,46 +219,51 @@ class OpticToZemaxConverter:
     def _convert_surfaces(self, model: ZemaxDataModel) -> None:
         """Iterate optic surfaces and populate model.surfaces.
 
-        For surfaces with non-trivial coordinate systems (tilts/decenters),
-        synthetic COORDBRK entries are inserted before and after.
+        A surface with a tilt or decenter goes between two synthetic COORDBRK
+        entries. The first moves to the surface, and the second moves back to
+        the axis before it travels the thickness, because Optiland places the
+        next surface from the axis and not from the tilted surface.
         """
         glass_catalogs: list[str] = []
         output_idx = 0
         cb_handler = CoordinateBreakSurfaceHandler()
+        last = len(self._optic.surfaces) - 1
 
-        for surface, spacing in zip(
-            self._optic.surfaces, self._thicknesses(), strict=True
+        for i, (surface, spacing) in enumerate(
+            zip(self._optic.surfaces, self._thicknesses(), strict=True)
         ):
             optiland_type = self._resolve_geometry_type(surface, output_idx)
-            cs_angles = self._coordinate_break_angles(surface.geometry.cs)
+            thickness = "INFINITY" if math.isinf(spacing) else spacing
+            offsets = self._coordinate_break_values(surface.geometry.cs)
+            # The place and tilt of a surface infinitely far away mean nothing.
+            has_break = any(abs(v) > 1e-12 for v in offsets) and math.isfinite(spacing)
 
-            if cs_angles is not None:
+            if has_break:
+                dx, dy, rx, ry, rz = offsets
                 model.surfaces[output_idx] = cb_handler.format_cs(
-                    dx=float(surface.geometry.cs.x),
-                    dy=float(surface.geometry.cs.y),
-                    dz=0.0,
-                    rx_deg=cs_angles[0],
-                    ry_deg=cs_angles[1],
-                    rz_deg=cs_angles[2],
+                    dx=dx, dy=dy, dz=0.0, rx_deg=rx, ry_deg=ry, rz_deg=rz
                 )
                 output_idx += 1
 
             raw = self._encode_surface_body(
                 surface, optiland_type, output_idx, glass_catalogs
             )
-            raw["DISZ"] = "INFINITY" if math.isinf(spacing) else spacing
+            # The file ends with the image surface, so nothing returns from it.
+            returns = has_break and i != last
+            raw["DISZ"] = 0.0 if returns else thickness
             model.surfaces[output_idx] = raw
             output_idx += 1
 
-            if cs_angles is not None:
-                cs = surface.geometry.cs
+            if returns:
+                # The other order flag makes this the exact inverse.
                 model.surfaces[output_idx] = cb_handler.format_cs(
-                    dx=-float(cs.x),
-                    dy=-float(cs.y),
-                    dz=0.0,
-                    rx_deg=-cs_angles[0],
-                    ry_deg=-cs_angles[1],
-                    rz_deg=-cs_angles[2],
+                    dx=-dx,
+                    dy=-dy,
+                    dz=thickness,
+                    rx_deg=-rx,
+                    ry_deg=-ry,
+                    rz_deg=-rz,
+                    order=1,
                 )
                 output_idx += 1
 
@@ -295,21 +303,26 @@ class OpticToZemaxConverter:
             )
         return optiland_type
 
-    def _coordinate_break_angles(self, cs: Any) -> tuple[float, float, float] | None:
-        """Return (rx, ry, rz) in degrees if *cs* has a non-trivial transform."""
-        has_tilt = any(
-            abs(float(getattr(cs, attr, 0.0))) > 1e-12 for attr in ("rx", "ry", "rz")
-        )
-        has_decenter = any(
-            abs(float(getattr(cs, attr, 0.0))) > 1e-12 for attr in ("x", "y")
-        )
-        if not (has_tilt or has_decenter):
-            return None
-        return (
-            math.degrees(float(cs.rx)),
-            math.degrees(float(cs.ry)),
-            math.degrees(float(cs.rz)),
-        )
+    @staticmethod
+    def _coordinate_break_values(
+        cs: CoordinateSystem,
+    ) -> tuple[float, float, float, float, float]:
+        """Return the COORDBRK of order 0 that moves from the axis to a surface.
+
+        Such a break decenters, then tilts about x, the new y and the new z.
+        Optiland tilts about the fixed x, y and z axes, so the angles of a
+        surface with more than one tilt differ between the two.
+
+        Args:
+            cs: The coordinate system of the surface.
+
+        Returns:
+            The x and y decenters, and the x, y and z tilts in degrees.
+        """
+        position, matrix = cs.get_effective_transform()
+        tilts = Rotation.from_matrix(be.to_numpy(matrix)).as_euler("XYZ", degrees=True)
+        rx, ry, rz = (float(tilt) for tilt in tilts)
+        return float(position[0]), float(position[1]), rx, ry, rz
 
     def _encode_surface_body(
         self,
