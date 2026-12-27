@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.ray_bundle import NSQRayBundle
     from optiland.nonsequential.rng import NSQRng
+    from optiland.rays import PolarizationState
 
 
 @dataclass
@@ -87,6 +88,9 @@ class BaseNSQSource(ABC):
         cs: Coordinate system defining source position/orientation.
         spectrum: Wavelength distribution for Monte Carlo sampling.
         total_flux: Source total flux [W] (or photons/sec).
+        polarization: Polarization of the emitted light, or ``None`` for
+            unpolarized light. ``Ex`` is the component along the source's x axis,
+            projected across each ray, and ``Ey`` the one across it.
     """
 
     def __init__(
@@ -94,6 +98,7 @@ class BaseNSQSource(ABC):
         cs: CoordinateSystem,
         spectrum: Spectrum,
         total_flux: float = 1.0,
+        polarization: PolarizationState | None = None,
     ) -> None:
         """Initialize BaseNSQSource.
 
@@ -101,11 +106,13 @@ class BaseNSQSource(ABC):
             cs: Coordinate system for source position/orientation.
             spectrum: Wavelength distribution.
             total_flux: Total emitted flux [W].
+            polarization: Polarization of the emitted light; see the class.
         """
         self.cs = cs
         self.spectrum = spectrum
         # Keep as-is (float or torch.Tensor) so autograd graph is not severed
         self.total_flux = total_flux
+        self.polarization = polarization
 
     @abstractmethod
     def generate(self, ray_id: np.ndarray, rng: NSQRng) -> NSQRayBundle:

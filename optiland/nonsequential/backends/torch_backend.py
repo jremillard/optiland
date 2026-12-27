@@ -70,6 +70,7 @@ class TorchBackend(TracerBackend):
     """
 
     supports_paths = True
+    supports_polarization = True
 
     def __init__(
         self,
@@ -125,6 +126,7 @@ class TorchBackend(TracerBackend):
         seed: int | None = None,
         record_paths: bool | int = False,
         paths: bool | int = False,
+        polarized: bool = False,
     ) -> SimulationResult:
         """Run the differentiable fixed-depth trace.
 
@@ -153,6 +155,11 @@ class TorchBackend(TracerBackend):
                 events are kept per ray (default 8). Detectors with a
                 ``path_filter`` turn tracking on by themselves. See
                 :mod:`optiland.nonsequential.paths`.
+            polarized: ``True`` tracks the polarization of each ray, so that a
+                surface treats it as its own mixture of s and p instead of
+                their average. A source with a polarization state or a
+                polarization-sensitive coating turns tracking on by itself.
+                See :mod:`optiland.nonsequential.polarization`.
 
         Returns:
             SimulationResult with differentiable detector ``data`` tensors.
@@ -167,6 +174,7 @@ class TorchBackend(TracerBackend):
             record_paths,
             (max_depth, min_flux_fraction, batch_size),
             paths,
+            polarized,
         )
 
         # Bounded splitting is the NumPy forward engine only: it

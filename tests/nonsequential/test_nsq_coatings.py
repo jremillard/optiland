@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from optiland.coatings import FresnelCoating, SimpleCoating
+from optiland.coatings import CartesianJonesCoating, SimpleCoating
 from optiland.coordinate_system import CoordinateSystem
 from optiland.nonsequential import (
     VACUUM,
@@ -99,14 +99,14 @@ class TestCoatingOverridesFresnel:
         # Normal incidence, VACUUM -> N-BK7: small but nonzero Fresnel R.
         assert 0.0 < r_flux < 0.1
 
-    def test_polarized_coating_on_refractive_surface_raises(self):
+    def test_unsupported_polarized_coating_on_refractive_surface_raises(self):
         with pytest.raises(NotImplementedError, match="polarized"):
             RefractiveComponent(
                 cs=CoordinateSystem(z=0.0),
                 geometry=PlaneGeometry(),
                 material_front=VACUUM,
                 material_back=_glass(),
-                coating=FresnelCoating(None, None),
+                coating=CartesianJonesCoating(),
                 name="I",
             )
 
@@ -116,8 +116,8 @@ class TestMirrorReflectanceIsRequired:
         with pytest.raises(TypeError):
             ReflectiveComponent(cs=CoordinateSystem(z=0.0), geometry=PlaneGeometry())
 
-    def test_reflective_component_rejects_polarized_coating(self):
-        coating = FresnelCoating(None, None)
+    def test_reflective_component_rejects_unsupported_polarized_coating(self):
+        coating = CartesianJonesCoating()
         with pytest.raises(NotImplementedError, match="polarized"):
             ReflectiveComponent(
                 cs=CoordinateSystem(z=0.0),

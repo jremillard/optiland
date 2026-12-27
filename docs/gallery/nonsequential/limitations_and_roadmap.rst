@@ -46,7 +46,7 @@ Physics coverage, as of this page:
    * - Fresnel reflection/refraction
      - Differentiable, both backends.
    * - AR / thin-film coatings
-     - Implemented via ``optiland.coatings`` (unpolarized only); NSQ and the
+     - Implemented via ``optiland.coatings``; NSQ and the
        sequential engine agree on R by construction.
    * - Mirror reflectance
      - Required, explicit (constant, wavelength-dependent, or coating). No
@@ -90,7 +90,9 @@ Physics coverage, as of this page:
    * - Volumetric scattering
      - Not implemented (roadmap item 5).
    * - Polarization
-     - Not implemented (roadmap item 6).
+     - Follows each ray's polarization through surfaces, thin films,
+       polarizers, retarders and mirrors; Stokes parameters per ray in
+       ``RayDatabase``. Scattered light leaves unpolarized.
    * - Visibility gradients
      - Zero (roadmap item 1). See Limitations below.
 
@@ -122,9 +124,10 @@ Limitations
    likewise detached (the detector accumulates into a NumPy histogram);
    :class:`~optiland.nonsequential.detectors.IrradianceDetector` extents and
    ``total_flux`` are differentiable.
-4. **No polarization.** Stokes tracking is not present yet (roadmap #6), so
-   polarization-sensitive coatings (``BaseCoatingPolarized``) raise rather
-   than being silently averaged to a scalar.
+4. **Polarization is off by default.** Without it, surfaces average s and p
+   (see :ref:`nsq_coatings`). Scattering does not preserve any polarization,
+   and the detectors other than ``RayDatabaseDetector`` give no Stokes
+   parameters.
 5. **No volumetric scattering.** Bulk absorption (Beer-Lambert) is
    implemented; a photon being scattered *within* a volume, rather than only
    attenuated, is not (roadmap #5).
@@ -159,7 +162,8 @@ Ordered by priority. Each item names the seam or reference paper.
 4. **GUI integration**: NSQ scene building and visualization in ``optiland_gui``.
 5. **Volumetric scattering**: beyond the Beer-Lambert absorption already
    implemented, actual in-volume scatter events.
-6. **Polarization**: Stokes tracking through Fresnel coatings, done properly.
+6. **Polarization**: done, apart from scattering that preserves polarization
+   and Stokes maps.
 7. **Acceleration structure**: a BVH or batched-traversal scheme, sized
    against the ``benchmarks/nonsequential/`` measurements rather than guessed.
 8. **Mitsuba 3 / OptiX backend**: a further high-performance

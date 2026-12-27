@@ -298,16 +298,36 @@ attach one via ``SurfaceConfig(coating=...)`` on a ``LensConfig``/
 ``DoubletConfig`` face, or pass ``coating=`` to ``RefractiveComponent``
 directly. This is the same model class the sequential engine uses, so R/T
 agree between the two engines by construction (asserted by a dedicated
-cross-engine test). An unpolarized coating (``SimpleCoating``) is required;
-a polarization-sensitive coating (``BaseCoatingPolarized``, Jones-matrix
-based) raises ``NotImplementedError`` naming the coating and surface rather
-than being silently degraded to its scalar average. With no coating
-attached, a refractive surface falls back to bare Fresnel, as before.
+cross-engine test). With no coating attached, a refractive surface falls back
+to bare Fresnel, as before.
+
+**Polarization** is tracked when you call ``scene.trace(..., polarized=True)``,
+when a source has a ``polarization`` (a ``PolarizationState`` in the source's own
+axes), or when a surface has a ``FresnelCoating``, ``ThinFilmCoating``,
+``PolarizerCoating`` or ``RetarderCoating``. Otherwise each surface uses the
+average of s and p, which is right for a single surface and unpolarized light
+but not for several tilted ones. A tracked ray carries its complex electric field
+(``NSQRayBundle.e_field``, see ``optiland/nonsequential/polarization.py``), and a
+surface applies the Jones matrices of the sequential engine to it. Rules worth
+knowing:
+
+- A thin-film or Fresnel coating is described from the front medium of the
+  surface to the back one. Light from the back meets the layers in reverse. A
+  coating whose outer media do not fit the surface raises ``ValueError``.
+- Polarizers and retarders are ideal films: they reflect nothing, and what a
+  polarizer blocks counts as coating loss. Their axis is in the surface's local
+  frame.
+- A mirror given by a number, a function or a ``SimpleCoating`` has the phases of
+  an ideal metal.
+- Light that a BSDF scatters leaves unpolarized.
+- ``RayDatabaseDetector`` returns Stokes parameters per ray
+  (``RayDatabase.stokes``). For a map behind an analyzer, put a surface with a
+  ``PolarizerCoating`` in front of an ``IrradianceDetector``.
+- Other polarization-sensitive coatings raise ``NotImplementedError``.
 
 **Mirrors** have no implicit reflectance. ``MirrorConfig.reflectance`` (or
 ``SurfaceConfig.reflectance`` for a per-surface override) is *required*: a
-constant, a ``callable(wavelength_um) -> reflectance``, or an unpolarized
-coating. Constructing a mirror without one raises, so nobody silently gets a
+constant, a ``callable(wavelength_um) -> reflectance``, or a coating. Constructing a mirror without one raises, so nobody silently gets a
 100% reflector.
 
 **Bulk absorption** follows Beer-Lambert:

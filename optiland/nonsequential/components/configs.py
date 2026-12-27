@@ -50,11 +50,11 @@ class SurfaceConfig:
         coating: An ``optiland.coatings.BaseCoating`` for a refractive
             surface (e.g. an AR coating). When set, its reflectance/
             transmittance replace the bare Fresnel calculation, so NSQ and
-            the sequential engine agree on R. Must be an unpolarized coating
-            (``SimpleCoating``); a ``BaseCoatingPolarized`` instance (Jones-
-            matrix based -- ``FresnelCoating``, ``ThinFilmCoating``, ...)
-            raises ``NotImplementedError`` rather than being silently
-            degraded to its scalar average. Ignored on absorbing surfaces.
+            the sequential engine agree on R. A
+            ``FresnelCoating``, ``ThinFilmCoating``, ``PolarizerCoating`` or
+            ``RetarderCoating`` makes the trace track polarization; other
+            polarization-sensitive coatings raise ``NotImplementedError``.
+            Ignored on absorbing surfaces.
         aperture_radius: Semi-diameter override [mm].  Overrides the aperture
             computed from the compound config.
         geometry: A freeform face replacing the conic this compound would
@@ -74,7 +74,7 @@ class SurfaceConfig:
         reflectance: Required when ``interaction`` selects
             ``InteractionType.REFLECTIVE``: a constant in [0, 1], a
             wavelength-dependent ``callable(wavelength_um) -> reflectance``,
-            or an unpolarized ``BaseCoating``. See
+            or a ``BaseCoating``. See
             ``ReflectiveComponent`` -- constructing a reflective surface
             without one raises rather than defaulting to a perfect mirror.
     """
@@ -184,7 +184,7 @@ class MirrorConfig:
             oriented with the normal pointing toward +z.
         reflectance: Mirror reflectance: a constant in [0, 1], a
             wavelength-dependent ``callable(wavelength_um) -> reflectance``,
-            or an unpolarized ``optiland.coatings.BaseCoating`` (e.g.
+            or an ``optiland.coatings.BaseCoating`` (e.g.
             ``SimpleCoating``). Required -- there is no implicit
             perfect-mirror default: a mirror built without specifying
             how much light it reflects is a modelling bug, not a 100%

@@ -13,13 +13,15 @@ import numpy as np
 
 import optiland.backend as be
 from optiland.backend.utils import to_numpy
+from optiland.coatings import BaseCoatingPolarized
 from optiland.nonsequential.components.base import BaseComponent
 from optiland.nonsequential.components.coating_support import (
-    reject_polarized_coating,
+    reject_unsupported_coating,
     resolve_reflectance,
 )
 from optiland.nonsequential.components.ledger import LedgerBooking
 from optiland.nonsequential.materials.nsq_material import VACUUM
+from optiland.nonsequential.polarization import depolarize, reflect_at_mirror
 from optiland.nonsequential.rng import EventSlot
 from optiland.nonsequential.signatures import EventType, mark_event, mark_scatter
 
@@ -45,7 +47,7 @@ class ReflectiveComponent(BaseComponent, LedgerBooking):
     Attributes:
         cs: Coordinate system.
         geometry: Surface geometry.
-        reflectance: Constant, callable(wavelength_um), or unpolarized
+        reflectance: Constant, callable(wavelength_um), or
             BaseCoating giving the fraction of flux reflected.
         bsdf: Optional BSDF for scatter. None = specular mirror.
         name: Optional label.
@@ -72,16 +74,17 @@ class ReflectiveComponent(BaseComponent, LedgerBooking):
                 otherwise silently reflect 100% of incoming flux. Accepts a
                 constant in [0, 1], a ``callable(wavelength_um) ->
                 reflectance``, or an unpolarized ``optiland.coatings
-                .BaseCoating`` (e.g. ``SimpleCoating``); a
-                ``BaseCoatingPolarized`` instance raises
-                ``NotImplementedError`` at construction.
+                .BaseCoating`` (e.g. ``SimpleCoating``). With a
+                ``FresnelCoating``, ``ThinFilmCoating``, ``PolarizerCoating``
+                or ``RetarderCoating`` the trace tracks polarization; any other
+                ``BaseCoatingPolarized`` raises ``NotImplementedError``.
             bsdf: Optional BSDF scatter model. None = perfect mirror.
             material_front: Medium on the front side (default: vacuum).
             name: Optional label.
             scatter_fraction: Probability that a hit ray is routed through
                 ``bsdf`` rather than specularly reflected.
         """
-        reject_polarized_coating(reflectance, surface_name=name)
+        reject_unsupported_coating(reflectance, surface_name=name)
         self.reflectance = reflectance
         self.reset_ledger()
         super().__init__(
@@ -155,7 +158,14 @@ class ReflectiveComponent(BaseComponent, LedgerBooking):
 
         # D-3: reflectance is mandatory, applied to every hit ray regardless
         # of whether it also scatters through a BSDF below.
-        R = resolve_reflectance(self.reflectance, rays.wavelength)
+        polarized = isinstance(self.reflectance, BaseCoatingPolarized)
+        R = (
+            None
+            if polarized
+            else resolve_reflectance(self.reflectance, rays.wavelength)
+        )
+        if rays.e_field is not None:
+            R = reflect_at_mirror(rays, self, dirs, normals, reflected, hit_mask, R)
         # The (1 - R) a mirror below unit reflectance removes is a
         # destination, not a leak. Booked before the multiply, while the
         # incoming weight is still in hand. The event is exactly
@@ -211,6 +221,8 @@ class ReflectiveComponent(BaseComponent, LedgerBooking):
         rays.L = new_dirs[:, 0]
         rays.M = new_dirs[:, 1]
         rays.N = new_dirs[:, 2]
+        if bsdf_ir.kind != "none":
+            depolarize(rays, scatters)
 
         # n_current unchanged (reflection stays in same medium)
         rays.bounce = be.where(hit_mask, rays.bounce + 1, rays.bounce)

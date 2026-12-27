@@ -69,9 +69,8 @@ class ConversionReport:
             They are traced with the sequential geometry itself; the lens
             edge stays a cylinder at the mean rim sag.
         polarization_dropped: True if any sequential surface had a
-            polarization-sensitive (Jones-matrix) coating -- NSQ rays carry
-            no polarization state, so these are dropped entirely, not
-            approximated.
+            polarization-sensitive (Jones-matrix) coating -- the
+            conversion drops these entirely; it does not approximate them.
     """
 
     coated_surfaces: list[str] = _dc_field(default_factory=list)
@@ -121,7 +120,7 @@ class ConversionReport:
         if self.polarization_dropped:
             lines.append(
                 "Polarization-sensitive coatings were dropped entirely "
-                "(NSQ rays carry no polarization state)."
+                "(add them again through SurfaceConfig.coating)."
             )
         if not lines:
             return "Conversion was fully faithful: nothing was dropped or approximated."
@@ -237,7 +236,8 @@ def _warn_polarization_dropped() -> None:
     """Warn that polarization coatings are not carried over to the NSQ scene."""
     warnings.warn(
         "Polarization coatings and Jones matrices on sequential surfaces are not "
-        "carried over to the NSQ scene. Polarization tracking in NSQ is deferred.",
+        "carried over to the NSQ scene. Add the coatings again through "
+        "SurfaceConfig.coating.",
         UserWarning,
         stacklevel=3,  # the caller of sequential_to_nonsequential
     )

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from optiland.nonsequential.materials.nsq_material import NSQMaterial
     from optiland.nonsequential.sources.base import Spectrum
     from optiland.nonsequential.sources.ies import EmitterShape
+    from optiland.rays import PolarizationState
 
 
 @dataclass
@@ -32,6 +33,8 @@ class PointSourceConfig:
         half_angle_deg: Half-angle of the emission cone [deg].
             90 = hemisphere, 180 = full sphere (isotropic).
         medium: Medium the source is embedded in (default: vacuum).
+        polarization: Polarization of the emitted light, in the source's own axes
+            (default: unpolarized). Setting it makes the trace track polarization.
     """
 
     spectrum: Spectrum
@@ -39,6 +42,7 @@ class PointSourceConfig:
     total_flux_lumens: float | None = None
     half_angle_deg: float = 90.0
     medium: NSQMaterial | None = field(default=None)
+    polarization: PolarizationState | None = None
 
 
 @dataclass
@@ -56,6 +60,8 @@ class CollimatedSourceConfig:
         profile: Spatial profile -- ``'tophat'`` or ``'gaussian'``.
         gaussian_sigma: Gaussian sigma [mm]. Defaults to aperture_radius / 2.
         medium: Medium the source is embedded in (default: vacuum).
+        polarization: Polarization of the emitted light, in the source's own axes
+            (default: unpolarized). Setting it makes the trace track polarization.
     """
 
     spectrum: Spectrum
@@ -65,6 +71,7 @@ class CollimatedSourceConfig:
     profile: str = "tophat"
     gaussian_sigma: float | None = None
     medium: NSQMaterial | None = field(default=None)
+    polarization: PolarizationState | None = None
 
 
 @dataclass
@@ -87,6 +94,8 @@ class ExtendedSourceConfig:
             they are cosine-weighted over the full hemisphere (Lambertian),
             and values above 90 behave the same as 90.
         medium: Medium the source is embedded in (default: vacuum).
+        polarization: Polarization of the emitted light, in the source's own axes
+            (default: unpolarized). Setting it makes the trace track polarization.
     """
 
     spectrum: Spectrum
@@ -97,6 +106,7 @@ class ExtendedSourceConfig:
     aperture_radius: float | None = None
     half_angle_deg: float = 90.0
     medium: NSQMaterial | None = field(default=None)
+    polarization: PolarizationState | None = None
 
 
 @dataclass
@@ -113,6 +123,8 @@ class IESSourceConfig:
         total_flux: Total emitted flux [W]. Defaults to the flux of the file; a
             value rescales the distribution.
         medium: Medium the source is embedded in (default: vacuum).
+        polarization: Polarization of the emitted light, in the source's own axes
+            (default: unpolarized). Setting it makes the trace track polarization.
     """
 
     path: str | Path
@@ -121,3 +133,4 @@ class IESSourceConfig:
     spectrum: Spectrum | None = None
     total_flux: Any = None
     medium: NSQMaterial | None = field(default=None)
+    polarization: PolarizationState | None = None

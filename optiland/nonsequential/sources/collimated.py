@@ -21,6 +21,7 @@ from optiland.nonsequential.sources.base import BaseNSQSource, Spectrum
 if TYPE_CHECKING:
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.rng import NSQRng
+    from optiland.rays import PolarizationState
 
 # Bounded rejection-sampling attempts for the truncated Gaussian disk. Each
 # round accepts ~1 - exp(-2) ~ 86% of samples for the default sigma =
@@ -56,6 +57,7 @@ class CollimatedSource(BaseNSQSource):
         profile: Literal["tophat", "gaussian"] = "tophat",
         gaussian_sigma: float | None = None,
         medium=None,
+        polarization: PolarizationState | None = None,
     ) -> None:
         """Initialize CollimatedSource.
 
@@ -68,8 +70,10 @@ class CollimatedSource(BaseNSQSource):
             gaussian_sigma: Gaussian standard deviation [mm].
                 Defaults to aperture_radius / 2 if None.
             medium: Medium the source is embedded in (default: vacuum).
+            polarization: Polarization of the emitted light, in the source's
+                own axes (default: unpolarized).
         """
-        super().__init__(cs, spectrum, total_flux)
+        super().__init__(cs, spectrum, total_flux, polarization)
         self.aperture_radius = as_detached_param(
             aperture_radius, "aperture_radius", "CollimatedSource"
         )

@@ -455,6 +455,9 @@ def _serialize_source(name: str, source: Any) -> dict:
     spectrum_d = _serialize_spectrum(source.spectrum)
     total_flux = _to_float(source.total_flux)
     medium = _serialize_material(getattr(source, "medium", None))
+    polarization_d = {}
+    if source.polarization is not None:
+        polarization_d["polarization"] = source.polarization.to_dict()
 
     if isinstance(source, PointSource):
         return {
@@ -465,6 +468,7 @@ def _serialize_source(name: str, source: Any) -> dict:
             "total_flux": total_flux,
             "half_angle_deg": _to_float(source.half_angle_deg),
             "medium": medium,
+            **polarization_d,
         }
 
     if isinstance(source, CollimatedSource):
@@ -478,6 +482,7 @@ def _serialize_source(name: str, source: Any) -> dict:
             "profile": source.profile,
             "gaussian_sigma": _to_float(source.gaussian_sigma),
             "medium": medium,
+            **polarization_d,
         }
 
     if isinstance(source, ExtendedSource):
@@ -496,6 +501,7 @@ def _serialize_source(name: str, source: Any) -> dict:
             ),
             "half_angle_deg": _to_float(source.half_angle_deg),
             "medium": medium,
+            **polarization_d,
         }
 
     if isinstance(source, IESSource):
@@ -518,6 +524,7 @@ def _serialize_source(name: str, source: Any) -> dict:
                 "keywords": photometry.keywords,
             },
             "medium": medium,
+            **polarization_d,
         }
 
     raise TypeError(
@@ -542,6 +549,7 @@ def _deserialize_source(d: dict, scene: NSQScene) -> None:
         ExtendedSourceConfig,
         PointSourceConfig,
     )
+    from optiland.rays import PolarizationState  # noqa: PLC0415
 
     stype = d["type"]
     name = d["name"]
@@ -549,6 +557,9 @@ def _deserialize_source(d: dict, scene: NSQScene) -> None:
     spectrum = _deserialize_spectrum(d["spectrum"])
     total_flux = d["total_flux"]
     medium = _deserialize_material(d.get("medium"))
+    polarization = d.get("polarization")
+    if polarization is not None:
+        polarization = PolarizationState.from_dict(polarization)
 
     if stype == "point":
         config = PointSourceConfig(
@@ -556,6 +567,7 @@ def _deserialize_source(d: dict, scene: NSQScene) -> None:
             total_flux=total_flux,
             half_angle_deg=d.get("half_angle_deg", 90.0),
             medium=medium,
+            polarization=polarization,
         )
         scene.add_source(name, cs, config)
 
@@ -567,6 +579,7 @@ def _deserialize_source(d: dict, scene: NSQScene) -> None:
             profile=d.get("profile", "tophat"),
             gaussian_sigma=d.get("gaussian_sigma"),
             medium=medium,
+            polarization=polarization,
         )
         scene.add_source(name, cs, config)
 
@@ -579,6 +592,7 @@ def _deserialize_source(d: dict, scene: NSQScene) -> None:
             aperture_radius=d.get("aperture_radius"),
             half_angle_deg=d.get("half_angle_deg", 90.0),
             medium=medium,
+            polarization=polarization,
         )
         scene.add_source(name, cs, config)
 
@@ -598,6 +612,7 @@ def _deserialize_source(d: dict, scene: NSQScene) -> None:
             size=d["size"],
             total_flux=total_flux,
             medium=medium,
+            polarization=polarization,
         )
         scene.source_registry.add(name, source)
 

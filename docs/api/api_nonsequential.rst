@@ -105,6 +105,12 @@ Paths and path filters
    :members:
    :show-inheritance:
 
+Polarization
+------------
+
+.. automodule:: optiland.nonsequential.polarization
+   :members: stokes_parameters, scene_is_polarized, is_supported_coating
+
 Stray-light analysis
 --------------------
 
@@ -463,7 +469,7 @@ Components
      - float | Callable | ``BaseCoating``
      - *(required)*
      - Mirror reflectance: a constant in [0, 1], a
-       ``callable(wavelength_um) -> reflectance``, or an unpolarized
+       ``callable(wavelength_um) -> reflectance``, or an
        ``optiland.coatings`` coating. **No implicit default**: a mirror
        built without one raises rather than reflecting 100%.
    * - ``conic``
@@ -509,10 +515,9 @@ All fields default to ``None`` (use the compound-level default).
      - ``None``
      - An ``optiland.coatings`` coating (e.g. an AR coating) for a refractive
        surface; its reflectance/transmittance replace bare Fresnel, so NSQ
-       and the sequential engine agree on R. Must be unpolarized
-       (``SimpleCoating``); a polarization-sensitive coating
-       (``BaseCoatingPolarized``) raises rather than being silently
-       degraded to its scalar average. Ignored on absorbing surfaces.
+       and the sequential engine agree on R. A ``FresnelCoating``,
+       ``ThinFilmCoating``, ``PolarizerCoating`` or ``RetarderCoating`` makes
+       the trace track polarization. Ignored on absorbing surfaces.
    * - ``aperture_radius``
      - float | None
      - ``None``

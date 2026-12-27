@@ -167,6 +167,7 @@ class NSQTracer:
         backend: TracerBackend | str | None = None,
         record_paths: bool | int = False,
         paths: bool | int = False,
+        polarized: bool = False,
     ) -> SimulationResult:
         """Run the simulation and return results.
 
@@ -193,6 +194,11 @@ class NSQTracer:
                 events are kept per ray (default 8). Detectors with a
                 ``path_filter`` turn tracking on by themselves. See
                 :mod:`optiland.nonsequential.paths`.
+            polarized: ``True`` tracks the polarization of each ray, so that a
+                surface treats it as its own mixture of s and p instead of
+                their average. A source with a polarization state or a
+                polarization-sensitive coating turns tracking on by itself.
+                See :mod:`optiland.nonsequential.polarization`.
 
         Returns:
             SimulationResult.
@@ -200,17 +206,21 @@ class NSQTracer:
         from optiland.nonsequential.backends.registry import (  # noqa: PLC0415
             resolve_backend_with_ir,
         )
+        from optiland.nonsequential.polarization import (  # noqa: PLC0415
+            scene_is_polarized,
+        )
 
         needs_paths = bool(paths) or any(
             getattr(d, "path_filter", None) is not None for d in self.scene.detectors
         )
+        polarized = polarized or scene_is_polarized(self.scene)
         requested = backend or self.backend
         ir = None
         if requested is None:
             resolved_backend, engine = _default_backend(seed), ""
         else:
             resolved_backend, note, ir = resolve_backend_with_ir(
-                requested, self.scene, seed, needs_paths
+                requested, self.scene, seed, needs_paths, polarized
             )
             engine = note if isinstance(requested, str) else ""
         extra = {"ir": ir} if resolved_backend.accepts_ir else {}
@@ -226,6 +236,7 @@ class NSQTracer:
             **extra,
             # Only sent when used, so a backend without the argument still works.
             **({"paths": paths} if paths else {}),
+            **({"polarized": True} if polarized else {}),
         )
         if engine:
             result.diagnostics = replace(result.diagnostics, engine=engine)

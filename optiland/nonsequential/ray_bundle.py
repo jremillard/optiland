@@ -100,6 +100,10 @@ class NSQRayBundle:
             :class:`~optiland.nonsequential.signatures.EventType` of the
             interaction being processed, or -1. Written by
             ``BaseComponent.interact`` and consumed in the same bounce.
+        e_field: Complex electric field in global axes, shape (N, 3, 2), of
+            unit power. The two columns do not interfere, so partly polarized
+            light fits too. ``None`` unless the trace tracks polarization. See
+            :mod:`optiland.nonsequential.polarization`.
     """
 
     x: np.ndarray
@@ -124,6 +128,7 @@ class NSQRayBundle:
     sig_overflow: np.ndarray | None = None
     touched: np.ndarray | None = None
     event_type: np.ndarray | None = None
+    e_field: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         if self.k_current is None:
@@ -165,11 +170,14 @@ class NSQRayBundle:
         """Ray directions as (N, 3) unit-vector array."""
         return be.stack([self.L, self.M, self.N], axis=1)
 
-    def _signature_rows(self, rows: np.ndarray) -> dict:
-        """Copies of the path-signature fields at ``rows`` (empty if untracked)."""
-        if self.sig_events is None:
-            return {}
-        return {name: getattr(self, name)[rows] for name in _SIGNATURE_FIELDS}
+    def _optional_rows(self, rows: np.ndarray) -> dict:
+        """Copies of the tracked optional fields at ``rows`` (empty if none is)."""
+        kwargs = {}
+        if self.sig_events is not None:
+            kwargs = {name: getattr(self, name)[rows] for name in _SIGNATURE_FIELDS}
+        if self.e_field is not None:
+            kwargs["e_field"] = self.e_field[rows]
+        return kwargs
 
     def compact(self) -> NSQRayBundle:
         """Return a new bundle containing only alive rays.
@@ -196,7 +204,7 @@ class NSQRayBundle:
             medium_depth=self.medium_depth[mask],
             medium_stack_underflows=self.medium_stack_underflows[mask],
             last_step=self.last_step[mask],
-            **self._signature_rows(mask),
+            **self._optional_rows(mask),
         )
         if self.ray_id is not None:
             kwargs["ray_id"] = self.ray_id[mask]
@@ -281,7 +289,7 @@ class NSQRayBundle:
             medium_depth=self.medium_depth[idx].copy(),
             medium_stack_underflows=self.medium_stack_underflows[idx].copy(),
             last_step=self.last_step[idx].copy(),
-            **self._signature_rows(idx),
+            **self._optional_rows(idx),
         )
         if ray_id is not None:
             kwargs["ray_id"] = ray_id
@@ -328,6 +336,8 @@ class NSQRayBundle:
         if all(b.sig_events is not None for b in bundles):
             for name in _SIGNATURE_FIELDS:
                 kwargs[name] = np.concatenate([getattr(b, name) for b in bundles])
+        if all(b.e_field is not None for b in bundles):
+            kwargs["e_field"] = np.concatenate([b.e_field for b in bundles])
         if all(b.ray_id is not None for b in bundles):
             kwargs["ray_id"] = np.concatenate([b.ray_id for b in bundles])
         return NSQRayBundle(**kwargs)

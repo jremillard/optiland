@@ -32,6 +32,11 @@ from optiland.nonsequential.diagnostics import build_diagnostics
 from optiland.nonsequential.ir.lower import lower
 from optiland.nonsequential.path_recording import PathRecorder
 from optiland.nonsequential.paths import PathTracker, make_tracker
+from optiland.nonsequential.polarization import (
+    check_coating_sides,
+    scene_is_polarized,
+    start_polarization,
+)
 from optiland.nonsequential.sampling import russian_roulette
 
 if TYPE_CHECKING:
@@ -147,6 +152,7 @@ class TraceContext:
             components, with transforms and parameters cached for this trace.
         path_tracker: Path-signature state, or ``None`` when neither
             ``paths`` nor any detector path filter asks for signatures.
+        polarized: Whether the rays carry their polarization.
     """
 
     scene: NSQScene
@@ -162,6 +168,7 @@ class TraceContext:
     t_start: float
     intersector: SceneIntersector
     path_tracker: PathTracker | None = None
+    polarized: bool = False
     stats: TraceStats = field(default_factory=TraceStats)
     ids: RayIdCounter = field(default_factory=RayIdCounter)
     _bounding_scale: float | None = None
@@ -207,6 +214,7 @@ def begin_trace(
     record_paths: bool | int,
     limits: tuple[int, float, int],
     paths: bool | int = False,
+    polarized: bool = False,
 ) -> TraceContext:
     """Reset the scene and build the context for a new trace.
 
@@ -217,6 +225,7 @@ def begin_trace(
         record_paths: Path-recording request.
         limits: ``(max_depth, min_flux_fraction, batch_size)``.
         paths: Path-signature request; see ``TracerBackend.trace``.
+        polarized: Polarization request; see ``TracerBackend.trace``.
 
     Returns:
         The initialised :class:`TraceContext`.
@@ -228,6 +237,9 @@ def begin_trace(
         LedgerBooking,
     )
 
+    polarized = polarized or scene_is_polarized(scene)
+    if polarized:
+        check_coating_sides(scene)
     for det in scene.detectors:
         det.reset()
     for comp in scene.surfaces:
@@ -265,6 +277,7 @@ def begin_trace(
         path_tracker=make_tracker(
             scene, ir, get_detector_names(scene), paths, num_rays_total
         ),
+        polarized=polarized,
     )
 
 
@@ -297,6 +310,8 @@ def source_batches(ctx: TraceContext) -> Iterator[tuple[NSQRayBundle, str]]:
                 rays.flux = rays.flux * (batch / source_num_rays)
             if ctx.path_tracker is not None:
                 ctx.path_tracker.start(rays)
+            if ctx.polarized:
+                start_polarization(rays, source)
             yield rays, source_name
             source_remaining -= batch
 

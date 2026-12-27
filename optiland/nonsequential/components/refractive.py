@@ -15,12 +15,18 @@ import numpy as np
 
 import optiland.backend as be
 from optiland.backend.utils import to_numpy
+from optiland.coatings import BaseCoatingPolarized
 from optiland.nonsequential.components.base import BaseComponent
 from optiland.nonsequential.components.coating_support import (
-    reject_polarized_coating,
+    reject_unsupported_coating,
 )
 from optiland.nonsequential.components.ledger import LedgerBooking
 from optiland.nonsequential.materials.nsq_material import medium_stack_id
+from optiland.nonsequential.polarization import (
+    depolarize,
+    split_at_interface,
+    with_polarized_split,
+)
 from optiland.nonsequential.ray_bundle import (
     MEDIUM_STACK_EMPTY,
     MEDIUM_STACK_MAX_DEPTH,
@@ -150,12 +156,12 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
             coating: Optional ``optiland.coatings.BaseCoating`` (e.g.
                 ``SimpleCoating``). When set, its ``.reflectance``/
                 ``.transmittance`` replace the bare Fresnel R/T so NSQ
-                agrees with the sequential engine's coating model. Must be
-                unpolarized -- a ``BaseCoatingPolarized`` instance raises
-                ``NotImplementedError`` immediately, since NSQ rays carry no
-                polarization state.
+                agrees with the sequential engine's coating model. With a
+                ``FresnelCoating``, ``ThinFilmCoating``, ``PolarizerCoating``
+                or ``RetarderCoating`` the trace tracks polarization; any other
+                ``BaseCoatingPolarized`` raises ``NotImplementedError``.
         """
-        reject_polarized_coating(coating, surface_name=name)
+        reject_unsupported_coating(coating, surface_name=name)
         self.coating = coating
         self.reset_ledger()
         super().__init__(
@@ -226,6 +232,11 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
 
         self._advance_to_hit(rays, t, hit_mask)
         iface = self._resolve_interface(rays, normals, n_geom)
+        split = None
+        if rays.e_field is not None:
+            refracted = self._refracted_dirs(iface, normals)
+            split = split_at_interface(rays, self, iface, normals, refracted, hit_mask)
+            iface = with_polarized_split(iface, split)
         do_reflect, weight = self._choose_branch(iface, draw, sampling, forced_branch)
         mark_event(rays, hit_mask, EventType.FRESNEL_R, where=do_reflect)
 
@@ -240,6 +251,8 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         rays.flux = rays.flux * be.where(hit_mask, weight, be.ones_like(weight))
 
         self._redirect(rays, iface, normals, hit_mask, do_reflect)
+        if split is not None:
+            split.select(rays, hit_mask, do_reflect)
 
         # Update n_current/k_current: stays medium 1 on reflect, becomes
         # medium 2 on refract.
@@ -363,7 +376,9 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         # wavelength-independent, possibly lossy: R + T < 1) values -- except
         # under TIR, where there is no real transmitted wave regardless of
         # what the coating claims, so reflection stays forced to R=1, T=0.
-        if self.coating is not None:
+        if self.coating is not None and not isinstance(
+            self.coating, BaseCoatingPolarized
+        ):
             R_used = be.ones_like(R_fresnel) * float(self.coating.reflectance)
             T_used = be.ones_like(R_fresnel) * float(self.coating.transmittance)
         else:
@@ -426,13 +441,13 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         # branch regardless of p -- exact flux conservation in
         # expectation, with the shortfall R+T<1 taken up by the
         # deterministic T weight rather than a separate absorption draw.
-        # For TIR rays weight stays 1.0 (full reflection is deterministic).
+        # For TIR rays the reflection is deterministic, so the weight is R itself:
+        # 1, or less if a coating absorbs part of the evanescent wave.
         p_det = be.array(p_np)  # detached copy used as denominator
         weight_reflect = R_used / (p_det + 1e-30)
         weight_transmit = T_used / (1.0 - p_det + 1e-30)
         weight = be.where(do_reflect, weight_reflect, weight_transmit)
-        # TIR: weight is exactly 1
-        weight = be.where(tir, be.ones_like(weight), weight)
+        weight = be.where(tir, R_used, weight)
         return do_reflect, weight
 
     @staticmethod
@@ -614,6 +629,7 @@ class RefractiveComponent(BaseComponent, LedgerBooking):
         rays.L = new_dirs[:, 0]
         rays.M = new_dirs[:, 1]
         rays.N = new_dirs[:, 2]
+        depolarize(rays, scatters)
         bsdf_gate = be.where(scatters, bsdf_weights, be.ones_like(bsdf_weights))
         # A lobe's weight is a fraction of the incident flux, so what the
         # lobe does not return was removed at this surface.

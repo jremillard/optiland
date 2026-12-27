@@ -258,6 +258,7 @@ class NSQScene:
         backend: TracerBackend | str | None = None,
         record_paths: bool | int = False,
         paths: bool | int = False,
+        polarized: bool = False,
     ) -> SimulationResult:
         """Run the Monte Carlo simulation and return results.
 
@@ -292,6 +293,11 @@ class NSQScene:
                 events are kept per ray (default 8). Detectors with a
                 ``path_filter`` turn tracking on by themselves. See
                 :mod:`optiland.nonsequential.paths`.
+            polarized: ``True`` tracks the polarization of each ray, so that a
+                surface treats it as its own mixture of s and p instead of
+                their average. A source with a polarization state or a
+                polarization-sensitive coating turns tracking on by itself.
+                See :mod:`optiland.nonsequential.polarization`.
 
         Returns:
             SimulationResult with per-detector results and statistics.
@@ -308,6 +314,7 @@ class NSQScene:
             seed=seed,
             record_paths=record_paths,
             paths=paths,
+            polarized=polarized,
         )
 
     def view(
@@ -484,6 +491,7 @@ def _build_source(cs: CoordinateSystem, config) -> object:
             total_flux=_resolve_total_flux(config),
             half_angle_deg=config.half_angle_deg,
             medium=getattr(config, "medium", None),
+            polarization=config.polarization,
         )
     if isinstance(config, CollimatedSourceConfig):
         return CollimatedSource(
@@ -494,6 +502,7 @@ def _build_source(cs: CoordinateSystem, config) -> object:
             profile=config.profile,
             gaussian_sigma=config.gaussian_sigma,
             medium=getattr(config, "medium", None),
+            polarization=config.polarization,
         )
     if isinstance(config, ExtendedSourceConfig):
         return ExtendedSource(
@@ -505,6 +514,7 @@ def _build_source(cs: CoordinateSystem, config) -> object:
             aperture_radius=config.aperture_radius,
             half_angle_deg=config.half_angle_deg,
             medium=getattr(config, "medium", None),
+            polarization=config.polarization,
         )
     if isinstance(config, IESSourceConfig):
         return IESSource(
@@ -515,6 +525,7 @@ def _build_source(cs: CoordinateSystem, config) -> object:
             size=config.size,
             total_flux=config.total_flux,
             medium=config.medium,
+            polarization=config.polarization,
         )
     raise TypeError(
         f"Unrecognised source config type: {type(config).__name__}. "
