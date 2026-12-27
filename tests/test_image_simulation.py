@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from scipy.ndimage import zoom
 
 import optiland.backend as be
@@ -10,6 +11,7 @@ from optiland.analysis.image_simulation import (
     PSFBasisGenerator,
     SpatiallyVariableSimulator,
 )
+from optiland.psf import FFTPSF
 from optiland.samples.objectives import ReverseTelephoto, Telephoto
 from tests.utils import assert_allclose
 
@@ -197,3 +199,83 @@ def test_image_simulation_engine_resampling_preserves_backend_contract(
         assert torch.all(torch.isfinite(upsample_grad))
         assert torch.all(torch.isfinite(result_grad))
         assert torch.any(result_grad != 0)
+
+
+def test_psf_basis_is_integrated_over_the_image_pixels(set_test_backend):
+    """A pixel of 5 PSF samples collects blocks of 5 samples around the origin."""
+    optic = ReverseTelephoto()
+    num_rays, grid_size, samples_per_pixel = 32, 64, 5
+    # On axis the sample pitch is wavelength * F-number / Q, with
+    # Q = grid_size / (num_rays - 1) and the F-number of the real marginal ray.
+    sin_u = abs(float(be.to_numpy(optic.trace_generic(0, 0, 0, 1, 0.55).M)[0]))
+    sample = 0.55e-3 / (2 * sin_u) * (num_rays - 1) / grid_size
+    pixel = samples_per_pixel * sample
+
+    # The middle PSF of the 3 x 3 field grid is the one on axis.
+    gen = PSFBasisGenerator(
+        optic, 0.55, (3, 3), num_rays, grid_size, pixel_pitch=(pixel, pixel)
+    )
+    eigen_psfs, coefficients, mean_psf = gen.generate_basis(n_components=9)
+    psf = be.to_numpy(
+        mean_psf + be.sum(coefficients[:, 1, 1][:, None, None] * eigen_psfs, axis=0)
+    )
+
+    raw = be.to_numpy(FFTPSF(optic, (0, 0), 0.55, num_rays, grid_size).psf)
+    raw = raw / raw.sum()
+    origin, middle = grid_size // 2, psf.shape[0] // 2
+    assert psf.shape[0] == psf.shape[1]
+    assert psf.shape[0] % 2 == 1
+    for row in (-2, 0, 1):
+        for col in (-1, 0, 2):
+            block = raw[
+                origin + 5 * row - 2 : origin + 5 * row + 3,
+                origin + 5 * col - 2 : origin + 5 * col + 3,
+            ]
+            assert_allclose(psf[middle + row, middle + col], block.sum(), atol=1e-5)
+    assert_allclose(psf.sum(), 1.0)
+
+
+@pytest.mark.parametrize("size", [65, 257])
+def test_blur_has_the_physical_width_of_the_psf(set_test_backend, size):
+    """The middle pixel of a one-pixel line keeps the energy that falls on it."""
+    optic = ReverseTelephoto()
+    num_rays, grid_size = 32, 64
+    config = {
+        "wavelengths": [0.55],
+        "psf_grid_shape": (3, 3),
+        "psf_size": grid_size,
+        "num_rays": num_rays,
+        "n_components": 8,
+        "padding": 16,
+    }
+    line = np.zeros((size, size))
+    line[size // 2] = 1.0
+    result = ImageSimulationEngine(optic, config).run(line)
+    middle = be.to_numpy(result)[0, 0, size // 2, size // 2]
+
+    # Line spread function in um, against the pixel from chief rays (mm).
+    sin_u = abs(float(be.to_numpy(optic.trace_generic(0, 0, 0, 1, 0.55).M)[0]))
+    sample = 0.55 / (2 * sin_u) * (num_rays - 1) / grid_size
+    line_spread = be.to_numpy(
+        FFTPSF(optic, (0, 0), 0.55, num_rays, grid_size).psf
+    ).sum(axis=1)
+    cumulative = np.concatenate([[0], np.cumsum(line_spread)]) / line_spread.sum()
+    edges = (np.arange(grid_size + 1) - grid_size // 2 - 0.5) * sample
+    chief = optic.trace_generic(be.array([-1.0, 1.0]), 0, 0, 0, 0.55).x
+    pixel = abs(np.diff(be.to_numpy(chief))[0]) * 1e3 / size
+    expected = np.diff(np.interp([-pixel / 2, pixel / 2], edges, cumulative))[0]
+
+    assert_allclose(middle, expected, atol=0.01)
+
+
+def test_blur_keeps_a_uniform_image_uniform(set_test_backend):
+    """Exact for one PSF; the change of the PSF over the field leaves 0.1 %."""
+    config = {
+        "wavelengths": [0.55],
+        "psf_grid_shape": (3, 3),
+        "psf_size": 64,
+        "num_rays": 32,
+        "padding": 16,
+    }
+    result = ImageSimulationEngine(ReverseTelephoto(), config).run(np.ones((33, 33)))
+    assert_allclose(be.to_numpy(result)[0, 0, 4:-4, 4:-4], 1.0, atol=5e-3)

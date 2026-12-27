@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import math
+
 import numpy as np
 from scipy.ndimage import zoom
 
 import optiland.backend as be
+from optiland.psf._fft_sampling import pupil_frequency_steps
 from optiland.psf.fft import FFTPSF
 
 
@@ -28,6 +31,11 @@ class PSFBasisGenerator:
             Default: "chief_ray".
         remove_tilt (bool, optional): Whether to remove wavefront tilt.
             Default: False.
+        pixel_pitch (tuple, optional): (dx, dy) size in mm of the image pixels
+            that the PSFs are to be convolved with. Each PSF is then integrated
+            over these pixels, on a square grid with an odd number of pixels.
+            If None, the PSFs keep the samples of the FFT, whose pitch depends
+            on the wavelength, the F-number and `psf_grid_size`. Default: None.
     """
 
     def __init__(
@@ -39,6 +47,7 @@ class PSFBasisGenerator:
         psf_grid_size=None,
         strategy="chief_ray",
         remove_tilt=False,
+        pixel_pitch=None,
     ):
         self.optic = optic
         self.wavelength = wavelength
@@ -47,6 +56,7 @@ class PSFBasisGenerator:
         self.psf_grid_size = psf_grid_size
         self.strategy = strategy
         self.remove_tilt = remove_tilt
+        self.pixel_pitch = pixel_pitch
 
     def generate_basis(self, n_components=3):
         """
@@ -114,6 +124,7 @@ class PSFBasisGenerator:
     def _compute_psf_grid(self):
         """Generates the stack of PSFs across the field of view."""
         psfs = []
+        sample_sizes = []
         ny, nx = self.grid_shape
 
         # Iterate over normalized field coordinates [-1, 1]
@@ -135,12 +146,79 @@ class PSFBasisGenerator:
                     remove_tilt=self.remove_tilt,
                 )
 
-                # Normalize sum to 1 to treat as probability distribution
-                raw_psf = psf_calc.psf
-                norm_psf = raw_psf / be.sum(raw_psf)
-                psfs.append(norm_psf)
+                psfs.append(psf_calc.psf)
+                if self.pixel_pitch is not None:
+                    sample_sizes.append(self._sample_size_in_pixels(psf_calc))
 
-        return be.stack(psfs)
+        if self.pixel_pitch is not None:
+            psfs = self._integrate_over_pixels(psfs, sample_sizes)
+
+        # Normalize sum to 1 to treat as probability distribution
+        return be.stack([psf / be.sum(psf) for psf in psfs])
+
+    def _sample_size_in_pixels(self, psf):
+        """Size of one PSF sample in units of the image pixel.
+
+        Args:
+            psf (ScalarFFTPSF | VectorialFFTPSF): The PSF.
+
+        Returns:
+            tuple: The sample size along x and along y.
+        """
+        step_y, step_x = pupil_frequency_steps(
+            self.optic, psf.fields[0].coord, self.wavelength, psf.num_rays
+        )
+        dx, dy = self.pixel_pitch
+        return (
+            1 / (psf.grid_size * step_x * dx),
+            1 / (psf.grid_size * step_y * dy),
+        )
+
+    def _integrate_over_pixels(self, psfs, sample_sizes):
+        """Integrates PSFs over the image pixels, on one common grid.
+
+        Args:
+            psfs (list): The PSFs, all of the same shape.
+            sample_sizes (list): The sample size of each PSF in pixels, (x, y).
+
+        Returns:
+            list: The PSFs on a square grid with an odd number of pixels, with
+            their origin at the center of the middle pixel.
+        """
+        largest = max(
+            float(be.to_numpy(size)) for pair in sample_sizes for size in pair
+        )
+        half = math.ceil(max(psfs[0].shape) / 2 * largest)
+        # The basis can hold up to one component per PSF. A PSF far smaller than
+        # a pixel must still leave as many pixels as that.
+        half = max(half, math.ceil(math.sqrt(len(psfs)) / 2))
+
+        pixel_psfs = []
+        for psf, (size_x, size_y) in zip(psfs, sample_sizes, strict=True):
+            weights_y = self._overlap_weights(psf.shape[0], size_y, half)
+            weights_x = self._overlap_weights(psf.shape[1], size_x, half)
+            rows = be.matmul(weights_y, psf)
+            pixel_psfs.append(be.matmul(rows, be.transpose(weights_x, (1, 0))))
+        return pixel_psfs
+
+    @staticmethod
+    def _overlap_weights(num_samples, sample_size, half):
+        """Fraction of each PSF sample that falls on each image pixel.
+
+        Args:
+            num_samples (int): Number of samples. The origin is at the sample
+                `num_samples // 2`, as `fftshift` leaves it.
+            sample_size (float): Size of a sample in pixels.
+            half (int): Number of pixels on each side of the middle pixel.
+
+        Returns:
+            be.ndarray: Weights of shape (2 * half + 1, num_samples).
+        """
+        samples = (be.arange(num_samples) - num_samples // 2) * sample_size
+        pixels = be.arange(2 * half + 1)[:, None] - half
+        upper = be.minimum(pixels + 0.5, samples[None, :] + sample_size / 2)
+        lower = be.maximum(pixels - 0.5, samples[None, :] - sample_size / 2)
+        return be.maximum(upper - lower, 0.0) / sample_size
 
     @staticmethod
     def resize_coefficient_map(coeff_map, target_shape):

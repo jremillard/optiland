@@ -9,6 +9,8 @@ import optiland.backend as be
 from ..distortion_strategies import ChiefRayReferencePoint
 
 if TYPE_CHECKING:
+    from optiland._types import BEArray
+
     from ..distortion_strategies import ReferencePointStrategy
 
 
@@ -55,6 +57,50 @@ class DistortionWarper:
                 features.append((x**i) * (y**j))
         return be.stack(features, axis=1)
 
+    def _source_grid(self, num_grid_points):
+        """Square grid of points over the source field.
+
+        Args:
+            num_grid_points (int): Number of points along each axis.
+
+        Returns:
+            tuple: The flattened source coordinates x and y in [-1, 1], and the
+            normalized field coordinates Hx and Hy of the same points.
+        """
+        max_fx, max_fy = self.source_fov
+        linear = be.linspace(-1.0, 1.0, num_grid_points)
+        gx, gy = be.meshgrid(linear, linear)
+        gx_flat = gx.flatten()
+        gy_flat = gy.flatten()
+
+        # Normalize the physical field relative to Optic's full field for tracing
+        optic_max = self.optic.fields.max_field
+        hx_norm = gx_flat * max_fx / optic_max
+        hy_norm = gy_flat * max_fy / optic_max
+        return gx_flat, gy_flat, hx_norm, hy_norm
+
+    def image_pixel_pitch(
+        self, wavelength: float, image_shape: tuple[int, int], num_grid_points: int = 25
+    ) -> tuple[BEArray, BEArray]:
+        """Mean size of a source image pixel, projected onto the image surface.
+
+        The source image covers the whole source field, so this is the extent of
+        the image of that field divided by the number of pixels.
+
+        Args:
+            wavelength (float): The wavelength in micrometers.
+            image_shape (tuple[int, int]): The (H, W) shape of the source image.
+            num_grid_points (int): Number of field points along each axis from
+                which the extent is found. Defaults to 25.
+
+        Returns:
+            tuple[BEArray, BEArray]: The pitch along x (columns) and y (rows), in mm.
+        """
+        _, _, hx, hy = self._source_grid(num_grid_points)
+        x, y = self.reference_point.locate(self.optic, hx, hy, wavelength)
+        H, W = image_shape
+        return (be.max(x) - be.min(x)) / W, (be.max(y) - be.min(y)) / H
+
     def generate_distortion_map(
         self, wavelength, image_shape, num_grid_points=25, degree=5
     ):
@@ -69,22 +115,9 @@ class DistortionWarper:
         source point reaches map to coordinates outside [-1, 1].
         """
         H, W = image_shape
-        max_fx, max_fy = self.source_fov
 
         # 1. Trace Grid (normalized coordinates)
-        linear = be.linspace(-1.0, 1.0, num_grid_points)
-        gx, gy = be.meshgrid(linear, linear)
-        gx_flat = gx.flatten()
-        gy_flat = gy.flatten()
-
-        # Physical field units
-        phys_x = gx_flat * max_fx
-        phys_y = gy_flat * max_fy
-
-        # Normalize relative to Optic's full field for tracing
-        optic_max = self.optic.fields.max_field
-        hx_norm = phys_x / optic_max
-        hy_norm = phys_y / optic_max
+        gx_flat, gy_flat, hx_norm, hy_norm = self._source_grid(num_grid_points)
 
         # 2. Get Landing Coordinates (Real Image Plane) via the reference-point
         # strategy, so obscured/off-axis systems can be warped via the bundle
