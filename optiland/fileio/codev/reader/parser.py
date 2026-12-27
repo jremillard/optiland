@@ -16,6 +16,7 @@ import warnings
 from typing import Any
 
 import optiland.backend as be
+from optiland.fileio._glass_names import lens_file_glass_catalog
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.materials import AbbeMaterial, BaseMaterial, Material
 from optiland.physical_apertures import RadialAperture
@@ -555,7 +556,7 @@ class CodeVDataParser:
                 pass
         for candidate in _glass_name_candidates(name):
             try:
-                return Material(candidate)
+                return Material(candidate, catalog=lens_file_glass_catalog(candidate))
             except ValueError:
                 pass
         return None
@@ -564,7 +565,7 @@ class CodeVDataParser:
         """Bare glass name lookup with hyphen normalization."""
         for candidate in _glass_name_candidates(upper):
             try:
-                return Material(candidate)
+                return Material(candidate, catalog=lens_file_glass_catalog(candidate))
             except ValueError:
                 pass
         return None
