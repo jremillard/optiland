@@ -194,3 +194,96 @@ def test_differentiable_map_gradient(set_test_backend):
                 (reference_loss(plus) - reference_loss(minus)) / (2 * step)
             )
         assert_allclose(gradient, differences, rtol=1e-8, atol=1e-8)
+
+
+def _focusing_system(kind):
+    """An f = 100 mm system with a 20 mm aperture and an off-axis field.
+
+    Args:
+        kind: "lens" for a thin lens, "mirror" for a single concave mirror, or
+            "fold" for the thin lens followed by a 45 degree plane mirror.
+    """
+    optic = Optic()
+    optic.surfaces.add(index=0, thickness=be.inf)
+    if kind == "mirror":
+        optic.surfaces.add(
+            index=1,
+            radius=-200,
+            conic=-1,
+            thickness=-100,
+            material="mirror",
+            is_stop=True,
+        )
+        optic.surfaces.add(index=2)
+    else:
+        optic.surfaces.add(
+            index=1, z=0, surface_type="paraxial", f=100, is_stop=True
+        )
+        if kind == "fold":
+            optic.surfaces.add(index=2, z=50, ry=np.pi / 4, material="mirror")
+            optic.surfaces.add(index=3, z=50, x=-50, ry=-np.pi / 2)
+        else:
+            optic.surfaces.add(index=2, z=100)
+    optic.set_aperture("EPD", 20)
+    optic.fields.set_type("angle")
+    optic.fields.add(y=4)
+    optic.wavelengths.add(0.55, is_primary=True)
+    return optic
+
+
+def _mean_and_extent(kind):
+    """Return the power in the map, its mean angles and its half-widths."""
+    optic = _focusing_system(kind)
+    analysis = RadiantIntensity(
+        optic,
+        num_rays=20,
+        distribution="hexapolar",
+        use_absolute_units=False,
+        num_angular_bins_X=150,
+        num_angular_bins_Y=150,
+    )
+    power, _, _, xc, yc = (be.to_numpy(v) for v in analysis.data[0][0])
+    along_x, along_y = power.sum(axis=1), power.sum(axis=0)
+    total = power.sum()
+    means = (along_x @ xc / total, along_y @ yc / total)
+    extents = tuple(
+        np.ptp(centers[profile > 0.5]) / 2
+        for centers, profile in ((xc, along_x), (yc, along_y))
+    )
+    arriving = be.to_numpy(optic.surfaces.intensity[-1]).sum()
+    return total / arriving, means, extents
+
+
+@pytest.mark.parametrize("kind", ["lens", "mirror", "fold"])
+def test_all_light_of_a_cone_is_in_the_map_in_front_of_and_behind_mirrors(
+    set_test_backend, kind
+):
+    fraction, means, extents = _mean_and_extent(kind)
+    assert fraction == pytest.approx(1.0, abs=1e-4)
+    # The chief ray keeps the field angle of 4 degrees about x, and the marginal
+    # rays are atan(10 / 100) = 5.71 degrees from it. The bins are 0.2 degrees.
+    assert_allclose(means, (0.0, 4.0), atol=0.1)
+    assert_allclose(extents, (5.71, 5.71), atol=0.25)
+
+
+def test_light_against_the_main_beam_stays_beyond_90_degrees(accumulation_mode):
+    optic = Optic()
+    optic.fields.set_type("angle")
+    optic.fields.add(y=0)
+    optic.wavelengths.add(0.55, is_primary=True)
+    optic.surfaces.add(index=0)
+    surface = optic.surfaces[0]
+    tilt = np.radians(10.0)
+    # Most of the light runs along -z, a small part along +z.
+    surface.L = be.array([np.sin(tilt), np.sin(tilt)])
+    surface.M = be.array([0.0, 0.0])
+    surface.N = be.array([-np.cos(tilt), np.cos(tilt)])
+    surface.intensity = be.array([5.0, 1.0])
+    analysis = RadiantIntensity(
+        optic, use_absolute_units=False, skip_trace=True, num_angular_bins_X=30
+    )
+    power = be.to_numpy(analysis.data[0][0][0])
+    centers = be.to_numpy(analysis.data[0][0][3])
+    if accumulation_mode == "histogram":
+        assert power.sum() == pytest.approx(5.0)
+    assert power[np.abs(centers - 10.0) < 1.5].sum() == pytest.approx(5.0)
