@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
@@ -32,8 +33,6 @@ from optiland.samples.telescopes import HubbleTelescope
 from optiland.surfaces.object_surface import ObjectSurface
 
 from .utils import assert_allclose
-
-# TODO: add tests for non-air object and image spaces
 
 
 class Lens:
@@ -637,7 +636,8 @@ def get_optic_data():
                 "XPL": -20.237812690355327,
                 "XPD": 3.123730964467005,
                 "FNO": 6.47873542,
-                "invariant": -2.944675511067751,  # TODO: check this value with literature
+                # The definition gives -tan(60 deg) * EPD / 2 for an object in air.
+                "invariant": -2.944675511067751,
             },
         ),
     ]
@@ -927,6 +927,79 @@ def test_thick_lens(n1, n2, n3, r1, r2, d, set_test_backend):
         [tl.F1, tl.F2, tl.f1, tl.f2, tl.PP1, tl.PP2],
         [px.F1(), px.F2(), px.f1(), px.f2(), px.P1(), px.P2()],
     )
+
+
+def _immersed_lens(n1, n3, stop, object_distance, image_distance) -> Optic:
+    """The lens of the tests below, with a medium before and one behind it."""
+    lens = Optic()
+    media = [IdealMaterial(n) for n in (n1, 1.6, n3, n3)]
+    lens.surfaces.add(index=0, thickness=object_distance, material=media[0])
+    for index, radius, thickness in ((1, 40.0, 6.0), (2, -70.0, image_distance)):
+        lens.surfaces.add(
+            index=index,
+            radius=radius,
+            thickness=thickness,
+            material=media[index],
+            is_stop=index == stop,
+        )
+    lens.surfaces.add(index=3, material=media[3])
+    lens.wavelengths.add(value=0.55, is_primary=True)
+    lens.set_aperture(aperture_type="EPD", value=8.0)
+    return lens
+
+
+@pytest.mark.parametrize("n1, n3", [(1.0, 1.0), (1.33, 1.0), (1.0, 1.5), (1.33, 1.5)])
+@pytest.mark.parametrize("stop", [1, 2])
+def test_nodal_points_and_pupils_in_media(n1, n3, stop, set_test_backend):
+    n2, d = 1.6, 6.0
+    lens = _immersed_lens(n1, n3, stop, be.inf, 0.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=5.0)
+    px = lens.paraxial
+    model = ThickLens(n1, n2, n3, 40.0, -70.0, d)
+
+    # A ray through one nodal point leaves the other one at the same angle.
+    # Both lie n3 - n1 from the principal points, in units of 1 / power.
+    shift = (n3 - n1) / model.P
+    assert_allclose([px.N1(), px.N2()], [model.PP1 + shift, model.PP2 + shift])
+    # At the anti-principal and anti-nodal points the magnification is -1.
+    anti_principal = [model.F1 + model.f1, model.F2 + model.f2]
+    assert_allclose([px.P1anti(), px.P2anti()], anti_principal)
+    anti_nodal = [model.F1 - model.f2, model.F2 - model.f1]
+    assert_allclose([px.N1anti(), px.N2anti()], anti_nodal)
+
+    # The pupils are the images of the stop through one surface each.
+    if stop == 1:
+        entrance, exit_ = 0.0, n3 / (model.P2 - n2 / d)
+        exit_diameter = -8.0 * n2 * exit_ / (n3 * d)
+    else:
+        entrance, exit_ = n1 / (n2 / d - model.P1), 0.0
+        exit_diameter = 8.0 * n1 * d / (n2 * entrance)
+    assert_allclose([px.EPL(), px.XPL()], [entrance, exit_], atol=1e-12)
+    assert_allclose(px.XPD(), exit_diameter)
+    assert_allclose(px.FNO(), n3 / model.P / 8.0)
+    expected = -n1 * 4.0 * np.tan(np.radians(5.0))
+    assert_allclose(px.invariant(), expected)
+
+
+@pytest.mark.parametrize("n1, n3", [(1.0, 1.0), (1.33, 1.0), (1.0, 1.5), (1.33, 1.5)])
+def test_finite_object_in_media(n1, n3, set_test_backend):
+    # Newton's equations, with the distances measured from the focal points.
+    model = ThickLens(n1, 1.6, n3, 40.0, -70.0, 6.0)
+    distance = 200.0
+    x_object = -distance - model.F1
+    x_image = model.f1 * model.f2 / x_object
+    lens = _immersed_lens(n1, n3, 1, distance, model.F2 + x_image)
+    lens.fields.set_type("object_height")
+    lens.fields.add(y=3.0)
+    px = lens.paraxial
+    magnification = -model.f1 / x_object
+    assert_allclose(px.magnification(), magnification)
+    heights, _ = px.marginal_ray()
+    assert_allclose(heights[-1], [0.0], atol=1e-9)
+    chief, _ = px.chief_ray()
+    assert_allclose(be.abs(chief[-1]), [abs(3.0 * magnification)])
+    assert_allclose(be.abs(px.invariant()), n1 * 3.0 * 4.0 / distance)
 
 
 @pytest.mark.parametrize("n1", [1.0, 1.33])
