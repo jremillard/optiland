@@ -23,7 +23,8 @@ class ImageSimulationEngine:
 
             - wavelength (list[float]): List of 3 wavelengths (um) for R, G, B.
             - psf_grid_shape (tuple): (ny, nx) for PSF basis generation.
-            - psf_size (int): Pixel size for PSFs.
+            - psf_size (int): Number of samples per axis of the computed PSFs.
+              They are integrated over the image pixels before the convolution.
             - num_rays (int): Number of rays for PSF generation.
             - n_components (int): Number of EigenPSFs.
             - oversample (int): Upsampling factor for simulation accuracy.
@@ -122,6 +123,10 @@ class ImageSimulationEngine:
         warper = DistortionWarper(
             self.optic, reference_point=self.config["distortion_reference"]
         )
+        # The source image without its guard band covers the full field.
+        pixel_shape = [
+            size * self.config["oversample"] for size in self.source_image.shape[-2:]
+        ]
 
         for _i, (wave, channel_img) in enumerate(
             zip(wavelengths, input_channels, strict=False)
@@ -135,6 +140,7 @@ class ImageSimulationEngine:
                 psf_grid_size=self.config["psf_size"],
                 strategy=self.config["psf_strategy"],
                 remove_tilt=self.config["psf_remove_tilt"],
+                pixel_pitch=warper.image_pixel_pitch(wave, pixel_shape),
             )
             eigen_psfs, coeffs, mean_psf = gen.generate_basis(
                 n_components=self.config["n_components"]
