@@ -110,7 +110,17 @@ class RayGenerator:
                 x0, y0, z0, L, M, N, intensity=intensity, wavelength=wavelength
             )
         else:
-            rays = PolarizedRays(x0, y0, z0, L, M, N, intensity, wavelength)
+            rays = PolarizedRays(
+                x0,
+                y0,
+                z0,
+                L,
+                M,
+                N,
+                intensity,
+                wavelength,
+                source_state=self.optic.polarization_state,
+            )
         if retain_launch:
             rays._capture_launch_state()
         return rays

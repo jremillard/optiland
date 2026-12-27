@@ -87,6 +87,10 @@ restoring absorbed/clipped power or applying a previous loss twice.
 Unpolarized light uses two orthogonal incoherent fields whose powers add to the
 reported intensity.
 
+Each surface records the intensity for the polarization state of the lens, with
+all losses up to and including that surface. ``rays.i`` itself gets the losses of
+Jones matrices only when the trace ends.
+
 A zero intensity for one incident polarization is not the same as a clipped
 ray: a polarizer that blocks vertical input may still transmit horizontal input.
 Retained scalar power distinguishes these cases. Extinguished rays remain dark
