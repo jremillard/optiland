@@ -78,7 +78,7 @@ class ZemaxDataParser:
             "SURF": self._read_surface,
             "TYPE": self._read_surf_type,
             "PARM": self._read_surface_parameter,
-            "XDAT": self._read_extra_data,
+            "XDAT": self._read_surface_parameter,
             "SCBD": self._read_tilt_decenter,
             "CURV": self._read_radius,
             "DISZ": self._read_thickness,
@@ -553,13 +553,10 @@ class ZemaxDataParser:
         }.get(data[1], data[1].lower())
 
     def _read_surface_parameter(self, data: list[str]) -> None:
-        key = f"param_{int(data[1]) - 1}"
-        self._current_surf_data[key] = float(data[2])
-
-    def _read_extra_data(self, data: list[str]) -> None:
-        # XDAT <n> <value> ...: OpticStudio numbers extra data value n as
-        # parameter n + 12, and param_<k> is parameter k + 1.
-        key = f"param_{int(data[1]) + EXTRA_DATA_OFFSET - 1}"
+        # PARM <n> <value>, or XDAT <n> <value> ...: OpticStudio numbers extra
+        # data value n as parameter n + 12. param_<k> is parameter k + 1.
+        offset = EXTRA_DATA_OFFSET if data[0] == "XDAT" else 0
+        key = f"param_{int(data[1]) + offset - 1}"
         self._current_surf_data[key] = float(data[2])
 
     def _read_tilt_decenter(self, data: list[str]) -> None:

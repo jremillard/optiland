@@ -32,6 +32,12 @@ class Binary2SurfaceHandler(BaseSurfaceHandler):
     parsed_on_read: ClassVar[bool] = True
     max_terms: ClassVar[int] = 240
 
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. The phase terms, from PARM 15 on, are in radians."""
+        if 1 <= number <= 8:
+            return 1 - 2 * number
+        return 1 if number == 14 else 0
+
     def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Parse a BINARY_2 surface raw dict.
 

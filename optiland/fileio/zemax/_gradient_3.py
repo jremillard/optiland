@@ -34,6 +34,11 @@ class StandardGradientSurfaceHandler(BaseSurfaceHandler):
         "n0", "nr2", "nr4", "nr6", "nz1", "nz2", "nz3",
     )  # fmt: skip
 
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. PARM 1 is a step, PARM 2 the base index."""
+        powers = {1: 1, 3: -2, 4: -4, 5: -6, 6: -1, 7: -2, 8: -3}
+        return powers.get(number, 0)
+
     def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Parse a GRINSUR3 surface raw dict.
 

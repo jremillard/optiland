@@ -85,11 +85,13 @@ def parse_on_read(raw: dict[str, Any]) -> dict[str, Any] | None:
     return handler.parse(raw)
 
 
-def parameter_length_power(optiland_type: str, number: int) -> int:
+def parameter_length_power(surface_type: str, number: int) -> int:
     """The power of length in the units of a surface's ``PARM <number>``.
 
     Args:
-        optiland_type: The Optiland surface type string (e.g. ``"even_asphere"``).
+        surface_type: The ``type`` of a surface dict from ZemaxDataParser: an
+            Optiland surface type (e.g. ``"even_asphere"``), or the lower-case
+            Zemax type of a surface that is read by its handler.
         number: The parameter number in the file, from 1.
 
     Returns:
@@ -97,7 +99,12 @@ def parameter_length_power(optiland_type: str, number: int) -> int:
         without a length unit, and for a surface type that has no handler.
     """
     for handler in _REGISTRY.values():
-        if handler.optiland_type == optiland_type:
+        name = (
+            handler.zemax_type.lower()
+            if handler.parsed_on_read
+            else handler.optiland_type
+        )
+        if name == surface_type:
             return handler.parameter_length_power(number)
     return 0
 

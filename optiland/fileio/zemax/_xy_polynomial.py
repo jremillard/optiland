@@ -29,6 +29,10 @@ class XYPolynomialSurfaceHandler(BaseSurfaceHandler):
     parsed_on_read: ClassVar[bool] = True
     max_order: ClassVar[int] = 20
 
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. All are lengths from the normalization radius on."""
+        return 1 if number >= 14 else 0
+
     def _powers(self, count: int | None = None) -> list[tuple[int, int]]:
         """Return the powers (i, j) of x and y of the terms, in Zemax's order."""
         powers = [

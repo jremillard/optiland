@@ -30,6 +30,10 @@ class ExtendedOddAsphereSurfaceHandler(BaseSurfaceHandler):
     parsed_on_read: ClassVar[bool] = True
     max_terms: ClassVar[int] = 240
 
+    def parameter_length_power(self, number: int) -> int:
+        """See the base class. All are lengths from the normalization radius on."""
+        return 1 if number >= 14 else 0
+
     def parse(self, raw: dict[str, Any]) -> dict[str, Any]:
         """Parse an XOSPHERE surface raw dict.
 
