@@ -17,6 +17,7 @@ import numpy as np
 from scipy.special import binom
 
 import optiland.backend as be
+from optiland.geometries._derivatives import own_copy
 from optiland.geometries.base import BaseGeometry
 
 from .nurbs_basis_functions import (
@@ -145,8 +146,10 @@ class NurbsGeometry(BaseGeometry):
         max_stall=12,
     ):
         super().__init__(coordinate_system)
-        self.P = be.asarray(control_points) if control_points is not None else None
-        self.W = be.asarray(weights) if weights is not None else None
+        self.P = (
+            own_copy(be.asarray(control_points)) if control_points is not None else None
+        )
+        self.W = own_copy(be.asarray(weights)) if weights is not None else None
         self.p = u_degree
         self.q = v_degree
         self.U = be.asarray(u_knots) if u_knots is not None else None
@@ -227,7 +230,10 @@ class NurbsGeometry(BaseGeometry):
         """
         self.radius = -self.radius
         if self.P is not None:
-            self.P[2, :, :] = -self.P[2, :, :]
+            # Not in place: a tensor that requires a gradient is still the caller's.
+            flipped = be.copy(self.P)
+            flipped[2, :, :] = -flipped[2, :, :]
+            self.P = flipped
 
     def scale(self, scale_factor: float):
         """Scale the geometry parameters.
