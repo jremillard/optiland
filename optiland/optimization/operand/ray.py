@@ -9,10 +9,15 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import optiland.backend as be
 from optiland import wavefront
 from optiland.coordinate_system import transform
 from optiland.distribution import GaussianQuadrature
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 def _angle_of_incidence(
@@ -51,30 +56,44 @@ def _spot_mean(values: be.ndarray, weights: be.ndarray | None) -> be.ndarray:
 def _pooled_rms_spot(
     xs: list[be.ndarray],
     ys: list[be.ndarray],
-    weights: list[be.ndarray] | None,
+    ray_weights: list[be.ndarray] | None,
+    wave_weights: Sequence[float],
     reference: int,
-) -> be.ndarray:
+) -> tuple[be.ndarray, bool]:
     """Return the RMS size of the spots of several wavelengths taken together.
 
-    NaN rays are left out; the caller applies its NaN policy.
+    NaN rays are left out; the caller applies its NaN policy. A wavelength of
+    weight zero has no effect, but its centroid can still be the center.
 
     Args:
         xs: The x of the rays, one array per wavelength.
         ys: The y of the rays, matching ``xs``.
-        weights: The ray weights, matching ``xs``, or None for equal weights.
+        ray_weights: The weight of each ray, matching ``xs``, or None for equal
+            weights.
+        wave_weights: The weight of each wavelength.
         reference: Index of the wavelength whose centroid is the center.
+
+    Returns:
+        The RMS spot size, and whether a ray that it depends on is NaN.
+
+    Raises:
+        ValueError: If every wavelength has the weight zero.
     """
-    center_weights = None if weights is None else weights[reference]
+    pooled = [i for i, weight in enumerate(wave_weights) if weight > 0]
+    if not pooled:
+        raise ValueError("rms_spot_size needs a wavelength with a non-zero weight.")
+    center_weights = None if ray_weights is None else ray_weights[reference]
     center_x = _spot_mean(xs[reference], center_weights)
     center_y = _spot_mean(ys[reference], center_weights)
-    r2 = [
-        (x - center_x) ** 2 + (y - center_y) ** 2 for x, y in zip(xs, ys, strict=True)
-    ]
-    return be.sqrt(
-        _spot_mean(
-            be.concatenate(r2), None if weights is None else be.concatenate(weights)
-        )
-    )
+    r2 = [(xs[i] - center_x) ** 2 + (ys[i] - center_y) ** 2 for i in pooled]
+
+    weights = None
+    if ray_weights is not None or len({wave_weights[i] for i in pooled}) > 1:
+        rays = ray_weights or [be.ones_like(x) for x in xs]
+        weights = be.concatenate([wave_weights[i] * rays[i] for i in pooled])
+    used = {reference, *pooled}
+    has_nan = any(be.any(be.isnan(v[i])) for v in (xs, ys) for i in used)
+    return be.sqrt(_spot_mean(be.concatenate(r2), weights)), has_nan
 
 
 def _local_spot(optic, surface_number: int) -> tuple[be.ndarray, be.ndarray]:
@@ -384,7 +403,9 @@ class RayOperand:
             num_rays: The sampling parameter passed to ``optic.trace``. For the
                 'hexapolar' distribution this is the number of rings N, so
                 ``1 + 3 * N * (N + 1)`` rays are traced (not N rays).
-            wavelength: The wavelength of the rays.
+            wavelength: The wavelength of the rays, or 'all' for the spot of all
+                wavelengths of the optic together, about the centroid of the
+                primary wavelength. Each wavelength counts with its weight.
             distribution: The distribution of the rays. Default is 'hexapolar'.
             nan_policy: How to handle NaN ray intersections, which typically
                 arise from total internal reflection or vignetted rays. One
@@ -398,7 +419,8 @@ class RayOperand:
 
         Raises:
             ValueError: If nan_policy is "raise" and a NaN ray intersection
-                is encountered, or if nan_policy is not a recognized value.
+                is encountered, if nan_policy is not a recognized value, or if
+                wavelength is 'all' and every wavelength has the weight zero.
 
         """
         valid_nan_policies = ("propagate", "omit", "raise")
@@ -408,9 +430,10 @@ class RayOperand:
                 f"{valid_nan_policies}."
             )
 
-        waves, reference = [wavelength], 0
+        waves, wave_weights, reference = [wavelength], [1.0], 0
         if wavelength == "all":
             waves = optic.wavelengths.get_wavelengths()
+            wave_weights = optic.wavelengths.weights
             reference = optic.wavelengths.primary_index
 
         xs, ys, launch = [], [], []
@@ -422,8 +445,7 @@ class RayOperand:
             # At the first surface no loss has occurred: apodization alone
             launch.append(optic.surfaces.intensity[0, :])
         weights = None if optic.apodization is None else launch
-        has_nan = any(be.any(be.isnan(a)) for a in (*xs, *ys))
-        rms = _pooled_rms_spot(xs, ys, weights, reference)
+        rms, has_nan = _pooled_rms_spot(xs, ys, weights, wave_weights, reference)
 
         if has_nan:
             if nan_policy == "raise":

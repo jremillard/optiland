@@ -1096,3 +1096,114 @@ class TestApodizedRmsSpotSize:
         data["nan_policy"] = "omit"
         assert_allclose(RayOperand.rms_spot_size(**data), expected)
         assert_allclose(self.in_optimizer(data), expected)
+
+
+class TestPolychromaticRmsSpotSize:
+    """``wavelength="all"``: the wavelengths count with their weights."""
+
+    def spot_data(self, lens, **data):
+        base = {
+            "optic": lens,
+            "surface_number": -1,
+            "Hx": 0.0,
+            "Hy": 1.0,
+            "num_rays": 6,
+            "wavelength": "all",
+        }
+        return base | data
+
+    def values(self, data):
+        """The operand on its own, and as the batched merit function sees it."""
+        problem = OptimizationProblem()
+        problem.add_operand("rms_spot_size", target=0.0, input_data=data)
+        return RayOperand.rms_spot_size(**data), problem.residual_vector()[0]
+
+    def set_weights(self, lens, weights):
+        for wavelength, weight in zip(lens.wavelengths, weights, strict=True):
+            wavelength.weight = weight
+
+    def expected(self, lens, weights, apodization=None):
+        """Weighted mean square per wavelength, about the primary centroid."""
+        spots = []
+        for wavelength in lens.wavelengths.get_wavelengths():
+            rays = lens.trace(0.0, 1.0, wavelength, 6, "hexapolar")
+            spots.append((be.to_numpy(rays.x), be.to_numpy(rays.y)))
+        center = [
+            np.average(v, weights=apodization)
+            for v in spots[lens.wavelengths.primary_index]
+        ]
+        mean_squares = [
+            np.average(
+                (x - center[0]) ** 2 + (y - center[1]) ** 2, weights=apodization
+            )
+            for x, y in spots
+        ]
+        return np.sqrt(np.average(mean_squares, weights=weights))
+
+    @pytest.mark.parametrize(
+        "weights",
+        [(1.0, 1.0, 1.0), (3.0, 3.0, 3.0), (0.1, 1.0, 0.5), (0.0, 1.0, 0.0), (1, 0, 2)],
+    )
+    def test_wavelength_weights_count(self, set_test_backend, weights):
+        lens = CookeTriplet()
+        self.set_weights(lens, weights)
+        expected = self.expected(lens, weights)
+        for value in self.values(self.spot_data(lens)):
+            assert_allclose(value, expected)
+
+    def test_primary_wavelength_alone_equals_its_own_spot(self, set_test_backend):
+        lens = CookeTriplet()
+        self.set_weights(lens, (0.0, 1.0, 0.0))
+        primary = self.spot_data(lens, wavelength=lens.primary_wavelength)
+        expected = RayOperand.rms_spot_size(**primary)
+        for value in self.values(self.spot_data(lens)):
+            assert_allclose(value, expected)
+
+    def test_weights_combine_with_the_apodization(self, set_test_backend):
+        lens = CookeTriplet()
+        weights = (0.1, 1.0, 0.5)
+        self.set_weights(lens, weights)
+        lens.updater.set_apodization("GaussianApodization", sigma=0.5)
+        pupil = create_distribution("hexapolar")
+        pupil.generate_points(6)
+        rho2 = be.to_numpy(pupil.x) ** 2 + be.to_numpy(pupil.y) ** 2
+        expected = self.expected(lens, weights, np.exp(-rho2 / (2.0 * 0.5**2)))
+        for value in self.values(self.spot_data(lens)):
+            assert_allclose(value, expected)
+
+    def test_merit_follows_a_changed_weight(self, set_test_backend):
+        lens = CookeTriplet()
+        problem = OptimizationProblem()
+        data = self.spot_data(lens)
+        problem.add_operand("rms_spot_size", target=0.0, input_data=data)
+        problem.residual_vector()
+        self.set_weights(lens, (0.0, 1.0, 0.0))
+        expected = self.expected(lens, (0.0, 1.0, 0.0))
+        assert_allclose(problem.residual_vector()[0], expected)
+
+    def test_failed_rays_of_an_excluded_wavelength_do_not_count(self, set_test_backend):
+        # Behind the flat side, a ray at the height h is totally reflected if
+        # h / 20 > 1 / n: from 10.9 mm at 0.4 um, but from 11.2 mm at 0.55 um.
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(index=1, thickness=15, material="N-SF11", is_stop=True)
+        lens.surfaces.add(index=2, thickness=5, radius=-20.0)
+        lens.surfaces.add(index=3)
+        lens.set_aperture(aperture_type="EPD", value=22.0)
+        lens.fields.set_type(field_type="angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+        lens.wavelengths.add(value=0.4)
+        data = self.spot_data(lens, Hy=0.0)
+        assert not be.isnan(RayOperand.rms_spot_size(**data | {"wavelength": 0.55}))
+        assert all(be.isnan(value) for value in self.values(data))
+        lens.wavelengths[1].weight = 0.0
+        expected = RayOperand.rms_spot_size(**data | {"wavelength": 0.55})
+        for value in self.values(data):
+            assert_allclose(value, expected)
+
+    def test_all_weights_zero_is_an_error(self, set_test_backend):
+        lens = CookeTriplet()
+        self.set_weights(lens, (0.0, 0.0, 0.0))
+        with pytest.raises(ValueError, match="non-zero weight"):
+            RayOperand.rms_spot_size(**self.spot_data(lens))
