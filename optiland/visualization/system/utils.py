@@ -7,6 +7,8 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np  # noqa: TC002
 
 import optiland.backend as be
@@ -14,6 +16,9 @@ import optiland.backend as be
 # Kept importable from here: this was its home.
 from optiland.coordinate_system import transform  # noqa: F401
 from optiland.visualization import _vtk as vtk
+
+if TYPE_CHECKING:
+    from optiland.coordinate_system import CoordinateSystem
 
 
 def transform_3d(actor, surface):
@@ -28,7 +33,19 @@ def transform_3d(actor, surface):
         The transformed actor with the applied rotation and translation.
 
     """
-    cs = surface.geometry.cs
+    return _place_actor(actor, surface.geometry.cs)
+
+
+def _place_actor(actor, cs: CoordinateSystem):
+    """Move an actor from the frame of a coordinate system to the global frame.
+
+    Args:
+        actor: The VTK actor, built in local coordinates.
+        cs: The coordinate system to place it in.
+
+    Returns:
+        The same actor.
+    """
     translation, rot_mat = cs.get_effective_transform()
     dx, dy, dz = be.to_numpy(translation)
     rot = be.to_numpy(rot_mat)

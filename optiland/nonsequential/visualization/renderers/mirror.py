@@ -12,6 +12,7 @@ import numpy as np
 from optiland.nonsequential.visualization.renderers.base import (
     ComponentRenderer2D,
     ComponentRenderer3D,
+    _revolved_actor,
 )
 from optiland.nonsequential.visualization.renderers.lens import (
     _projection_indices,
@@ -93,28 +94,12 @@ class MirrorRenderer3D(ComponentRenderer3D):
         if not isinstance(component, Mirror):
             return
 
-        try:
-            from optiland.visualization.system.utils import (
-                revolve_contour,  # noqa: PLC0415
-            )
-        except ImportError:
-            return
-
-        from optiland.nonsequential.components.base import (
-            _get_transform,  # noqa: PLC0415
-        )
-
         cfg = component._config
-        translation, rot = _get_transform(component._cs)
-
         n_pts = 128
         r = np.linspace(0.0, cfg.aperture_radius, n_pts)
         z = _sag_array(cfg.radius, cfg.conic, r)
 
-        pts_local = np.stack([np.zeros_like(r), r, z], axis=1)
-        pts_global = pts_local @ rot.T + translation
-
-        actor = revolve_contour(pts_global[:, 0], pts_global[:, 1], pts_global[:, 2])
+        actor = _revolved_actor(r, z, component.coordinate_system)
 
         # Style matching Sequential Mirror3D
         color = (0.75, 0.75, 0.75)
