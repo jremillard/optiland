@@ -554,3 +554,106 @@ def test_set_thickness_keeps_solved_positions(set_test_backend, solve_args):
 
     after = be.to_numpy(optic.surfaces.positions).ravel()
     assert_allclose(after[1:], solved[1:], atol=1e-10)
+
+
+def _air_spaced_system(aperture, surfaces, stop):
+    """An object at infinity, a 10 degree field, and the given surfaces."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    for index, kwargs in enumerate(surfaces, start=1):
+        lens.surfaces.add(index=index, is_stop=index == stop, **kwargs)
+    lens.surfaces.add(index=len(surfaces) + 1)
+    lens.set_aperture(*aperture)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.fields.add(y=10)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+class TestSolveThatChangesItsOwnRay:
+    """The solved surface moves the stop or changes the entrance pupil.
+
+    The expected values are the closed solutions for thin lenses.
+    """
+
+    @staticmethod
+    def _gap(lens, index):
+        return be.to_numpy(lens.surfaces.get_thickness(index)).ravel()[0]
+
+    @pytest.mark.parametrize("height", [-2.0, -2.5, -4.0])
+    def test_chief_ray_height_in_front_of_the_stop(self, set_test_backend, height):
+        f, to_stop, u = 50.0, 8.0, np.tan(np.radians(10.0))
+        lens = _air_spaced_system(
+            ("EPD", 4),
+            [
+                {"surface_type": "paraxial", "f": f, "thickness": 5},
+                {"thickness": to_stop},
+                {"thickness": 40},
+            ],
+            stop=3,
+        )
+        lens.solves.add("chief_ray_height", 2, height)
+        # y = -u' s with u' = u / (1 - (t + s) / f)
+        gap = f * (1 + u * to_stop / height) - to_stop
+        for _ in range(3):  # an update must not move the surface again
+            assert_allclose(self._gap(lens, 1), gap, rtol=1e-7)
+            assert_allclose(self._gap(lens, 2), to_stop, rtol=1e-7)
+            lens.updater.update()
+
+    def test_marginal_ray_height_with_image_space_f_number(self, set_test_backend):
+        f1, f2, f_number, height = 60.0, 40.0, 5.0, 2.2
+        lens = _air_spaced_system(
+            ("imageFNO", f_number),
+            [
+                {"surface_type": "paraxial", "f": f1, "thickness": 10},
+                {"surface_type": "paraxial", "f": f2, "thickness": 20},
+            ],
+            stop=1,
+        )
+        lens.solves.add("marginal_ray_height", 2, height)
+        # y = EPD / 2 (1 - t / f1) with EPD = f1 f2 / (f1 + f2 - t) / F#
+        q = 2 * f_number * height / f2
+        gap = (f1 - q * (f1 + f2)) / (1 - q)
+        for _ in range(3):
+            assert_allclose(self._gap(lens, 1), gap, rtol=1e-7)
+            lens.updater.update()
+
+    def test_marginal_ray_angle_with_image_space_f_number(self, set_test_backend):
+        n, d, t, f, f_number, angle = 1.5, 3.0, 10.0, 40.0, 5.0, -0.02
+        lens = _air_spaced_system(
+            ("imageFNO", f_number),
+            [
+                {"radius": 60, "thickness": d, "material": IdealMaterial(n)},
+                {"thickness": t},
+                {"surface_type": "paraxial", "f": f, "thickness": 20},
+            ],
+            stop=1,
+        )
+        lens.solves.add("marginal_ray_angle", 1, angle)
+        # u = -EPD / 2 phi / n with 1 / (EPD F#) = phi + psi - phi psi (d / n + t)
+        q = -2 * f_number * n * angle
+        power = q / f / (1 - q * (1 - (d / n + t) / f))
+        for _ in range(3):
+            assert_allclose(
+                lens.surfaces[1].geometry.radius, (n - 1) / power, rtol=1e-7
+            )
+            lens.updater.update()
+
+    def test_height_that_no_thickness_gives(self, set_test_backend):
+        """The stop size fixes the height at the stop, wherever the stop is."""
+        lens = CookeTriplet()
+        lens.set_aperture("float_by_stop_size", 4)
+        before = be.to_numpy(lens.surfaces.positions).copy()
+        with pytest.warns(UserWarning, match="found no thickness"):
+            lens.solves.add("marginal_ray_height", 4, 1.0)
+        assert_allclose(lens.surfaces.positions, before, atol=0)
+
+    def test_angle_that_no_curvature_gives(self, set_test_backend):
+        """The F-number fixes the slope behind the last lens surface."""
+        lens = CookeTriplet()
+        lens.set_aperture("imageFNO", 5)
+        radius = lens.surfaces[6].geometry.radius
+        with pytest.warns(UserWarning, match="found no curvature"):
+            lens.solves.add("marginal_ray_angle", 6, -0.2)
+        assert_allclose(lens.surfaces[6].geometry.radius, radius, rtol=1e-12)
