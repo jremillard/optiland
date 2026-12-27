@@ -37,6 +37,7 @@ drpaprika, 2025
 
 from __future__ import annotations
 
+import contextvars
 import functools
 import itertools
 import math
@@ -54,7 +55,12 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from optiland._types import ZernikeType
+    from optiland.physical_apertures.base import BaseAperture
+    from optiland.rays import RealRays
     from optiland.zernike.base import BaseZernike
+
+# True while ``distance`` looks for the roots. Threads can share a geometry.
+_FINDING_ROOTS = contextvars.ContextVar("zernike_finding_roots", default=False)
 
 
 __all__ = [
@@ -417,6 +423,26 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
         if self.normalization_mode == "auto":
             self.norm_radius = semi_aperture * 1.25
 
+    def distance(self, rays: RealRays, aperture: BaseAperture | None = None) -> Any:
+        """Calculate the distance along each ray to the surface.
+
+        See :meth:`NewtonRaphsonGeometry.distance`. A ray that crosses the
+        surface outside its physical aperture will be clipped, so it can be
+        outside the normalization range. Any other such ray is a ValueError.
+        """
+        token = _FINDING_ROOTS.set(True)
+        try:
+            t = super().distance(rays, aperture=aperture)
+        finally:
+            _FINDING_ROOTS.reset(token)
+
+        x, y = rays.x + t * rays.L, rays.y + t * rays.M
+        if aperture:
+            used = aperture.contains(x, y)
+            x, y = (be.where(used, v, be.zeros_like(v)) for v in (x, y))
+        self._validate_inputs(x / self.norm_radius, y / self.norm_radius)
+        return t
+
     def sag(self, x: NDArray, y: NDArray) -> NDArray:  # type: ignore
         """Calculate the sag of the Zernike polynomial surface at the given
         coordinates.
@@ -484,7 +510,7 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
             x: The x-coordinates.
             y: The y-coordinates.
             validate: If True, check that the points are in the normalization
-                range, as ``sag`` does.
+                range, as ``sag`` does. In ``distance`` only the roots are.
 
         Returns:
             _ZernikePointTables: The shared values.
@@ -495,7 +521,7 @@ class ZernikePolynomialGeometry(NewtonRaphsonGeometry):
         """
         x_norm = x / self.norm_radius
         y_norm = y / self.norm_radius
-        if validate:
+        if validate and not _FINDING_ROOTS.get():
             self._validate_inputs(x_norm, y_norm)
 
         # The base conic: r^2 and the square root of its sag and its slopes.
