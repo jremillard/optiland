@@ -184,11 +184,10 @@ def test_physical_chords_preserve_forward_aperture_and_virtual_hits(
     positions = first[:, None] + chord[:, None] * fractions
     geometry = StandardGeometry(CoordinateSystem(), radius, conic)
     rays = _rays(*positions, *direction)
-    # Before the first point choose it; between the two choose the second;
-    # past both, retain the signed vertex-nearest (first point) fallback.
-    expected = np.where(
-        (fractions >= 0) & (fractions < 1), 1 - fractions, -fractions
-    ) * length
+    # Before the first point choose it. Between the two, the ray is past the surface
+    # and its vertex plane, so it goes back to the first point, where it went in. On
+    # the first point choose the second. Past both, the first is nearer the vertex.
+    expected = np.where(fractions == 0, 1.0, -fractions) * length
     tolerance = 3e-6 if conic_precision == "float32" else 3e-13
     np.testing.assert_allclose(
         be.to_numpy(geometry.distance(rays)), expected, rtol=tolerance
