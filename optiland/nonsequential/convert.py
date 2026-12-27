@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from dataclasses import field as _dc_field
 from typing import TYPE_CHECKING
 
+from optiland.nonsequential._utils import as_float
+
 if TYPE_CHECKING:
     from optiland.nonsequential.scene import NSQScene
     from optiland.optic.optic import Optic
@@ -849,19 +851,44 @@ def _collimated_source_cs(y_angle_deg: float, x_angle_deg: float, epd: float):
     return CoordinateSystem(z=upstream_z, rx=rx_rad, ry=ry_rad)
 
 
-def _point_source_cs(y_height: float, obj_dist: float):
-    """Build a CoordinateSystem for a PointSource at the object plane.
+def _object_space_pupil_z(optic) -> float:
+    """Return the global z of the entrance pupil, or inf if it is at infinity.
 
     Args:
+        optic: Sequential Optic.
+
+    Returns:
+        Axial position of the entrance pupil [mm]; ``inf`` for an object-space
+        telecentric system.
+    """
+    if optic.fields.telecentric:
+        return math.inf
+    return as_float(optic.paraxial.entrance_pupil_axial_position())
+
+
+def _point_source_cs(x_height: float, y_height: float, obj_z: float, pupil_z: float):
+    """Build a CoordinateSystem for a PointSource at the object plane.
+
+    The emission cone (the local +z axis) is aimed at the centre of the
+    entrance pupil. A cone parallel to the optical axis would send the light
+    of an off-axis point beside the lens.
+
+    Args:
+        x_height: Object height [mm] (x-field coordinate).
         y_height: Object height [mm] (y-field coordinate).
-        obj_dist: Object distance from the first surface [mm].
+        obj_z: Global z of the object plane [mm].
+        pupil_z: Global z of the entrance pupil [mm]; ``inf`` keeps the cone
+            parallel to the optical axis.
 
     Returns:
         CoordinateSystem for the source.
     """
     from optiland.coordinate_system import CoordinateSystem  # noqa: PLC0415
 
-    return CoordinateSystem(y=y_height, z=obj_dist)
+    ry = math.atan(-x_height / (pupil_z - obj_z))
+    # ry turns the beam after rx, which shortens its z-component by cos(ry).
+    rx = math.atan(y_height / (pupil_z - obj_z) * math.cos(ry))
+    return CoordinateSystem(x=x_height, y=y_height, z=obj_z, rx=rx, ry=ry)
 
 
 def _marginal_ray_angle_at_object(optic) -> float:
@@ -938,7 +965,7 @@ def _add_sources(
                 else _marginal_ray_angle_at_object(optic)
             )
 
-            cs = _point_source_cs(field.y, obj_z)
+            cs = _point_source_cs(field.x, field.y, obj_z, _object_space_pupil_z(optic))
             config = PointSourceConfig(
                 spectrum=spectrum,
                 total_flux=1.0,

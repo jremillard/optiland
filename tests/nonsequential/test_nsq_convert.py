@@ -5,8 +5,10 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
+import optiland.backend as be
 from optiland.nonsequential.convert import (
     ConversionError,
     ConversionReport,
@@ -157,6 +159,74 @@ def test_height_field_creates_point_source():
         scene = sequential_to_nonsequential(optic)
 
     assert isinstance(scene.sources[0], PointSource)
+
+
+def _thin_lens_at_2f(height):
+    """A thin lens of focal length 100 mm imaging one point at -1x."""
+    from optiland.materials import Material
+    from optiland.optic import Optic
+
+    index = be.to_numpy(Material("N-BK7").n(0.55)).item()
+    optic = Optic()
+    optic.add_surface(index=0, thickness=200.0)
+    optic.add_surface(
+        index=1,
+        radius=100.0 * (index - 1.0),
+        thickness=0.5,
+        material="N-BK7",
+        is_stop=True,
+    )
+    optic.add_surface(index=2, thickness=200.0)
+    optic.add_surface(index=3)
+    optic.set_aperture(aperture_type="EPD", value=4.0)
+    optic.set_field_type(field_type="object_height")
+    optic.add_field(x=height[0], y=height[1])
+    optic.add_wavelength(value=0.55, is_primary=True)
+    return optic
+
+
+@pytest.mark.parametrize("height", [(0.0, 0.0), (5.0, 0.0), (0.0, 5.0), (30.0, 40.0)])
+def test_point_source_sits_at_the_object_and_aims_at_the_pupil(
+    set_test_backend, height
+):
+    """The source of an object height is at that (x, y), aimed at the stop."""
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(_thin_lens_at_2f(height))
+    cs = scene.sources[0].cs
+    position, axis = (
+        [be.to_numpy(v).item() for v in vector] for vector in cs.frame_in_gcs
+    )
+    assert position == pytest.approx([*height, -200.0])
+    # From the object point to the stop at the origin.
+    distance = np.hypot(np.hypot(*height), 200.0)
+    expected = [-height[0] / distance, -height[1] / distance, 200.0 / distance]
+    assert axis == pytest.approx(expected, abs=1e-9)
+
+
+def test_telecentric_point_source_stays_parallel_to_the_axis():
+    """In object-space telecentric systems every chief ray is along z."""
+    optic = _thin_lens_at_2f((3.0, 4.0))
+    optic.fields.set_telecentric(True)
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(optic, half_angle_deg=0.5)
+    cs = scene.sources[0].cs
+    assert [float(v) for v in (cs.x, cs.y, cs.rx, cs.ry)] == [3.0, 4.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize("height", [(5.0, 0.0), (0.0, 5.0), (3.0, 4.0)])
+def test_image_of_object_height_is_inverted_in_x_and_y(set_test_backend, height):
+    """A thin lens at 2f images the point (x, y) to (-x, -y)."""
+    with pytest.warns(UserWarning, match="Fresnel"):
+        scene = sequential_to_nonsequential(
+            _thin_lens_at_2f(height), detector_width=20.0, detector_pixels=(101, 101)
+        )
+    irradiance = scene.trace(num_rays=5000, seed=1).detectors["D1"]
+    weights = be.to_numpy(irradiance.irradiance)
+    xx, yy = np.meshgrid(irradiance.x_coords, irradiance.y_coords)
+    centroid = [(v * weights).sum() / weights.sum() for v in (xx, yy)]
+    assert centroid == pytest.approx([-height[0], -height[1]], abs=0.15)
+    # The cone fills the stop, so only Fresnel losses keep light off the image.
+    assert irradiance.total_flux > 0.85
 
 
 def test_beam_diameter_override():
