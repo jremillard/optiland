@@ -237,6 +237,78 @@ class TestChiefRayAngleCurvatureSolve:
             assert_allclose(u_new[surface_idx], target_angle, atol=1e-4)
 
 
+def _two_mirror_telescope(**secondary):
+    """A telescope whose stop is the primary: R1 = -200, 50 to the secondary."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(
+        index=1, radius=-200, thickness=-50, material="mirror", is_stop=True
+    )
+    secondary = {"radius": -100, **secondary}
+    lens.surfaces.add(index=2, thickness=60, material="mirror", **secondary)
+    lens.surfaces.add(index=3)
+    lens.set_aperture("EPD", 20)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0)
+    lens.fields.add(y=2)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+class TestAngleCurvatureSolveOnAMirror:
+    @pytest.mark.parametrize("angle, radius", [(-0.05, -200.0), (-0.2, 100.0)])
+    def test_marginal_ray(self, set_test_backend, angle, radius):
+        """u' = -u - 2yc by hand: y = 10 - 50 * 0.1 = 5 and u = 0.1."""
+        lens = _two_mirror_telescope()
+        lens.solves.add("marginal_ray_angle", 2, angle)
+        assert_allclose(lens.surfaces[2].geometry.radius, radius, rtol=1e-9)
+        assert_allclose(lens.paraxial.marginal_ray()[1][2], angle, atol=1e-9)
+
+    def test_chief_ray(self, set_test_backend):
+        """The primary only turns the chief ray: u = -tan(2 deg), y = -50 u."""
+        lens = _two_mirror_telescope()
+        lens.solves.add("chief_ray_angle", 2, -0.05)
+        slope = np.tan(np.radians(2.0))
+        radius = 2 * 50 * slope / (slope + 0.05)
+        assert_allclose(lens.surfaces[2].geometry.radius, radius, rtol=1e-3)
+        assert_allclose(lens.paraxial.chief_ray()[1][2], -0.05, atol=1e-5)
+
+    def test_mirror_that_faces_the_other_way(self, set_test_backend):
+        """Turned by 180 degrees, the same mirror has the opposite radius."""
+        lens = _two_mirror_telescope(radius=100, rx=np.pi)
+        lens.solves.add("marginal_ray_angle", 2, -0.05)
+        assert_allclose(lens.surfaces[2].geometry.radius, 200.0, rtol=1e-9)
+        assert_allclose(lens.paraxial.marginal_ray()[1][2], -0.05, atol=1e-9)
+
+    def test_lens_behind_a_mirror(self, set_test_backend):
+        """Refraction keeps its own equation after a reflection."""
+        lens = _two_mirror_telescope(radius=be.inf)
+        lens.surfaces.add(index=3, thickness=5, material=IdealMaterial(1.5))
+        lens.solves.add("marginal_ray_angle", 3, -0.02)
+        assert_allclose(lens.paraxial.marginal_ray()[1][3], -0.02, atol=1e-9)
+
+    def test_ideal_mirror_keeps_its_plane(self, set_test_backend):
+        """The focal length sets the slope here, so there is no curvature to solve."""
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(
+            index=1,
+            surface_type="paraxial",
+            f=100,
+            material="mirror",
+            thickness=-50,
+            is_stop=True,
+        )
+        lens.surfaces.add(index=2)
+        lens.set_aperture("EPD", 20)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=0)
+        lens.wavelengths.add(0.55, is_primary=True)
+        geometry = lens.surfaces[1].geometry
+        lens.solves.add("marginal_ray_angle", 1, -0.05)
+        assert lens.surfaces[1].geometry is geometry
+
+
 class TestQuickfocusSolve:
     def test_quick_focus_solve_constructor(self, set_test_backend):
         optic = CookeTriplet()

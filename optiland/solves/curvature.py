@@ -43,6 +43,42 @@ class CurvatureSolve(BaseSolve, ABC):
         """Applies the curvature solve to the optic."""
         pass  # pragma: no cover
 
+    def _curvature_for(self, y, u_in, u_out):
+        """Return the curvature that turns the incident slope into the exit slope.
+
+        Args:
+            y: The height of the ray on the surface.
+            u_in: The slope of the ray before the surface.
+            u_out: The wanted slope of the ray after the surface.
+
+        Returns:
+            float | None: The curvature, or None if the curvature of the
+            surface cannot change the slope of this ray.
+        """
+        if y == 0:
+            return None
+
+        surfaces = self.optic.surfaces
+        surface = surfaces[self.surface_idx]
+        if surface.interaction_model.is_reflective:
+            if surface.interaction_model.interaction_type == "thin_lens":
+                return None  # its focal length sets the slope
+            # u' = -u - 2yc in the slope convention of the paraxial trace,
+            # with c as seen along the unfolded path
+            path = surfaces.build_paraxial_path()
+            orientation = path.effective_orientation_signs()[self.surface_idx]
+            return (-orientation * (u_in + u_out) / (2 * y)).item()
+
+        wavelength = self.optic.primary_wavelength
+        n_pre = surfaces[self.surface_idx - 1].material_post.n(wavelength)
+        n_post = surface.material_post.n(wavelength)
+        delta_n = n_post - n_pre
+        if delta_n == 0:
+            return None
+
+        # n'u' - nu = -y * delta_n * c
+        return ((n_pre * u_in - n_post * u_out) / (y * delta_n)).item()
+
     def _set_curvature(self, c):
         """Set surface curvature through the optic updater."""
         radius = 1.0 / c if c != 0 else float("inf")
@@ -82,6 +118,8 @@ class MarginalRayAngleCurvatureSolve(CurvatureSolve):
     to solve for curvature c:
         c = (nu - n'u') / (y(n' - n))
 
+    On a mirror it uses the paraxial reflection equation u' = -u - 2yc.
+
     Attributes:
         optic (Optic): The optic object.
         surface_idx (int): The index of the surface.
@@ -108,36 +146,9 @@ class MarginalRayAngleCurvatureSolve(CurvatureSolve):
         y_surf = y[self.surface_idx]
         u_out_target = self.angle
 
-        # Indices of refraction
-        if self.surface_idx == 0:
-            n_pre = self.optic.surfaces[self.surface_idx - 1].material_post.n(
-                self.optic.primary_wavelength
-            )
-        else:
-            n_pre = self.optic.surfaces[self.surface_idx - 1].material_post.n(
-                self.optic.primary_wavelength
-            )
-
-        n_post = self.optic.surfaces[self.surface_idx].material_post.n(
-            self.optic.primary_wavelength
-        )
-
-        # Delta n
-        delta_n = n_post - n_pre
-
-        if delta_n == 0:
+        c = self._curvature_for(y_surf, u_in, u_out_target)
+        if c is None:
             return
-
-        if y_surf == 0:
-            return
-
-        # Solve for c
-        # n'u' - nu = -y * delta_n * c
-        # c = (nu - n'u') / (y * delta_n)
-
-        num = (n_pre * u_in) - (n_post * u_out_target)
-        den = y_surf * delta_n
-        c = (num / den).item()
 
         self._set_curvature(c)
 
@@ -160,6 +171,8 @@ class ChiefRayAngleCurvatureSolve(CurvatureSolve):
 
     to solve for curvature c:
         c = (nu - n'u') / (y(n' - n))
+
+    On a mirror it uses the paraxial reflection equation u' = -u - 2yc.
 
     Attributes:
         optic (Optic): The optic object.
@@ -201,35 +214,9 @@ class ChiefRayAngleCurvatureSolve(CurvatureSolve):
             ):
                 return
 
-            # Indices of refraction
-            if self.surface_idx == 0:
-                n_pre = self.optic.surfaces[self.surface_idx - 1].material_post.n(
-                    self.optic.primary_wavelength
-                )
-            else:
-                n_pre = self.optic.surfaces[self.surface_idx - 1].material_post.n(
-                    self.optic.primary_wavelength
-                )
-
-            n_post = self.optic.surfaces[self.surface_idx].material_post.n(
-                self.optic.primary_wavelength
-            )
-
-            # Delta n
-            delta_n = n_post - n_pre
-
-            if delta_n == 0:
+            c_target = self._curvature_for(y_surf, u_in, u_out_target)
+            if c_target is None:
                 return
-
-            if y_surf == 0:
-                return
-
-            # Solve for new c target
-            # n'u' - nu = -y * delta_n * c
-            # c = (nu - n'u') / (y * delta_n)
-            num = (n_pre * u_in) - (n_post * u_out_target)
-            den = y_surf * delta_n
-            c_target = (num / den).item()
 
             # Get current curvature
             if hasattr(self.optic.surfaces[self.surface_idx].geometry, "radius"):
