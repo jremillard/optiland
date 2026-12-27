@@ -103,6 +103,31 @@ Glasses that a declared catalog contains under their exact name resolve as
 before. ``Material(name)`` itself is unchanged; only the Zemax importer
 resolves strictly.
 
+Surface types
+-------------
+
+``load_zemax_file`` and ``save_zemax_file`` map these surface types:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 25 75
+
+   * - ``.zmx`` type
+     - Optiland surface
+   * - ``STANDARD``
+     - ``standard``
+   * - ``EVENASPH``
+     - ``even_asphere``, up to 8 coefficients
+   * - ``ODDASPHE``
+     - ``odd_asphere``, up to 8 coefficients
+   * - ``TOROIDAL``
+     - ``toroidal``
+   * - ``PARAXIAL``
+     - ``paraxial``
+
+``COORDBRK`` surfaces become the positions and tilts of the other surfaces. Any
+other type raises an error, on import and on export.
+
 Export
 ------
 

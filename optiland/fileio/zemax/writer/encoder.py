@@ -13,6 +13,7 @@ import math
 import operator
 from typing import TYPE_CHECKING, Any
 
+from optiland.fileio.zemax.surfaces import EXTRA_DATA_OFFSET
 from optiland.physical_apertures import (
     DifferenceAperture,
     EllipticalAperture,
@@ -330,12 +331,18 @@ class ZemaxFileEncoder:
             )
 
     def _encode_parameters(self, lines: list[str], raw: dict[str, Any]) -> None:
-        for i in range(1, 17):
-            key = f"PARM_{i}"
-            if key in raw:
-                val = float(raw[key])
-                if val != 0.0:
-                    lines.append(f"  PARM {i} {_fmt(val)}")
+        numbers = sorted(
+            int(key.removeprefix("PARM_")) for key in raw if key.startswith("PARM_")
+        )
+        for i in numbers:
+            val = float(raw[f"PARM_{i}"])
+            if i > EXTRA_DATA_OFFSET:
+                # The columns after the value describe its solve: none. A zero is
+                # written too, as OpticStudio does.
+                n = i - EXTRA_DATA_OFFSET
+                lines.append(f'  XDAT {n} {_fmt(val)} 0 0 {_fmt(1.0)} {_fmt(0.0)} 0 ""')
+            elif val != 0.0:
+                lines.append(f"  PARM {i} {_fmt(val)}")
 
     def _encode_glas(self, glas: dict[str, Any]) -> str:
         name = glas.get("name", "")

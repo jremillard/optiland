@@ -21,6 +21,7 @@ from optiland.fileio.zemax.model import ZemaxDataModel
 from optiland.fileio.zemax.reader._pickups import add_pickups
 from optiland.fileio.zemax.reader.parser import ZemaxDataParser
 from optiland.fileio.zemax.reader.source import ZemaxFileSourceHandler
+from optiland.fileio.zemax.surfaces import parse_on_read
 from optiland.optic import Optic
 
 
@@ -230,6 +231,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
                 }
             )
 
+        surface_params.update(parse_on_read(surf) or {})
         self.optic.surfaces.add(**surface_params)
 
         dt = surf.get("thickness", 0.0)
@@ -288,6 +290,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
         else:
             surface_params["radius"] = data["radius"]
 
+        surface_params.update(parse_on_read(data) or {})
         self.optic.surfaces.add(**surface_params)
 
     def _configure_surface_coefficients(
@@ -314,6 +317,9 @@ class ZemaxToOpticConverter(BaseOpticReader):
             # PARM 2 (param_1) on; asphere terms start at PARM 1 (param_0).
             start = 1 if surf_type == "toroidal" else 0
             return [data.get(f"param_{k}", 0.0) for k in range(start, start + 8)]
+
+        if parse_on_read(data) is not None:
+            return None
 
         raise ValueError(f"Unsupported Zemax surface type: {surf_type}")
 

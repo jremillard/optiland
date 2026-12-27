@@ -27,6 +27,7 @@ from optiland.fileio.zemax.reader._pickups import (
     ZemaxPickup,
     renumber_pickup_sources,
 )
+from optiland.fileio.zemax.surfaces import EXTRA_DATA_OFFSET
 from optiland.materials import (
     AbbeMaterial,
     BaseMaterial,
@@ -75,6 +76,7 @@ class ZemaxDataParser:
             "SURF": self._read_surface,
             "TYPE": self._read_surf_type,
             "PARM": self._read_surface_parameter,
+            "XDAT": self._read_extra_data,
             "SCBD": self._read_tilt_decenter,
             "CURV": self._read_radius,
             "DISZ": self._read_thickness,
@@ -542,6 +544,12 @@ class ZemaxDataParser:
 
     def _read_surface_parameter(self, data: list[str]) -> None:
         key = f"param_{int(data[1]) - 1}"
+        self._current_surf_data[key] = float(data[2])
+
+    def _read_extra_data(self, data: list[str]) -> None:
+        # XDAT <n> <value> ...: OpticStudio numbers extra data value n as
+        # parameter n + 12, and param_<k> is parameter k + 1.
+        key = f"param_{int(data[1]) + EXTRA_DATA_OFFSET - 1}"
         self._current_surf_data[key] = float(data[2])
 
     def _read_tilt_decenter(self, data: list[str]) -> None:

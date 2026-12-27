@@ -28,6 +28,10 @@ if TYPE_CHECKING:
 # Registry
 # ---------------------------------------------------------------------------
 
+# A .zmx file holds the parameters after the 12th as extra data: "XDAT n" is
+# parameter n + EXTRA_DATA_OFFSET.
+EXTRA_DATA_OFFSET = 12
+
 _registry = SurfaceHandlerRegistry("zemax_type", "Zemax")
 _REGISTRY = _registry.handlers
 register = _registry.register
@@ -64,6 +68,23 @@ def get_handler_for_optiland_type(optiland_type: str) -> BaseSurfaceHandler:
     return _registry.get_for_optiland_type(optiland_type)
 
 
+def parse_on_read(raw: dict[str, Any]) -> dict[str, Any] | None:
+    """Return the arguments of a surface whose type is read by its handler.
+
+    Args:
+        raw: Raw surface dict from ZemaxDataParser. Its ``type`` is the
+            lower-case Zemax type for the types this function covers.
+
+    Returns:
+        Kwargs for ``optic.surfaces.add()``, or None if the reader does not
+        take them from a handler.
+    """
+    handler = _REGISTRY.get(raw["type"].upper())
+    if handler is None or not handler.parsed_on_read:
+        return None
+    return handler.parse(raw)
+
+
 # ---------------------------------------------------------------------------
 # Base handler
 # ---------------------------------------------------------------------------
@@ -74,9 +95,14 @@ class BaseSurfaceHandler(SurfaceHandlerBase):
 
     Subclasses must declare class-level ``zemax_type`` and
     ``optiland_type`` strings and implement ``parse()`` and ``format()``.
+
+    Attributes:
+        parsed_on_read: Whether the reader takes the arguments of the surface
+            from ``parse()``. The reader has its own code for the other types.
     """
 
     zemax_type: ClassVar[str]
+    parsed_on_read: ClassVar[bool] = False
 
 
 # ---------------------------------------------------------------------------
