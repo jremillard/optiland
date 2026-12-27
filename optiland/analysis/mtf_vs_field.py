@@ -8,12 +8,12 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
-from optiland.analysis.base import BaseAnalysis
+from optiland.analysis.base import BaseAnalysis, _to_list
 from optiland.mtf.sampled import SampledMTF
 
 if TYPE_CHECKING:
@@ -130,6 +130,31 @@ class MTFvsField(BaseAnalysis):
             results.append(wl_results)
 
         return results
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``Hy`` (normalized field coordinates),
+            ``frequencies``, and ``tangential`` and ``sagittal``, indexed as
+            [wavelength][frequency], where each entry matches ``Hy``.
+        """
+        return {
+            "Hy": _to_list(be.linspace(0, 1, self.num_fields)),
+            "frequencies": _to_list(self.frequencies),
+        } | {
+            axis: [[_to_list(curve[axis]) for curve in row] for row in self.data]
+            for axis in ("tangential", "sagittal")
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {
+            "Hy": "normalized",
+            "frequencies": "cycles/mm",
+            "tangential": "1",
+            "sagittal": "1",
+        }
 
     def _field_axis_label(self) -> str:
         """Return the X-axis label matching the optic's field definition."""

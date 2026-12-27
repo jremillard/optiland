@@ -8,14 +8,14 @@ Rishi Raj, 2026
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 
 import optiland.backend as be
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -118,6 +118,24 @@ class SeidelDiagram(BaseAnalysis):
         if show and not is_gui_embedding:
             plt.show()
         return current_fig, ax
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``coefficients`` (names SI to SV), ``per_surface``
+            (one list per coefficient, over the surfaces from 1 to the last one
+            before the image) and ``sum``, matching ``coefficients``.
+        """
+        return {
+            "coefficients": [label.split()[0] for label in SEIDEL_LABELS],
+            "per_surface": _to_list(self.data["per_surface"]),
+            "sum": _to_list(self.data["sum"]),
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {"per_surface": "mm", "sum": "mm"}
 
     def _generate_data(self):
         """Generates the Seidel coefficients of each surface and their sum.

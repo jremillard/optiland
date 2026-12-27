@@ -7,13 +7,13 @@ Preetam Maske, 2026
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -123,6 +123,22 @@ class LongitudinalAberration(BaseAnalysis):
         if show and not is_gui_embedding:
             plt.show()
         return current_fig, ax
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``Py`` (normalized pupil zones) and ``delta_z``,
+            one list of axis crossings per wavelength, matching ``Py``.
+        """
+        return {
+            "Py": _to_list(self.data["Py"]),
+            "delta_z": [_to_list(v) for v in self.data["delta_z"]],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {"Py": "normalized", "delta_z": "mm"}
 
     def _generate_data(self) -> dict:
         """Traces one on-axis ray per pupil zone at each wavelength.

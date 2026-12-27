@@ -8,7 +8,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -16,7 +16,7 @@ import numpy as np
 import optiland.backend as be
 from optiland.coordinate_system import transform
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -117,6 +117,22 @@ class LateralColor(BaseAnalysis):
         if show and not is_gui_embedding:
             plt.show()
         return current_fig, ax
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``Hy`` (normalized field coordinates) and
+            ``lateral_color``, one list per wavelength, matching ``Hy``.
+        """
+        return {
+            "Hy": _to_list(self.data["Hy"]),
+            "lateral_color": [_to_list(v) for v in self.data["lateral_color"]],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {"Hy": "normalized", "lateral_color": "mm"}
 
     def _generate_data(self) -> dict:
         """Traces the chief ray at each field and wavelength.

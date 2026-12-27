@@ -9,14 +9,14 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
 import optiland.backend as be
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 from .distortion_strategies import DistortionModel, create_distortion_model
 
 if TYPE_CHECKING:
@@ -158,6 +158,33 @@ class GridDistortion(BaseAnalysis):
         ax.spines["right"].set_visible(False)
         ax.spines["top"].set_visible(False)
         ax.grid(True, linestyle=":", alpha=0.6)
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``x_ideal``, ``y_ideal``, ``x_real`` and
+            ``y_real``, nested lists over the field grid with one inner list
+            per ``Hy``, and ``max_distortion``, the largest value.
+        """
+        return {
+            "x_ideal": _to_list(self.data["xp"]),
+            "y_ideal": _to_list(self.data["yp"]),
+            "x_real": _to_list(self.data["xr"]),
+            "y_real": _to_list(self.data["yr"]),
+            "max_distortion": _to_list(self.data["max_distortion"]),
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {
+            **dict.fromkeys(("x_ideal", "y_ideal", "x_real", "y_real"), "mm"),
+            "max_distortion": "%",
+        }
+
+    def _results_wavelengths(self) -> list[float]:
+        """Return the wavelength of the grid: the first one that was given."""
+        return super()._results_wavelengths()[:1]
 
     def _generate_data(self) -> dict:
         """Generates the data for the grid distortion analysis.

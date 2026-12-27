@@ -7,18 +7,22 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
 
-from .base import BaseAnalysis
+from .base import _to_list
 from .spot_diagram import SpotData, SpotDiagram
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
     from matplotlib.figure import Figure
+
+
+# The curves end at this multiple of the largest spot radius.
+_RADIUS_BUFFER = 1.2
 
 
 class EncircledEnergy(SpotDiagram):
@@ -39,10 +43,6 @@ class EncircledEnergy(SpotDiagram):
             Encircled Energy curve. Defaults to 256.
 
     """
-
-    # SpotDiagram's results do not describe this analysis.
-    _results_dict = BaseAnalysis._results_dict
-    _results_units = BaseAnalysis._results_units
 
     def __init__(
         self,
@@ -143,7 +143,56 @@ class EncircledEnergy(SpotDiagram):
             centroid.append((centroid_x, centroid_y))
         return centroid
 
-    def _plot_field(self, ax, field_data, field, axis_lim, num_points, buffer=1.2):
+    @staticmethod
+    def _energy_within(points, radii):
+        """Return the energy of a centered spot within each radius.
+
+        Args:
+            points (SpotData): The spot, centered on its centroid.
+            radii (be.ndarray): The radii.
+
+        Returns:
+            be.ndarray: The sum of the ray intensities within each radius.
+        """
+        # energy and intensity are used interchangeably here
+        energy = points.intensity
+        distance = be.sqrt(points.x**2 + points.y**2)
+        return be.vectorize(lambda r: be.nansum(energy[distance <= r]))(radii)
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the encircled energy results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``radius`` (distance from the centroid of the
+            spot, as plotted by ``view``), ``encircled_energy``, indexed as
+            [field][wavelength], where each entry is the sum of the ray
+            intensities within each ``radius``, and ``total_energy``, the sum
+            for all rays, indexed the same way.
+        """
+        spots = self._center_spots(self.data)
+        radius = be.linspace(
+            0, be.max(self.geometric_spot_radius()) * _RADIUS_BUFFER, self.num_points
+        )
+        return {
+            "radius": _to_list(radius),
+            "encircled_energy": [
+                [_to_list(self._energy_within(points, radius)) for points in row]
+                for row in spots
+            ],
+            "total_energy": [
+                [_to_list(be.nansum(points.intensity)) for points in row]
+                for row in spots
+            ],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the encircled energy results."""
+        energy = "ray intensity"
+        return {"radius": "mm", "encircled_energy": energy, "total_energy": energy}
+
+    def _plot_field(
+        self, ax, field_data, field, axis_lim, num_points, buffer=_RADIUS_BUFFER
+    ):
         """Plot the Encircled Energy curve for a specific field.
 
         Args:
@@ -160,17 +209,7 @@ class EncircledEnergy(SpotDiagram):
         r_step = be.linspace(0, r_max, num_points)
 
         for points in field_data:
-            x = points.x
-            y = points.y
-            # energy and intensity are used interchangeably here
-            energy = points.intensity
-            radii = be.sqrt(x**2 + y**2)
-
-            def vectorized_ee(r):
-                return be.nansum(energy[radii <= r])  # noqa: B023
-
-            # element‑wise encircled energy (Tensor)
-            ee = be.vectorize(vectorized_ee)(r_step)
+            ee = self._energy_within(points, r_step)
 
             # convert both to plain numpy for plotting
             r_np = be.to_numpy(r_step)

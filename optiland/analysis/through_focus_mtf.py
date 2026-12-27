@@ -9,13 +9,14 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.interpolate import make_interp_spline
 
 import optiland.backend as be
+from optiland.analysis.base import ResultsDictMixin, _to_list
 from optiland.analysis.through_focus import ThroughFocusAnalysis
 from optiland.mtf.sampled import SampledMTF
 
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
 
 
-class ThroughFocusMTF(ThroughFocusAnalysis):
+class ThroughFocusMTF(ResultsDictMixin, ThroughFocusAnalysis):
     """
     Performs Modulation Transfer Function (MTF) analysis across a range of focal
     positions.
@@ -125,6 +126,34 @@ class ThroughFocusMTF(ThroughFocusAnalysis):
 
             results_at_this_focus.append({"tangential": mtf_t, "sagittal": mtf_s})
         return results_at_this_focus
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``defocus`` (image plane shift from its nominal
+            position), ``frequency``, and ``tangential`` and ``sagittal``, one
+            list per field, matching ``defocus``.
+        """
+        return {
+            "defocus": [_to_list(z - self.nominal_focus) for z in self.positions],
+            "frequency": float(self.spatial_frequency),
+        } | {
+            axis: [
+                [_to_list(step[k][axis]) for step in self.results]
+                for k in range(len(self.fields))
+            ]
+            for axis in ("tangential", "sagittal")
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {
+            "defocus": "mm",
+            "frequency": "cycles/mm",
+            "tangential": "1",
+            "sagittal": "1",
+        }
 
     def view(
         self,

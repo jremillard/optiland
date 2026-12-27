@@ -7,7 +7,7 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -15,7 +15,7 @@ import numpy as np
 import optiland.backend as be
 from optiland.rays import RealRays
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list, field_unit
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -115,6 +115,29 @@ class FieldCurvature(BaseAnalysis):
         if show and not is_gui_embedding:
             plt.show()
         return current_fig, ax
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the field curvature results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``field`` (field values along y, as plotted by
+            ``view``), and ``tangential`` and ``sagittal``, one list of focus
+            positions along the axis per wavelength, matching ``field``.
+        """
+        field = be.linspace(0, self.optic.fields.max_field, self.num_points)
+        return {
+            "field": _to_list(field),
+            "tangential": [_to_list(tangential) for tangential, _ in self.data],
+            "sagittal": [_to_list(sagittal) for _, sagittal in self.data],
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the field curvature results."""
+        return {
+            "field": field_unit(self.optic),
+            "tangential": "mm",
+            "sagittal": "mm",
+        }
 
     def _image_surface_rays(self):
         """The rays of the last trace at the image surface, in that surface's own axes.

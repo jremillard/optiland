@@ -8,11 +8,11 @@ Kramer Harrison, 2024
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland.analysis._plotting import finalize_figure, prepare_axes
-from optiland.analysis.base import BaseAnalysis
+from optiland.analysis.base import ResultsDictMixin, _to_list
 from optiland.analysis.spot_diagram import SpotDiagram
 from optiland.wavefront import Wavefront
 from optiland.wavefront._rms import weighted_rms
@@ -46,7 +46,7 @@ def _plot_field_series(
     ax.grid()
 
 
-class _FieldSeriesViewMixin:
+class _FieldSeriesViewMixin(ResultsDictMixin):
     """Private ``view()`` shared by the RMS-versus-field analyses.
 
     Subclasses provide ``_field``, ``wavelengths``, ``_series`` (the precomputed
@@ -54,11 +54,30 @@ class _FieldSeriesViewMixin:
     """
 
     _series_label: str
+    _series_key: str
+    _series_unit: str
 
     @property
     def _series(self):
         """The precomputed array plotted against the Y field."""
         raise NotImplementedError
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``Hy`` (normalized field coordinates) and
+            ``rms_spot_size`` or ``rms_wavefront_error``, one list per
+            wavelength, matching ``Hy``.
+        """
+        return {
+            "Hy": _to_list(self._field[:, 1]),
+            self._series_key: _to_list(be.transpose(self._series)),
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {"Hy": "normalized", self._series_key: self._series_unit}
 
     def view(
         self,
@@ -126,10 +145,9 @@ class RmsSpotSizeVsField(_FieldSeriesViewMixin, SpotDiagram):
 
     """
 
-    # SpotDiagram's results do not describe this analysis.
-    _results_dict = BaseAnalysis._results_dict
-    _results_units = BaseAnalysis._results_units
     _series_label = "RMS Spot Size (mm)"
+    _series_key = "rms_spot_size"
+    _series_unit = "mm"
 
     @property
     def _series(self):
@@ -172,6 +190,8 @@ class RmsWavefrontErrorVsField(_FieldSeriesViewMixin, Wavefront):
     """
 
     _series_label = "RMS Wavefront Error (waves)"
+    _series_key = "rms_wavefront_error"
+    _series_unit = "waves"
 
     @property
     def _series(self):

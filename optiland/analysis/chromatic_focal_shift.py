@@ -9,13 +9,13 @@ Javier Ruiz, 2026
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 
 if TYPE_CHECKING:
     from matplotlib.axes import Axes
@@ -142,6 +142,35 @@ class ChromaticFocalShift(BaseAnalysis):
         if show and not is_gui_embedding:
             plt.show()
         return current_fig, ax
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with the keys of ``data``: ``wavelengths`` and
+            ``focal_shift`` on the sampled range, and ``defined_wavelengths``
+            and ``defined_focal_shift`` at the wavelengths of the optic. The
+            top-level ``wavelengths`` hold the primary wavelength, whose focus
+            is the reference.
+        """
+        return {
+            key: _to_list(self.data[key])
+            for key in (
+                "wavelengths",
+                "focal_shift",
+                "defined_wavelengths",
+                "defined_focal_shift",
+            )
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {
+            "wavelengths": "um",
+            "focal_shift": "mm",
+            "defined_wavelengths": "um",
+            "defined_focal_shift": "mm",
+        }
 
     def _generate_data(self):
         """Generates the focal shift on the wavelength grid and at the optic's

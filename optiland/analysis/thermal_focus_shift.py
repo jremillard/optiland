@@ -7,14 +7,14 @@ temperature, relative to the system at the reference temperature.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 
 import optiland.backend as be
 from optiland.environment import optic_at_temperature
 
-from .base import BaseAnalysis
+from .base import BaseAnalysis, _to_list
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -110,6 +110,26 @@ class ThermalFocusShift(BaseAnalysis):
         copy_optic.updater.image_solve()
         t1 = be.ravel(be.asarray(copy_optic.surfaces[-2].thickness))[0]
         return t1 - t0, f2
+
+    def _results_dict(self) -> dict[str, Any]:
+        """Return the results for ``to_dict``.
+
+        Returns:
+            A dictionary with ``temperatures``, ``defocus`` and
+            ``focal_length_change``, lists of the same length.
+        """
+        return {
+            key: _to_list(self.data[key])
+            for key in ("temperatures", "defocus", "focal_length_change")
+        }
+
+    def _results_units(self) -> dict[str, str]:
+        """Return the units of the results."""
+        return {
+            "temperatures": "degC",
+            "defocus": "mm",
+            "focal_length_change": "mm",
+        }
 
     def _generate_data(self) -> dict:
         """Generate defocus and focal length change across ``self.temperatures``.
