@@ -125,12 +125,14 @@ class ThinLensInteractionModel(BaseInteractionModel):
         """
         n1, n2 = self._real_indices(rays)
         if self.is_reflective:
-            n2 = n1
             # A zero-power lens adds no phase; inf - inf would destroy the OPD.
             if not be.isinf(self.f):
                 h2 = rays.x**2 + rays.y**2
                 path = self.f - be.copysign(be.sqrt(h2 + self.f**2), self.f)
-                rays.opd = rays.opd + path
+                # Light that arrives along local +z leaves along -z, where a focus
+                # at positive f is virtual.
+                side = be.copysign(be.ones_like(rays.N), rays.N)
+                rays.opd = rays.opd - side * path
         else:
             rays.opd = rays.opd + self._refracted_path(rays, n1, n2)
         # Capture this surface's incident direction, not a previous bend's.
@@ -139,17 +141,18 @@ class ThinLensInteractionModel(BaseInteractionModel):
             be.copy(component) for component in (rays.L, rays.M, rays.N)
         )
         L, M, N = [component / be.abs(rays.N) for component in (rays.L, rays.M, rays.N)]
-        if not be.isinf(self.f):
-            if self.is_reflective:
-                # A mirror hit from behind (rays.N < 0) needs the mirrored
-                # sign convention introduced in #514.
-                f1 = f2 = -self.f * be.copysign(be.ones_like(rays.N), rays.N)
-            else:
-                # The power of a refracting thin lens does not depend on
-                # which local side the beam enters: the transmission-side
-                # sign of the outgoing N is handled by the where() below.
-                f1 = self.f * n1
-                f2 = self.f * n2
+        if self.is_reflective:
+            # N is +1 or -1 here. The focus is at local z = f, so the power has
+            # the opposite effect on a beam that hits the mirror from behind.
+            L = L + N * rays.x / self.f
+            M = M + N * rays.y / self.f
+            N = -N
+        elif not be.isinf(self.f):
+            # The power of a refracting thin lens does not depend on
+            # which local side the beam enters: the transmission-side
+            # sign of the outgoing N is handled by the where() below.
+            f1 = self.f * n1
+            f2 = self.f * n2
             L = L * f1 - rays.x
             M = M * f1 - rays.y
             N = be.where(rays.N > 0, f2, -f2)
@@ -157,12 +160,8 @@ class ThinLensInteractionModel(BaseInteractionModel):
                 L = -L
                 M = -M
                 N = -N
-
         else:
             N *= n2 / n1
-
-        if self.is_reflective:
-            N = -N
         rays.L = L
         rays.M = M
         rays.N = N
@@ -266,13 +265,13 @@ class ThinLensInteractionModel(BaseInteractionModel):
             ParaxialRays: The paraxial rays to be traced.
 
         """
-        n1 = self.material_pre.n(rays.w)
         if self.is_reflective:
-            # reflect (derived from paraxial equations when n'=-n)
-            rays.u = rays.y / (self.f * n1) - rays.u
+            # f is the distance to the focus in the medium, as for real rays
+            rays.u = -rays.u - rays.y / self.f
 
         else:
             # surface power
+            n1 = self.material_pre.n(rays.w)
             n2 = self.material_post.n(rays.w)
 
             # refract

@@ -425,6 +425,117 @@ class TestThinLensInteractionModel:
         assert surface.interaction_model.from_dict(data, None)
 
 
+class TestReflectionWithPower:
+    """An ideal mirror sends light back to the side that it came from."""
+
+    HEIGHTS = (0.0, 3.0, -7.0)
+
+    def reflect(self, focal_length, side, slope):
+        """Trace a collimated beam with N of sign ``side``, starting at the mirror."""
+        mirror = Surface(
+            None,
+            IdealMaterial(1.0),
+            Plane(CoordinateSystem()),
+            interaction_model=ThinLensInteractionModel(None, focal_length, True),
+        )
+        height = be.array(list(self.HEIGHTS))
+        zero, one = be.zeros_like(height), be.ones_like(height)
+        norm = math.hypot(1.0, slope)
+        rays = RealRays(
+            zero,
+            height,
+            zero,
+            zero,
+            one * slope / norm,
+            one * side / norm,
+            one,
+            0.55 * one,
+        )
+        mirror.trace(rays)
+        return mirror, rays
+
+    @pytest.mark.parametrize("slope", [0.0, 0.1])
+    @pytest.mark.parametrize("side", [1, -1], ids=["front", "back"])
+    @pytest.mark.parametrize("focal_length", [-50.0, 50.0])
+    def test_direction_of_the_reflected_rays(
+        self, focal_length, side, slope, set_test_backend
+    ):
+        _, rays = self.reflect(focal_length, side, slope)
+
+        # the beam goes back, and the vertex ray obeys the law of reflection
+        assert_allclose(be.copysign(be.ones_like(rays.N), rays.N), -side)
+        assert_allclose(rays.M[0] / rays.N[0], -side * slope)
+        # all lines cross the focal plane z = f where the vertex ray does
+        at_focus = rays.y + (focal_length - rays.z) * rays.M / rays.N
+        assert_allclose(at_focus, -side * focal_length * slope, atol=1e-12)
+
+    @pytest.mark.parametrize("side", [1, -1], ids=["front", "back"])
+    @pytest.mark.parametrize("focal_length", [-40.0, 40.0])
+    def test_equal_optical_path_at_the_focus(
+        self, focal_length, side, set_test_backend
+    ):
+        mirror, rays = self.reflect(focal_length, side, 0.0)
+        focus = Surface(
+            mirror, IdealMaterial(1.0), Plane(CoordinateSystem(z=focal_length))
+        )
+
+        focus.trace(rays)
+
+        assert_allclose(rays.y, 0.0, atol=1e-12)
+        # signed distance: a virtual focus lies behind the reflected ray
+        assert_allclose(rays.opd, -side * focal_length, rtol=0, atol=1e-12)
+
+    def test_ideal_lens_after_the_mirror(self, set_test_backend):
+        """Mirror f = 100 and lens f = 50, 50 apart: focus 25 behind the lens."""
+        system = Optic()
+        system.surfaces.add(index=0, thickness=be.inf)
+        system.surfaces.add(
+            index=1,
+            surface_type="paraxial",
+            material="mirror",
+            f=-100.0,
+            thickness=-50.0,
+            is_stop=True,
+        )
+        system.surfaces.add(index=2, surface_type="paraxial", f=50.0, thickness=-25.0)
+        system.surfaces.add(index=3)
+        system.set_aperture(aperture_type="EPD", value=10)
+        system.fields.set_type(field_type="angle")
+        system.fields.add(y=0)
+        system.wavelengths.add(value=0.55, is_primary=True)
+
+        rays = system.trace(0, 0, 0.55, num_rays=5, distribution="line_y")
+
+        assert_allclose(rays.y, 0.0, atol=1e-12)
+        assert be.all(rays.N < 0)
+        # the lens knows the vergence -1 / 50 of the wave from the mirror
+        vergence = system.surfaces[2].interaction_model._incident_vergence(0.55)
+        assert_allclose(vergence, -1 / 50.0)
+        assert_allclose(rays.opd, rays.opd[0], rtol=0, atol=1e-10)
+
+    @pytest.mark.parametrize("n", [1.0, 1.5])
+    @pytest.mark.parametrize("focal_length", [-50.0, 50.0])
+    def test_paraxial_slope_equals_the_real_slope(
+        self, focal_length, n, set_test_backend
+    ):
+        medium = IdealMaterial(n)
+        mirror = Surface(
+            None,
+            medium,
+            Plane(CoordinateSystem()),
+            interaction_model=ThinLensInteractionModel(None, focal_length, True),
+        )
+        real = RealRays(0.0, 0.2, 0.0, 0.0, 0.01, math.sqrt(1 - 1e-4), 1.0, 0.55)
+        slope = real.M / real.N
+        paraxial = ParaxialRays(0.2, slope, 0.0, 0.55)
+
+        mirror.trace(real)
+        mirror.trace(paraxial)
+
+        assert_allclose(paraxial.u, real.M / real.N)
+        assert_allclose(paraxial.u, -slope - 0.2 / focal_length)
+
+
 WAVELENGTH = 0.85
 
 
