@@ -1,0 +1,58 @@
+# Single point diamond turning of infrared materials and plastic. Lengths in mm.
+name: diamond_turned
+title: Single point diamond turning
+clear_margin: {fraction: 0.1112, source: knight}
+sources:
+  knight:
+    organization: Knight Optical
+    title: Capabilities, Infrared Lenses
+    year: 2020
+    url: https://www.knightoptical.com/wp-content/uploads/2020/02/Capabilities-Infrared-Lenses.pdf
+  naked_optics:
+    organization: Naked Optics
+    title: Diamond Turned IR Lenses
+    url: https://www.nakedoptics.com/diamond-turned-ir-lenses/
+  edmund_aspheres:
+    organization: Edmund Optics
+    title: Aspheric fabrication methods (J. Govier, Photonics Spectra)
+    url: https://photonics.com/Article.aspx?AID=57378
+  apollo:
+    organization: Apollo Optical Systems
+    title: Manufacturing Tolerances, single point diamond turning
+    url: https://www.apollooptical.com/manufacturing-tolerances
+  optimax_chapter:
+    organization: Optimax Systems
+    title: >-
+      Optical Design Considerations for Optics Fabrication, chapter 17 of Fischer
+      and Tadic-Galeb, Optical System Design (R. Plympton, B. Wiederhold)
+    year: 2000
+    url: https://wp.optics.arizona.edu/optomech/wp-content/uploads/sites/53/2016/10/Plympton.pdf
+rules:
+  material_class:
+    limit:
+      allowed: [crystal, chalcogenide, plastic, metal, unknown]
+      source: optimax_chapter
+      note: diamond turning is for crystals and plastic, not oxide glass
+  diameter:
+    prefer: {max: 150.0, source: edmund_aspheres}
+    limit: {min: 4.0, max: 400.0, source: naked_optics}
+  center_thickness:
+    limit: {max: 100.0, source: knight}
+  edge_thickness:
+    prefer: {min: 1.0, source: knight}
+  concave_radius:
+    prefer: {min: 1.0, source: edmund_aspheres, note: '"on the order of millimeters" for most tools'}
+  clear_aperture_margin:
+    prefer: {min_fraction: 0.1111, source: knight, note: clear aperture of 90 % of the diameter}
+  tolerance_radius:
+    prefer: {min: 0.5, source: apollo}
+    limit: {min: 0.1, source: apollo}
+  tolerance_thickness:
+    prefer: {min: 0.020, source: apollo}
+    limit: {min: 0.005, source: apollo}
+  tolerance_power:
+    prefer: {min: 4.0, source: apollo}
+    limit: {min: 2.0, source: apollo}
+  tolerance_irregularity:
+    prefer: {min: 4.0, source: apollo}
+    limit: {min: 2.0, source: apollo}

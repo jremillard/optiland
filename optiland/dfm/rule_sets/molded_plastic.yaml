@@ -1,0 +1,65 @@
+# Injection molded plastic. Lengths in mm. Phone camera lenses are smaller and
+# thinner than the parts these sources describe.
+name: molded_plastic
+title: Injection molded plastic
+clear_margin: {length: 2.0, source: schaub}
+sources:
+  gs_plastic:
+    organization: G-S Plastic Optics
+    title: >-
+      Polymer Optics: A manufacturer's perspective on the factors that contribute to
+      successful programs (W. Beich, N. Turner, Proc. SPIE 7788)
+    year: 2010
+    url: https://gandh.com/dl/ddd8ed70c95210bbd51cae9460081d6feff421bc.pdf
+  schaub:
+    organization: Raytheon Missile Systems
+    title: Practical Plastic Optics (M. Schaub)
+    year: 2006
+    url: https://wp.optics.arizona.edu/optomech/wp-content/uploads/sites/53/2016/10/Plastic-Optics.pdf
+  viaoptic:
+    organization: Viaoptic
+    title: Precision Injection Molding (R. Meyer, Optik & Photonik)
+    url: https://www.viaoptic.de/media/pages/downloads/bd350ebcda-1743756561/presse-viaoptic-optik-photonik-precision-injection-molding_ralf-meyer.pdf
+  pfeffer:
+    organization: Handbook of Plastic Optics (Wiley)
+    title: Optomechanics of Plastic Optical Components (M. Pfeffer), read in the synopsis by L. Ruiz Diaz
+    year: 2010
+    url: https://wp.optics.arizona.edu/optomech/wp-content/uploads/sites/53/2016/11/Synopsis_Ruiz_Liliana.pdf
+  edmund_aspheres:
+    organization: Edmund Optics
+    title: Aspheric fabrication methods (J. Govier, Photonics Spectra)
+    url: https://photonics.com/Article.aspx?AID=57378
+rules:
+  material_class:
+    limit: {allowed: [plastic, unknown], source: gs_plastic}
+  diameter:
+    prefer: {min: 1.0, max: 30.0, source: edmund_aspheres}
+    limit: {max: 100.0, source: viaoptic}
+  center_thickness:
+    prefer: {min: 1.0, max: 30.0, source: viaoptic}
+  edge_thickness:
+    prefer: {min: 1.0, source: pfeffer, note: "1 to 3 mm, so that the plastic can flow in"}
+  aspect_ratio:
+    prefer: {max: 4.0, source: gs_plastic}
+    limit: {max: 8.0, source: schaub}
+  thickness_ratio:
+    prefer: {max: 3.0, source: gs_plastic}
+  weakest_radius:
+    prefer: {max: 50.0, source: schaub, note: flat and weak surfaces sink}
+  clear_aperture_margin:
+    prefer: {min: 2.0, source: schaub, note: 1 mm on each side}
+  zone_width:
+    prefer: {min: 25.0, source: schaub}
+    limit: {min: 10.0, source: schaub}
+  tolerance_radius:
+    prefer: {min: 2.0, source: schaub}
+    limit: {min: 0.5, source: schaub}
+  tolerance_thickness:
+    prefer: {min: 0.05, source: schaub}
+    limit: {min: 0.02, source: schaub}
+  tolerance_irregularity:
+    prefer: {min: 3.0, source: schaub, note: fringes per inch of diameter}
+    limit: {min: 1.0, source: schaub, note: fringes per inch of diameter}
+  tolerance_wedge:
+    prefer: {min: 0.015, source: schaub}
+    limit: {min: 0.010, source: schaub}

@@ -1,0 +1,44 @@
+# Precision glass molding. Lengths in mm.
+name: molded_glass
+title: Precision molded glass
+clear_margin: {length: 0.2, source: lightpath_paper}
+sources:
+  lightpath_paper:
+    organization: LightPath Technologies
+    title: >-
+      Design for Manufacturability and Optical Performance Trade-offs Using
+      Precision Glass Molded Aspheric Lenses
+    url: https://www.lightpath.com/wp-content/uploads/2021/03/Design-for-Manufacturability-and-Optical-Performance-Trade-offs-Using-Precision-Glass-Molded-Aspheric-Lenses.pdf
+  lightpath_article:
+    organization: LightPath Technologies
+    title: >-
+      Precision glass molded aspheric lenses: Design for manufacturing (A. Symmons,
+      J. Huddleston, Laser Focus World)
+    year: 2016
+    url: https://www.laserfocusworld.com/optics/article/16547053/aspheres-precision-glass-molded-aspheric-lenses-design-for-manufacturing
+  edmund_aspheres:
+    organization: Edmund Optics
+    title: Aspheric fabrication methods (J. Govier, Photonics Spectra)
+    url: https://photonics.com/Article.aspx?AID=57378
+rules:
+  material_class:
+    limit: {allowed: [glass, chalcogenide, unknown], source: lightpath_paper}
+  glass_transition:
+    prefer: {below: 500.0, source: edmund_aspheres}
+  diameter:
+    prefer: {min: 1.0, max: 25.0, source: lightpath_article}
+    limit: {max: 100.0, source: lightpath_article}
+  center_thickness:
+    prefer: {min: 0.5, max: 4.0, source: lightpath_paper}
+    limit: {min: 0.2, source: lightpath_paper}
+  edge_thickness:
+    prefer: {min: 0.4, source: lightpath_paper, note: thinner edges chip}
+  aspect_ratio:
+    prefer: {max: 5.0, source: lightpath_paper}
+  thickness_ratio:
+    prefer: {max: 3.0, source: edmund_aspheres}
+  slope:
+    prefer: {max: 50.0, source: lightpath_paper}
+    limit: {max: 55.0, source: lightpath_article, note: limit of diamond grinding the mold}
+  clear_aperture_margin:
+    prefer: {min: 0.2, source: lightpath_paper, note: 0.1 mm on each side}

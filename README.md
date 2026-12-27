@@ -107,6 +107,7 @@ Optiland is developed in the open by optical engineers, researchers and students
 - **Analysis:** spot diagrams, ray fans, wavefront maps, Zernike fits, PSF, MTF, distortion and more.
 - **Optimization:** local and global optimizers, operand-based merit functions, autograd and GlassExpert for glass selection.
 - **Tolerancing:** Monte Carlo and sensitivity analysis, with compensators.
+- **Manufacturability:** lens shapes, glasses and tolerances checked against published limits of optics manufacturers.
 - **Manufacturing:** ISO 10110 drawings as PDF, PNG or DXF.
 - **Materials:** the refractiveindex.info database, plus your own dispersion models.
 - **Interfaces:** Python API, desktop GUI, 2D (Matplotlib) and 3D (VTK) views.

@@ -226,6 +226,7 @@ layers = [
     "__main__",
     "_cli",
     "visualization : prescription : fileio : samples : ml : design : mcp : nonsequential",
+    "dfm",
     "tolerancing : thin_film.tolerancing",
     "optimization : thin_film.optimization",
     "wavefront : psf : mtf : analysis : physical_optics : multiconfig : diagnostics : iso10110",

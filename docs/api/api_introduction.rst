@@ -26,7 +26,8 @@ decide what happens to a ray at a surface.
 :doc:`wavefront, PSF and MTF <api_wavefront>`.
 
 **Design and tolerancing.** :doc:`Starting points <api_design>`,
-:doc:`optimization <api_optimization>`, :doc:`tolerancing <api_tolerancing>` and
+:doc:`optimization <api_optimization>`, :doc:`tolerancing <api_tolerancing>`,
+:doc:`manufacturability checks <api_dfm>` and
 the :doc:`PyTorch module wrappers <api_ml>`.
 
 **Files, drawings and infrastructure.** :doc:`File formats <api_fileio>`,
@@ -92,6 +93,7 @@ and the :doc:`NumPy/PyTorch backend <api_backend>`.
    api_design
    api_optimization
    api_tolerancing
+   api_dfm
    api_ml
 
 .. toctree::

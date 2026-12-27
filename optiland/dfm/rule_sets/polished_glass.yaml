@@ -1,0 +1,126 @@
+# Ground and polished glass, spheres and aspheres. Lengths in mm.
+name: polished_glass
+title: Ground and polished glass
+materials: [glass, crystal, unknown]
+clear_margin: {length: 2.0, fraction: 0.05, source: optimax_chapter}
+temperature_excursion: 65.0  # K, the larger way from 20 °C in the tested -40 to 85 °C
+sources:
+  optimax_chapter:
+    organization: Optimax Systems
+    title: >-
+      Optical Design Considerations for Optics Fabrication, chapter 17 of Fischer
+      and Tadic-Galeb, Optical System Design (R. Plympton, B. Wiederhold)
+    year: 2000
+    url: https://wp.optics.arizona.edu/optomech/wp-content/uploads/sites/53/2016/10/Plympton.pdf
+  optimax_limits:
+    organization: Optimax Systems
+    title: Manufacturing Limits for Spherical Surfaces (data sheet, "soft limits")
+    url: https://www.findlight.net/uploads/products/datasheet/OPTIMAX-Spherical-Lens.pdf
+  optimax_cement:
+    organization: Optimax Systems
+    title: Guidelines for predicting stress in cemented doublets
+    url: https://go.optimaxsi.com/predicting-stress-cemented-doublets
+  edmund_tips:
+    organization: Edmund Optics
+    title: Tips for Designing Manufacturable Lenses and Assemblies (K. Schwertz, S. Ament)
+    year: 2018
+    url: https://www.edmundoptics.eu/knowledge-center/application-notes/optics/tips-for-designing-manufacturable-lenses-and-assemblies/
+  edmund_aspheres:
+    organization: Edmund Optics
+    title: Aspheric fabrication methods (J. Govier, Photonics Spectra)
+    url: https://photonics.com/Article.aspx?AID=57378
+  edmund_capabilities:
+    organization: Edmund Optics
+    title: Manufacturing Capabilities Guide
+    year: 2024
+    url: https://edmundoptics.eu/ViewDocument/Manufacturing%20Capabilities%20Guide_2024.pdf
+  coastal:
+    organization: Coastal Optical Systems
+    title: >-
+      Designing and Specifying Aspheres for Manufacturability (J. Kumler, Proc.
+      SPIE 5874)
+    year: 2005
+    url: https://wp.optics.arizona.edu/optomech/wp-content/uploads/sites/53/2016/10/Kumler-2005.pdf
+rules:
+  material_class:
+    limit: {allowed: [glass, crystal, unknown], source: optimax_chapter}
+  diameter:
+    prefer: {min: 5.0, max: 200.0, source: edmund_capabilities}
+    limit: {min: 3.0, max: 400.0, source: optimax_limits}
+  aspect_ratio:
+    note: {max: 6.0, source: optimax_chapter, note: ideal for half a fringe of irregularity}
+    prefer: {max: 10.0, source: optimax_chapter}
+    limit: {max: 30.0, source: optimax_limits}
+  edge_thickness:
+    prefer: {min: 1.0, source: optimax_chapter}
+  edge_thickness_oversized:
+    prefer: {min: 0.7, source: edmund_tips, note: on a blank 1 mm larger than the lens}
+  radius:
+    prefer: {avoid: [3000.0, 10000.0], source: optimax_limits, note: hard to measure}
+    limit: {min: 1.0, source: optimax_limits}
+  radius_to_diameter:
+    prefer: {above: 0.7, source: edmund_tips, note: close to a hemisphere}
+  shallow_sag:
+    prefer: {above: 0.1, source: edmund_tips, note: hard to tell from a flat}
+  centering_factor:
+    prefer: {above: 0.56, source: edmund_tips, note: needs manual centering}
+  concentricity:
+    prefer: {above: 2.0, source: edmund_tips, note: nearly concentric faces are hard to center}
+  clear_aperture_margin:
+    prefer: {min: 2.0, min_fraction: 0.05, source: optimax_chapter}
+  glass_status:
+    prefer: {allowed: [preferred, standard], source: optimax_chapter, note: may be melted to order only}
+  stain_class:
+    prefer: {max: 2.0, source: optimax_chapter, note: 3 or more needs special care}
+  acid_class:
+    prefer: {below: 50.0, source: optimax_chapter, note: classes in the 50s stain easily}
+  climate_class:
+    prefer: {below: 4.0, source: optimax_chapter, note: class 4 needs extra care}
+  alkali_class:
+    prefer: {below: 4.0, source: optimax_chapter, note: class 4 stains most from polishing slurry}
+  thermal_expansion:
+    prefer: {max: 10.0, source: optimax_chapter, note: can crack when it is heated or cooled quickly}
+  cement_thermal_strain:
+    prefer: {below: 189.0, source: optimax_cement, note: needs a stress analysis or a test}
+  asphere_diameter:
+    prefer: {min: 10.0, max: 200.0, source: edmund_capabilities}
+    limit: {min: 8.0, max: 240.0, source: coastal, note: tool footprint and machine size}
+  asphere_center_thickness:
+    limit: {max: 90.0, source: coastal, note: clearance in the polishing machine}
+  asphere_spring_factor:
+    prefer: {max: 8.0, source: edmund_aspheres, note: for a tight surface figure}
+    limit: {max: 20.0, source: edmund_aspheres}
+  asphere_concave_radius:
+    prefer: {min: 35.0, source: coastal, note: radius of a common polishing wheel}
+    limit: {min: 10.0, source: edmund_aspheres, note: 10 to 20 mm on most machines}
+  asphere_departure:
+    prefer: {max: 950.0, source: coastal, note: largest departure shown there}
+  asphere_departure_slope:
+    prefer: {max: 2.0, source: coastal, note: "slow to polish, hard to keep smooth and to test"}
+  asphere_inflections:
+    prefer: {max: 0.0, source: edmund_aspheres, note: "stitching interferometry cannot measure it"}
+  asphere_r2_term:
+    prefer: {max: 0.0, source: coastal, note: "not all machines accept it; use the radius and the conic"}
+  asphere_stain_class:
+    prefer: {max: 2.0, source: coastal}
+  coating_index_groups:
+    note: {max: 2.0, source: optimax_chapter, note: "each index range needs its own broadband coating run"}
+  tolerance_radius:
+    prefer: {min: 0.1, source: optimax_chapter}
+    limit: {min: 0.025, source: optimax_chapter}
+  tolerance_thickness:
+    prefer: {min: 0.05, source: optimax_chapter}
+    limit: {min: 0.01, source: optimax_chapter}
+  tolerance_power:
+    prefer: {min: 3.0, source: optimax_chapter}
+    limit: {min: 1.0, source: optimax_chapter}
+  tolerance_irregularity:
+    prefer: {min: 0.5, source: optimax_chapter}
+    limit: {min: 0.1, source: optimax_chapter}
+  tolerance_wedge:
+    prefer: {min: 0.010, source: optimax_chapter}
+    limit: {min: 0.005, source: optimax_chapter}
+  tolerance_index:
+    prefer: {min: 0.0005, source: optimax_chapter, note: below this the melt must be selected}
+  tolerance_abbe:
+    prefer: {min: 0.5, source: edmund_capabilities}

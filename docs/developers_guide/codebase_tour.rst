@@ -158,6 +158,9 @@ What sits on top
   value into the ``Optic``, an *operand* reads one number from it, and an
   ``OptimizationProblem`` (``optimization/problem.py``) holds both.
 - ``tolerancing`` perturbs a system and reports how much worse it gets.
+- ``dfm`` measures the parts of a system and compares them with published limits of
+  optics manufacturers, which are in ``dfm/rule_sets/*.yaml``. A *measure*
+  (``dfm/_measures.py``) reads one number from a part.
 - ``multiconfig`` handles one design in several configurations, such as a zoom
   lens. ``sequences`` traces the same surfaces in another order, for example for
   ghost images.

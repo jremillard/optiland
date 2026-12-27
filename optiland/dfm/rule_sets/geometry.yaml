@@ -1,0 +1,17 @@
+# Always applied, whatever the process: a part that breaks one of these cannot
+# exist as drawn.
+name: geometry
+title: Geometry that no process can make
+sources:
+  geometry:
+    organization: Geometry
+    title: Not a manufacturer's limit. The two faces would cross, or a face ends early.
+rules:
+  center_thickness:
+    limit: {above: 0.0, source: geometry}
+  edge_thickness:
+    limit: {above: 0.0, source: geometry}
+  surface_reach:
+    limit: {min: 1.0, source: geometry}
+  air_gap:
+    limit: {min: 0.0, source: geometry}

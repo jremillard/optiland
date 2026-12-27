@@ -989,6 +989,78 @@ optiland.design.Status.PASS: field = 'pass'
 optiland.design.as_built: (spec, tolerancing, num_trials=200, *, seed=None, workers=1)
 optiland.design.explore: (spec, options=None, *, starts=None, callback=None, cancel_token=None)
 optiland.design.starting_points: (fno, hfov, efl, *, n=8, n_elements=None, max_ttl=None, min_bfd=None, catalogs=None, effort='auto', seed=None, device=None)
+optiland.dfm.Bound: class() dataclass(frozen=True) [level, source, min, max, above, below, min_fraction, avoid, allowed, note]
+optiland.dfm.Bound.above: field = None
+optiland.dfm.Bound.allowed: field = None
+optiland.dfm.Bound.avoid: field = None
+optiland.dfm.Bound.below: field = None
+optiland.dfm.Bound.level: field
+optiland.dfm.Bound.max: field = None
+optiland.dfm.Bound.min: field = None
+optiland.dfm.Bound.min_fraction: field = None
+optiland.dfm.Bound.note: field = ''
+optiland.dfm.Bound.requirement: (self, value, reference=0.0)
+optiland.dfm.Bound.source: field
+optiland.dfm.DFMReport: class()
+optiland.dfm.DFMReport.__init__: (self, findings, not_checked, parts)
+optiland.dfm.DFMReport.__iter__: (self)
+optiland.dfm.DFMReport.__len__: (self)
+optiland.dfm.DFMReport.__repr__: (self)
+optiland.dfm.DFMReport.__str__: (self)
+optiland.dfm.DFMReport.at: (self, level)
+optiland.dfm.DFMReport.errors: property (self)
+optiland.dfm.DFMReport.ok: property (self)
+optiland.dfm.DFMReport.to_dict: (self)
+optiland.dfm.DFMReport.warnings: property (self)
+optiland.dfm.Finding: class() dataclass(frozen=True) [level, rule, where, surfaces, value, unit, requirement, message, rule_set, source, note]
+optiland.dfm.Finding.__str__: (self)
+optiland.dfm.Finding.level: field
+optiland.dfm.Finding.message: field
+optiland.dfm.Finding.note: field = ''
+optiland.dfm.Finding.requirement: field
+optiland.dfm.Finding.rule: field
+optiland.dfm.Finding.rule_set: field
+optiland.dfm.Finding.source: field
+optiland.dfm.Finding.surfaces: field
+optiland.dfm.Finding.to_dict: (self)
+optiland.dfm.Finding.unit: field
+optiland.dfm.Finding.value: field
+optiland.dfm.Finding.where: field
+optiland.dfm.Level: class(Enum)  []
+optiland.dfm.Level.ERROR: field = 'error'
+optiland.dfm.Level.NOTE: field = 'note'
+optiland.dfm.Level.WARNING: field = 'warning'
+optiland.dfm.NotChecked: class() dataclass(frozen=True) [rule, where, reason]
+optiland.dfm.NotChecked.reason: field
+optiland.dfm.NotChecked.rule: field
+optiland.dfm.NotChecked.to_dict: (self)
+optiland.dfm.NotChecked.where: field
+optiland.dfm.PartSummary: class() dataclass(frozen=True) [where, surfaces, rule_set, diameter, diameter_from, clear_aperture]
+optiland.dfm.PartSummary.clear_aperture: field
+optiland.dfm.PartSummary.diameter: field
+optiland.dfm.PartSummary.diameter_from: field
+optiland.dfm.PartSummary.rule_set: field
+optiland.dfm.PartSummary.surfaces: field
+optiland.dfm.PartSummary.to_dict: (self)
+optiland.dfm.PartSummary.where: field
+optiland.dfm.RuleSet: class() dataclass(frozen=True) [name, title, rules, clear_margin, temperature_excursion, sources]
+optiland.dfm.RuleSet.clear_margin: field = (0.0, 0.0)
+optiland.dfm.RuleSet.name: field
+optiland.dfm.RuleSet.rules: field
+optiland.dfm.RuleSet.sources: field = field(default_factory=dict)
+optiland.dfm.RuleSet.temperature_excursion: field = None
+optiland.dfm.RuleSet.title: field
+optiland.dfm.RuleSet.with_margin: (self, clear_diameter)
+optiland.dfm.Source: class() dataclass(frozen=True) [organization, title, year, url]
+optiland.dfm.Source.__str__: (self)
+optiland.dfm.Source.organization: field
+optiland.dfm.Source.title: field
+optiland.dfm.Source.url: field = None
+optiland.dfm.Source.year: field = None
+optiland.dfm.available_rule_sets: ()
+optiland.dfm.available_rules: ()
+optiland.dfm.check_dfm: (system, rules=None, *, diameters=None, apertures_are_edges=True, tolerancing=None)
+optiland.dfm.load_rules: (name_or_path)
 optiland.diagnostics.Diagnostic: class() dataclass(frozen=True) [severity, code, message, fix, where, doc_url]
 optiland.diagnostics.DiagnosticReport: class()
 optiland.diagnostics.Optic: class()
