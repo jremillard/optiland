@@ -138,6 +138,8 @@ Even aspheres, odd aspheres and toroids are written with up to 8 polynomial
 coefficients. A non-zero coefficient after the 8th raises
 ``NotImplementedError``.
 
+Coatings and surface scatter are not written, and a warning names the surfaces.
+
 Pickups
 -------
 

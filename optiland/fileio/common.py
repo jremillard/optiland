@@ -171,3 +171,28 @@ def warn_pickups_solves(optic: Optic, file_kind: str, stacklevel: int = 3) -> No
                 UserWarning,
                 stacklevel=stacklevel + 1,
             )
+
+
+def warn_surface_coatings(optic: Optic, file_kind: str, stacklevel: int = 3) -> None:
+    """Warn that coatings and surface scatter are not written.
+
+    Args:
+        optic: The optic being exported.
+        file_kind: File extension of the target format (e.g. ``".zmx"``).
+        stacklevel: Stack level passed to ``warnings.warn``; counted from
+            the function that calls this helper plus one.
+    """
+    dropped = []
+    for index, surface in enumerate(optic.surfaces):
+        model = surface.interaction_model
+        parts = [part for part in (model.coating, model.bsdf) if part is not None]
+        if parts:
+            names = " and ".join(type(part).__name__ for part in parts)
+            dropped.append(f"surface {index} ({names})")
+    if dropped:
+        warnings.warn(
+            f"Coatings and surface scatter are not written to the {file_kind} file: "
+            f"{', '.join(dropped)}. The exported surfaces have neither.",
+            UserWarning,
+            stacklevel=stacklevel + 1,
+        )
