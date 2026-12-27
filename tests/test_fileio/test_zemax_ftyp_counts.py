@@ -615,8 +615,7 @@ def test_inferred_public_counts_survive_model_header_round_trip(
     _assert_fields(model, expected)
     _assert_wavelengths(model, _VALUES, (1.0,) * 5, 4)
 
-    # Bypass the Optic formatter; test header counts and field weights, not surfaces
-    # or the separate writer limitation that emits unit wavelength weights.
+    # Bypass the Optic formatter; test header counts and field weights, not surfaces.
     lines = ZemaxFileEncoder(model).encode()
     ftyp_tokens = next(line.split() for line in lines if line.startswith("FTYP "))
     assert [int(value) for value in ftyp_tokens[3:5]] == [4, 5]
