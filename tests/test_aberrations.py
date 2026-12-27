@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
@@ -321,9 +322,6 @@ class TestReflectiveSystemSeidels:
     to ZOS shows a sign difference (expected due to convention) and small
     deviation for spherical only. This is likely due to numerical methods used
     in ZOS, but further investigation required to confirm this.
-
-    TODO: Add another test using a system with larger aberrations. Consider
-    adding an objective test using an independent ray tracer.
     """
 
     def test_hubble_seidels_are_not_all_zero(self, set_test_backend):
@@ -340,6 +338,115 @@ class TestReflectiveSystemSeidels:
                 7.59541065e-04,
             ],
         )
+
+
+def _trace_mirrors(mirrors, stop_z, image_z, field, px, py):
+    """Trace rays through conic mirrors with nothing but plane geometry.
+
+    Args:
+        mirrors: ``(z, radius, conic)`` of each mirror.
+        stop_z: Position of the stop, before the first mirror.
+        image_z: Position of the image plane.
+        field: Tangent of the field angle in y.
+        px: Ray positions in the stop.
+        py: Ray positions in the stop.
+
+    Returns:
+        ``(x, y)`` in the image plane.
+    """
+    pos = np.stack([px, py, np.full_like(px, stop_z)])
+    ray = np.stack([np.zeros_like(px), np.full_like(px, field), np.ones_like(px)])
+    ray = ray / np.linalg.norm(ray, axis=0)
+    for z, radius, conic in mirrors:
+        # Surface: x^2 + y^2 + (1 + k) w^2 - 2 R w = 0 with w = z - vertex.
+        scale = np.array([1.0, 1.0, 1.0 + conic])[:, None]
+        axis = np.array([0.0, 0.0, radius])[:, None]
+        start = pos - np.array([0.0, 0.0, z])[:, None]
+        a = (scale * ray * ray).sum(0)
+        b = (scale * start * ray).sum(0) - (axis * ray).sum(0)
+        c = (scale * start * start).sum(0) - 2.0 * (axis * start).sum(0)
+        root = np.sqrt(b * b - a * c)
+        t = np.stack([(-b - root) / a, (-b + root) / a])
+        height = np.abs(start[2] + t * ray[2])
+        t = np.where(height[0] < height[1], t[0], t[1])
+        hit = start + t * ray
+        normal = scale * hit - axis
+        normal = normal / np.linalg.norm(normal, axis=0)
+        ray = ray - 2.0 * (ray * normal).sum(0) * normal
+        pos = hit + np.array([0.0, 0.0, z])[:, None]
+    t = (image_z - pos[2]) / ray[2]
+    return pos[0] + t * ray[0], pos[1] + t * ray[1]
+
+
+MIRROR_SYSTEMS = {
+    # A sphere at f/2 with the stop well in front of it: all five sums differ
+    # from zero and are far larger than those of the Hubble telescope.
+    "sphere": ([(0.0, -200.0, 0.0)], -60.0, 50.0),
+    # Two mirrors, one of them a strong hyperboloid.
+    "two mirrors": ([(0.0, -200.0, -0.5), (-60.0, -120.0, -3.0)], -90.0, 40.0),
+}
+
+
+class TestMirrorSeidelsAgainstRays:
+    """Seidel sums of mirrors with large aberrations, against traced rays."""
+
+    @pytest.mark.parametrize("name", MIRROR_SYSTEMS)
+    def test_third_order_part_of_real_rays(self, set_test_backend, name):
+        mirrors, stop_z, epd = MIRROR_SYSTEMS[name]
+        angle = 6.0
+        lens = Optic()
+        lens.surfaces.add(index=0, thickness=be.inf)
+        lens.surfaces.add(index=1, thickness=mirrors[0][0] - stop_z, is_stop=True)
+        for i, (z, radius, conic) in enumerate(mirrors):
+            following = mirrors[i + 1][0] if i + 1 < len(mirrors) else z
+            lens.surfaces.add(
+                index=2 + i,
+                radius=radius,
+                conic=conic,
+                thickness=following - z,
+                material="mirror",
+            )
+        lens.surfaces.add(index=2 + len(mirrors))
+        lens.set_aperture(aperture_type="EPD", value=epd)
+        lens.fields.set_type("angle")
+        lens.fields.add(y=angle)
+        lens.wavelengths.add(value=0.55, is_primary=True)
+        lens.updater.image_solve()
+
+        paraxial = lens.paraxial
+        image_z = mirrors[-1][0] + float(
+            be.to_numpy(lens.surfaces.get_thickness(1 + len(mirrors))).item()
+        )
+        slope = float(be.to_numpy(paraxial.marginal_ray()[1])[-1].item())
+        height = float(be.to_numpy(paraxial.chief_ray()[0])[-1].item())
+
+        # Transverse errors of the design shrunk in aperture and field by the
+        # same factor. The cube of that factor carries the third order.
+        rho, phi = np.meshgrid([0.4, 0.7, 1.0], np.linspace(0.0, np.pi, 7))
+        px, py = (rho * np.sin(phi)).ravel(), (rho * np.cos(phi)).ravel()
+        factors = np.linspace(0.05, 0.3, 6)
+        errors = []
+        for factor in factors:
+            field = factor * np.tan(np.radians(angle))
+            half = factor * epd / 2.0
+            x, y = _trace_mirrors(mirrors, stop_z, image_z, field, half * px, half * py)
+            errors.append(np.concatenate([x, y - factor * height]) / factor**3)
+        powers = np.vander(factors**2, 4, increasing=True)
+        third = np.linalg.lstsq(powers, np.array(errors), rcond=None)[0][0]
+
+        # Derivatives of the wavefront S1 r^4 / 8 + S2 r^2 y / 2 + S3 y^2 / 2
+        # + (S3 + S4) r^2 / 4 + S5 y / 2 along x and y.
+        r2, zero = px**2 + py**2, np.zeros_like(px)
+        along_x = np.stack([r2 * px / 2, px * py, px / 2, px / 2, zero])
+        along_y = np.stack(
+            [r2 * py / 2, (r2 + 2 * py**2) / 2, 1.5 * py, py / 2, zero + 0.5]
+        )
+        design = np.concatenate([along_x, along_y], axis=1).T
+        # The image index is negative after an odd number of mirrors.
+        gradient = -((-1.0) ** len(mirrors)) * slope * third
+        sums = np.linalg.lstsq(design, gradient, rcond=None)[0]
+        assert_allclose(design @ sums, gradient, atol=1e-6)
+        assert_allclose(lens.aberrations.seidels(), sums, rtol=1e-4, atol=1e-7)
 
 
 class TestChromaticDispersionWavelengths:
