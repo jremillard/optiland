@@ -8,12 +8,15 @@ import optiland.backend as be
 from optiland.materials import (
     AbbeMaterial,
     BaseMaterial,
+    GradientMaterial,
     IdealMaterial,
     Material,
     MaterialAtConditions,
     OffsetMaterial,
 )
 from optiland.materials.offset import WAVELENGTH_C, WAVELENGTH_D, WAVELENGTH_F
+from optiland.propagation.grin import GRINPropagation
+from optiland.propagation.homogeneous import HomogeneousPropagation
 
 from .utils import assert_allclose
 
@@ -157,3 +160,71 @@ def test_attributes_and_display_name():
 def test_only_a_material_can_be_offset():
     with pytest.raises(TypeError, match="BaseMaterial"):
         OffsetMaterial(1.5, 0.01)
+
+
+COEFFICIENTS = {"nr2": -2e-3, "nr4": 1e-6, "nz1": 1e-3}
+POSITION = ([0.0, 1.0, -2.0], [0.0, 0.5, 1.5], [0.0, 3.0, 7.0])
+
+
+def test_offset_of_a_gradient_index_medium_keeps_the_gradient(set_test_backend):
+    """The offset medium is the one with ``n0 + delta_nd``, path included."""
+    grin = GradientMaterial(
+        n0=1.6, propagation_model=GRINPropagation(step_size=0.05), **COEFFICIENTS
+    )
+    offset = OffsetMaterial(grin, 0.001)
+    expected = GradientMaterial(n0=1.601, **COEFFICIENTS)
+    position = [be.array(c) for c in POSITION]
+    for value, reference in zip(
+        offset.index_and_gradient(*position, 0.55),
+        expected.index_and_gradient(*position, 0.55),
+        strict=True,
+    ):
+        assert_allclose(value, reference)
+    for restored in (offset, BaseMaterial.from_dict(offset.to_dict())):
+        assert isinstance(restored.propagation_model, GRINPropagation)
+        assert restored.propagation_model.step_size == 0.05
+
+
+class _DispersiveGradient(GradientMaterial):
+    """An index of a glass plus the gradient of the base class."""
+
+    def _calculate_n(self, wavelength, **kwargs):
+        return self.n0 + 0.004 / wavelength**2
+
+    def index_and_gradient(self, x, y, z, wavelength):
+        n, *gradient = super().index_and_gradient(x, y, z, wavelength)
+        return n + 0.004 / wavelength**2, *gradient
+
+
+def test_offset_of_a_dispersive_gradient_matches_finite_differences(set_test_backend):
+    base = _DispersiveGradient(n0=1.6, **COEFFICIENTS)
+    offset = OffsetMaterial(base, 0.002, -1.0)
+    x, y, z = (be.array(c) for c in POSITION)
+    n, *gradient = offset.index_and_gradient(x, y, z, 0.45)
+    # At the origin the medium has the index of the offset glass.
+    assert_allclose(n[0], offset.n(0.45))
+    h = 1e-5
+    for axis, analytic in enumerate(gradient):
+        step = [h if axis == i else 0.0 for i in range(3)]
+        plus, minus = (
+            offset.index_and_gradient(
+                x + sign * step[0], y + sign * step[1], z + sign * step[2], 0.45
+            )[0]
+            for sign in (1, -1)
+        )
+        assert_allclose(analytic, (plus - minus) / (2 * h), atol=1e-9)
+
+
+def test_wrapper_of_a_glass_absorbs_as_the_glass(set_test_backend):
+    """The homogeneous model reads ``k`` of its own material: it is not shared."""
+    glass = IdealMaterial(1.5, 1e-6)
+    offset = OffsetMaterial(glass, 0.001)
+    assert isinstance(offset.propagation_model, HomogeneousPropagation)
+    assert offset.propagation_model.material is offset
+
+
+def test_an_explicit_propagation_model_is_used():
+    model = GRINPropagation(step_size=0.5)
+    grin = GradientMaterial(n0=1.6)
+    assert OffsetMaterial(grin, 0.001, 0.0, model).propagation_model is model
+    assert MaterialAtConditions(grin, 40.0, 1.0, model).propagation_model is model
