@@ -22,6 +22,7 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
+from operator import is_
 from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
@@ -123,6 +124,9 @@ class BatchedRayEvaluator:
         self._block_reads: dict[Any, tuple[int, int]] = {}
         self._block_ids: tuple[int, ...] = ()
 
+        # What the operands asked for when the plan was built
+        self._operand_signature: list[Any] = []
+
         self._analyze()
 
     # ------------------------------------------------------------------
@@ -138,7 +142,8 @@ class BatchedRayEvaluator:
 
     def _analyze(self):
         """Analyse the problem and create batching plan."""
-        plan = _PlanBuilder(self._all_operands(), self.problem.residual_blocks).build()
+        operands = self._all_operands()
+        plan = _PlanBuilder(operands, self.problem.residual_blocks).build()
         self._bundles = plan.bundles
         self._operand_plan = plan.operand_plan
         self._attr_groups = plan.attr_groups
@@ -147,6 +152,29 @@ class BatchedRayEvaluator:
         self._block_reads = plan.block_reads
         self._block_ids = self._current_block_ids()
         self._wavelength_signature = self._current_wavelength_signature()
+        self._operand_signature = self._signature_of(operands)
+
+    @staticmethod
+    def _signature_of(operands: list[Any]) -> list[Any]:
+        """The type and the input data of each operand, in one flat list.
+
+        The plan copies the rays from the input data, which can be edited later.
+        """
+        signature: list[Any] = []
+        for operand in operands:
+            data = operand.input_data or {}
+            signature += (operand.operand_type, len(data), *data, *data.values())
+        return signature
+
+    def _operands_changed(self) -> bool:
+        """Whether an operand asks for something else than the plan holds.
+
+        Compares by identity: input data can hold arrays and distributions. An
+        equal new value only costs one new plan.
+        """
+        current = self._signature_of(self._all_operands())
+        planned = self._operand_signature
+        return len(current) != len(planned) or not all(map(is_, current, planned))
 
     def _current_block_ids(self) -> tuple[int, ...]:
         return tuple(id(block) for block in self.problem.residual_blocks)
@@ -174,9 +202,10 @@ class BatchedRayEvaluator:
         self._analyze()
 
     def _ensure_plan_current(self) -> None:
-        """Rebuild the plan when the problem size or a wavelength set changed."""
+        """Rebuild the plan when an operand, a block or a wavelength set changed."""
         if (
             len(self._operand_plan) != len(self._all_operands())
+            or self._operands_changed()
             or self._block_ids != self._current_block_ids()
             or (
                 self._all_optics
