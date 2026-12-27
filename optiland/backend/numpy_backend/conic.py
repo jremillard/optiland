@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 # Register the same pure arithmetic for inlining; no second mathematical solver.
+# Numba's cache does not see a change in ``_conic``: after one, delete ``__pycache__``.
 register_jitable(inline="always")(_conic_candidates)
 _FLOAT64_EPS = np.finfo(np.float64).eps
 

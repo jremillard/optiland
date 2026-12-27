@@ -59,8 +59,10 @@ when Torch is unavailable.
 which also supplies the initial intersection for Newton-Raphson geometries.
 It solves the factored implicit equation using a cancellation-resistant
 quadratic formula. Each ray selects the nearest strictly positive root on
-the sag sheet, preferring roots inside a supplied physical aperture. If
-neither root is admissible, it returns the finite root nearest the vertex,
+the sag sheet. A ray that starts past the surface and its vertex plane goes back
+to it instead, with a negative distance: for example from a stop inside the sag,
+or where the rim of a surface reaches over the next one. A positive root inside a supplied physical aperture
+comes before all others. If there is no root on the sag sheet to take, it returns the finite root nearest the vertex,
 including negative distances needed by virtual propagation. An equation
 with no finite solution returns NaN.
 

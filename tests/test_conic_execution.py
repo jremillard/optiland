@@ -206,8 +206,16 @@ def test_random_conics_match_independent_polynomial_roots(radius, conic):
             expected.append(np.nan)
             continue
         hit_z = position[2] + roots * direction[2]
-        valid = (roots > 0) & (1 - (1 + conic) * hit_z / radius >= 0)
-        expected.append(
-            roots[valid].min() if valid.any() else roots[np.argmin(abs(hit_z))]
-        )
+        on_sag = 1 - (1 + conic) * hit_z / radius >= 0
+        valid = (roots > 0) & on_sag
+        # Where the ray goes into the surface: the quadric falls there for a center
+        # ahead (radius * N > 0), and rises for a center behind.
+        enters = on_sag & (np.polyval([2 * a, b], roots) * radius * direction[2] < 0)
+        started_past = position[2] * direction[2] > 0
+        if started_past and (enters & (roots < 0)).any():
+            expected.append(roots[enters].item())
+        elif valid.any():
+            expected.append(roots[valid].min())
+        else:
+            expected.append(roots[np.argmin(abs(hit_z))])
     np.testing.assert_allclose(actual, expected, rtol=2e-12, atol=2e-12)
