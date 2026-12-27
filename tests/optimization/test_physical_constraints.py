@@ -257,3 +257,70 @@ def test_edge_limits_refresh_derived_semi_aperture_on_field_change(set_test_back
     sa_after = float(be.to_numpy(lens.surfaces[1].semi_aperture))
 
     assert sa_after > sa_before
+
+
+def _thick_lens(gap):
+    """Biconvex lens behind a stop: a longer gap gives a wider beam at its edge."""
+    lens = Optic()
+    lens.surfaces.add(index=0, thickness=be.inf)
+    lens.surfaces.add(index=1, thickness=gap, is_stop=True)
+    lens.surfaces.add(index=2, radius=60.0, thickness=5.0, material=IdealMaterial(1.5))
+    lens.surfaces.add(index=3, radius=-60.0, thickness=55.0)
+    lens.surfaces.add(index=4)
+    lens.set_aperture("EPD", 10.0)
+    lens.fields.set_type("angle")
+    lens.fields.add(y=0.0)
+    lens.fields.add(y=20.0)
+    lens.wavelengths.add(0.55, is_primary=True)
+    return lens
+
+
+def test_edge_limit_follows_the_beam_during_the_optimization(set_test_backend):
+    """The optimum meets the limit also when it is measured on a new lens.
+
+    The total track asks for a gap of 20 mm, where the edge is about 2.1 mm. The
+    limit of 2.5 mm stops the gap earlier.
+    """
+    lens = _thick_lens(gap=5.0)
+    problem = OptimizationProblem()
+    problem.add_operand(
+        "total_track", target=80.0, weight=1, input_data={"optic": lens}
+    )
+    problem.add_variable(lens, "thickness", surface_number=1, min_val=1, max_val=30)
+    (limit, *_) = problem.add_physical_constraints(
+        lens, min_edge_glass=2.5, mode="penalty", weight=1000.0
+    )
+    LeastSquares(problem).optimize(method_choice="trf")
+
+    gap = float(np.ravel(be.to_numpy(lens.surfaces.get_thickness(1)))[0])
+    new_problem = OptimizationProblem()
+    (new_limit, *_) = new_problem.add_physical_constraints(
+        _thick_lens(gap), min_edge_glass=2.5, mode="penalty"
+    )
+    assert gap < 19.0
+    assert_allclose(limit.value, new_limit.value, atol=1e-6)
+    assert float(new_limit.value) > 2.49
+
+
+@pytest.mark.skipif(
+    "torch" not in be.list_available_backends(), reason="Requires the Torch backend"
+)
+@pytest.mark.parametrize("set_test_backend", ["torch"], indirect=True)
+def test_edge_thickness_gradient_includes_the_beam_height(set_test_backend):
+    """The gap in front of the lens changes its edge only through the beam."""
+    import torch
+
+    from optiland.optimization.operand.lens import LensOperand
+
+    def edge(gap):
+        lens = _thick_lens(gap=5.0)
+        lens.updater.update_paraxial()
+        lens.updater.set_thickness(gap, 1)
+        return LensOperand.edge_thickness(lens, 2)
+
+    gap = torch.tensor(20.0, dtype=torch.float64, requires_grad=True)
+    (gradient,) = torch.autograd.grad(edge(gap), gap)
+    step = 1e-4
+    difference = float(edge(20.0 + step) - edge(20.0 - step)) / (2 * step)
+    assert difference < -0.1
+    assert_allclose(gradient, difference, atol=1e-6)

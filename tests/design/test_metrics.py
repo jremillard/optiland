@@ -402,11 +402,13 @@ def test_edge_thickness_does_not_use_stale_semi_apertures(set_test_backend):
     for surface in lens.surfaces[1:-1]:
         surface.set_derived_semi_aperture(1.0)
     assert values(measure("min_edge_thickness_mm", lens)) == pytest.approx(fresh)
-    stale = [
-        float(be.to_numpy(operand_registry.get("edge_thickness")(lens, k)).ravel()[0])
-        for k in (1, 3, 5)
-    ]
-    assert not np.allclose(stale, fresh)
+    # The operand does not use them either, except for one that is set by hand.
+    operand = operand_registry.get("edge_thickness")
+    values_of_operand = [float(be.to_numpy(operand(lens, k))) for k in (1, 3, 5)]
+    assert values_of_operand == pytest.approx(fresh)
+    lens.surfaces[1].set_semi_aperture(1.0)
+    lens.surfaces[2].set_semi_aperture(1.0)
+    assert float(be.to_numpy(operand(lens, 1))) > fresh[0] + 0.1
 
 
 def test_sample_defaults():

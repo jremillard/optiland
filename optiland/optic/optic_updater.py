@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
+from optiland._epoch import epoch_memo
 from optiland._suggest import options_hint
 from optiland.apodization import BaseApodization
 from optiland.geometries import StandardGeometry
@@ -427,6 +428,24 @@ class OpticUpdater:
         and chief ray heights. Also updates normalization radii for relevant
         surface types.
         """
+        semi_apertures = self.paraxial_semi_apertures()
+        for surface, r_max in zip(self.optic.surfaces, semi_apertures, strict=True):
+            if surface.semi_aperture is None or surface.semi_aperture_is_derived:
+                surface.set_derived_semi_aperture(r_max)
+            self.update_normalization(surface)
+
+    @epoch_memo()
+    def paraxial_semi_apertures(self) -> list[BEArray]:
+        """Compute the semi-apertures of all surfaces for the lens as it is now.
+
+        Nothing is stored: the surfaces keep their semi-apertures and
+        normalization radii.
+
+        Returns:
+            list[BEArray]: For each surface, the sum of the paraxial marginal and
+            chief ray heights in the plane of the surface, or the extent of its
+            aperture if that is larger.
+        """
         ya, _ = self.optic.paraxial.marginal_ray()
         yb, _ = self.optic.paraxial.chief_ray()
         ya = be.abs(be.ravel(ya))
@@ -436,16 +455,15 @@ class OpticUpdater:
         # surface's own plane, where a tilted surface sees the beam spread over
         # 1 / cos(tilt) of the paraxial height.
         obliquity = self.optic.surfaces.obliquity
+        semi_apertures = []
         for k, surface in enumerate(self.optic.surfaces):
-            if surface.semi_aperture is None or surface.semi_aperture_is_derived:
-                r_max = (ya[k] + yb[k]) / obliquity[k]
-                if surface.aperture is not None:
-                    extent_max = be.max(be.abs(be.array(surface.aperture.extent)))
-                    if be.isfinite(be.array(extent_max)):
-                        r_max = be.max(be.array([r_max, extent_max]))
-
-                surface.set_derived_semi_aperture(r_max)
-            self.update_normalization(surface)
+            r_max = (ya[k] + yb[k]) / obliquity[k]
+            if surface.aperture is not None:
+                extent_max = be.max(be.abs(be.array(surface.aperture.extent)))
+                if be.isfinite(be.array(extent_max)):
+                    r_max = be.max(be.array([r_max, extent_max]))
+            semi_apertures.append(r_max)
+        return semi_apertures
 
     def update_normalization(self, surface) -> None:
         """Update the normalization radius/factors of a given non-spherical surface.

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 import optiland.backend as be
+from optiland.materials import IdealMaterial
 from optiland.optic import Optic
 from optiland.optimization import operand
 from optiland.optimization.operand import LensOperand, RayOperand
@@ -700,6 +702,38 @@ class TestLensOperand:
         # t - (R - sqrt(R**2 - h**2)) + sag2. Its derivative with respect to
         # R is R / sqrt(R**2 - h**2) - 1.
         assert_allclose(gradient, 50.0 / be.sqrt(50.0**2 - 10.0**2) - 1.0)
+
+    def test_edge_thickness_follows_the_beam(self, set_test_backend):
+        """A change of the field or of a gap moves the beam to the new edge."""
+        surfaces = self.optic.surfaces
+        surfaces.add(index=2, radius=60.0, thickness=5.0, material=IdealMaterial(1.5))
+        surfaces.add(index=3, radius=-60.0, thickness=55.0)
+        surfaces.add(index=4)
+        self.optic.fields.add(y=5.0)
+
+        def by_hand(gap, field):
+            """Paraxial marginal plus chief ray height at the two faces (R = 60)."""
+            slope = np.tan(np.radians(field))
+            marginal, chief = self.optic.paraxial.EPD() / 2, slope * gap
+            height_1 = marginal + chief
+            marginal_slope = -0.5 / 60 * marginal / 1.5
+            chief_slope = (slope - 0.5 / 60 * chief) / 1.5
+            height_2 = height_1 + 5.0 * (marginal_slope + chief_slope)
+            height = max(float(height_1), float(height_2))
+            return 5.0 - 2 * (60.0 - np.sqrt(60.0**2 - height**2))
+
+        assert_allclose(LensOperand.edge_thickness(self.optic, 2), by_hand(10.0, 5.0))
+        self.optic.fields.add(y=20.0)
+        assert_allclose(LensOperand.edge_thickness(self.optic, 2), by_hand(10.0, 20.0))
+        self.optic.updater.set_thickness(20.0, 1)
+        assert_allclose(LensOperand.edge_thickness(self.optic, 2), by_hand(20.0, 20.0))
+
+        # A semi-aperture that is set by hand does not move.
+        surfaces[2].set_semi_aperture(6.0)
+        surfaces[3].set_semi_aperture(6.0)
+        self.optic.updater.set_thickness(30.0, 1)
+        expected = 5.0 - 2 * (60.0 - np.sqrt(60.0**2 - 6.0**2))
+        assert_allclose(LensOperand.edge_thickness(self.optic, 2), expected)
 
     def test_edge_thickness_plano_concave(self, set_test_backend):
         self.optic.surfaces.add(index=2, radius=be.inf, thickness=2.0, material="N-BK7")
