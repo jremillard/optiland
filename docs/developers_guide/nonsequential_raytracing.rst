@@ -279,7 +279,13 @@ rare-path importance biasing (see the sampling-policy section above), and Russia
    **What this does *not* capture:** the detached sampling decision means the
    *which-branch / which-surface* (visibility) choice contributes **zero**
    gradient. Silhouette, vignetting, and occlusion boundaries are therefore not
-   differentiated. Correcting this needs warped-area reparameterization
+   differentiated. For open surfaces such as stops and mirrors,
+   ``SamplingPolicy.edge_width`` replaces the choice by a hit probability that
+   rises across the edge, sampled with the same detached-sample /
+   attached-weight scheme
+   (``optiland/nonsequential/backends/_soft_edges.py``). That gives the right
+   gradient of a scene with slightly blurred edges. Correcting this for every
+   edge, and without blur, needs warped-area reparameterization
    (Loubet et al. 2019; Bangaru et al. 2020); see
    :ref:`nsq_limitations_and_roadmap`. For the constant-memory replacement of
    the naive autograd graph, see Path Replay Backpropagation (Vicini et al.

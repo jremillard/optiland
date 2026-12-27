@@ -207,6 +207,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 ### Physics & Core Engine
 - [x] **Non-Sequential Ray Tracing** (pre-release) — differentiable illumination, stray-light & ghost analysis, with coatings, required mirror reflectance, Beer–Lambert absorption, and self-diagnosing results. See the [Limitations & Roadmap](https://docs.optiland.org/gallery/nonsequential/limitations_and_roadmap.html) page (canonical) for the full capability envelope and these follow-ups:
   - [ ] Reparameterization for visibility gradients (silhouette/vignetting)
+    - [x] Gradients at the edges of stops and mirrors, with a small blur (`edge_width`)
   - [x] Optimization-system integration (Variable/operand wiring)
   - [ ] Path Replay Backpropagation (constant-memory gradients)
     - [x] Gradient memory independent of the number of rays (`gradient_mode="replay"`)

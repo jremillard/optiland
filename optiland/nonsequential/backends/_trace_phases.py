@@ -24,6 +24,7 @@ from optiland.nonsequential._utils import (
     get_detector_names,
 )
 from optiland.nonsequential.backends._intersect import SceneIntersector
+from optiland.nonsequential.backends._soft_edges import SoftEdges
 from optiland.nonsequential.backends._volume_scatter import (
     scene_scatters,
     start_in_medium,
@@ -209,7 +210,7 @@ def nearest_component_hits(
     """
     impl = getattr(type(backend), "intersect_scene", None)
     if impl is None or getattr(impl, "_uses_scene_intersector", False):
-        return ctx.intersector.intersect(rays)
+        return ctx.intersector.intersect(rays, ctx.rng)
     return backend.intersect_scene(rays, ctx.scene.surfaces)
 
 
@@ -260,7 +261,9 @@ def begin_trace(
     # The reference engines evaluate media and coatings exactly; they never
     # read the IR tables, so they skip building them.
     ir = lower(scene, strict=False, tables=False)
-    intersector = SceneIntersector.from_ir(ir, scene.surfaces)
+    intersector = SceneIntersector.from_ir(
+        ir, scene.surfaces, SoftEdges.from_ir(ir, scene.surfaces)
+    )
     t_start = time.perf_counter()
     # Float-cast for stats / kill-threshold; source.generate() uses the
     # raw total_flux (may be a torch Tensor for autograd).

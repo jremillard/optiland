@@ -87,6 +87,7 @@ class EventSlot(IntEnum):
     VOLUME_DISTANCE = 12
     VOLUME_COSINE = 13
     VOLUME_AZIMUTH = 14
+    EDGE = 15
 
 
 def _splitmix64(z: np.ndarray) -> np.ndarray:

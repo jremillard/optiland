@@ -18,8 +18,8 @@ from importlib.metadata import entry_points
 from typing import TYPE_CHECKING, Any
 
 from optiland.backend.utils import is_torch_tensor
-from optiland.nonsequential.backends._volume_scatter import scene_scatters
 from optiland.coatings import BaseCoatingPolarized
+from optiland.nonsequential.backends._volume_scatter import scene_scatters
 from optiland.nonsequential.backends.base import (
     TracerBackend,
     Unsupported,
@@ -146,6 +146,9 @@ def _check_features(
         problems.append(Unsupported("media", reason))
     if polarized and not backend.supports_polarization:
         problems.append(Unsupported("polarized", "polarization is not supported"))
+    if scene.sampling_policy.edge_width and not backend.supports_soft_edges:
+        reason = "soft edges are not supported"
+        problems.append(Unsupported("sampling.edge_width", reason))
     return problems
 
 

@@ -180,7 +180,8 @@ detaching, so a dead design variable is never mistaken for a live one):
   because source sampling runs in NumPy
 - ``SpectralDetector`` extents, which accumulate into a NumPy histogram
 - Visibility: *which* surface a ray hits is a discrete choice and contributes
-  no gradient (see Limitations below)
+  no gradient, unless ``SamplingPolicy.edge_width`` gives the edges of stops
+  and mirrors a width (see Limitations below)
 
 Use ``float64`` (``be.set_precision("float64")``) for gradient work; the
 Monte Carlo trace is numerically delicate near surface edges.
@@ -196,12 +197,11 @@ Monte Carlo trace is numerically delicate near surface edges.
 
 Limitations & Roadmap
 ---------------------
-The biggest limitation is that **visibility gradients are zero** (silhouette,
-vignetting, and which-surface-hit boundaries do not contribute gradients);
-mesh geometry is forward-only, there is no polarisation, and default gradient mode
-is capped at ~1e5 rays. These gaps and the full roadmap
-(reparameterization → optimization integration → PRB → GUI → polarisation →
-Dr.Jit/Mitsuba) are tracked on the canonical
+The biggest limitation is that **visibility gradients are zero** by default
+(silhouette, vignetting, and which-surface-hit boundaries do not contribute
+gradients; ``SamplingPolicy.edge_width`` covers stops and mirrors). Mesh geometry
+is forward-only, and the default gradient mode is capped at ~1e5 rays. These gaps
+and the full roadmap are tracked on the canonical
 **NSQ Limitations & Roadmap** documentation page:
 https://docs.optiland.org/gallery/nonsequential/limitations_and_roadmap.html
 

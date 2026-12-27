@@ -89,6 +89,9 @@ class TracerBackend(ABC):
     * ``supports_polarization``: True if :meth:`trace` accepts ``polarized`` and
       follows the polarization of each ray. ``polarized`` is passed only to such
       a backend; any other refuses a trace that needs it.
+    * ``supports_soft_edges``: True if :meth:`trace` honours
+      ``SamplingPolicy.edge_width``. Any other backend refuses a scene that
+      sets it.
     """
 
     supported_ir_versions: tuple[int, int] = (IR_SCHEMA_VERSION, IR_SCHEMA_VERSION)
@@ -97,6 +100,7 @@ class TracerBackend(ABC):
     supports_paths: bool = False
     supports_volume_scatter: bool = False
     supports_polarization: bool = False
+    supports_soft_edges: bool = False
 
     def unsupported(self, ir: SceneIR, *, requires_grad: bool) -> list[Unsupported]:
         """List every IR node this backend cannot trace.

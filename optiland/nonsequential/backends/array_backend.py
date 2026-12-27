@@ -99,6 +99,7 @@ class ArrayBackend(TracerBackend):
     supports_paths = True
     supports_volume_scatter = True
     supports_polarization = True
+    supports_soft_edges = True
 
     def _maybe_compact(self, rays: NSQRayBundle) -> NSQRayBundle:
         """Post-bounce hook: optionally compact dead rays from the bundle.
@@ -279,6 +280,8 @@ class ArrayBackend(TracerBackend):
             any_comp_hit=any_comp_hit,
             any_det_hit=any_det_hit,
         )
+        if ctx.intersector.soft_edges is not None:
+            ctx.intersector.soft_edges.apply_weights(rays, hits)
         scatter_in_volume(rays, hits, ctx)
 
         # unreached_geometry: cheap running set of
