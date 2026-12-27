@@ -17,6 +17,10 @@ from optiland.surfaces.factories.coating_factory import CoatingFactory
 from optiland.surfaces.factories.coordinate_system_factory import (
     CoordinateSystemFactory,
 )
+from optiland.surfaces.factories.geometry_configs import (
+    config_registry,
+    descriptor_for_type,
+)
 from optiland.surfaces.factories.geometry_factory import GeometryFactory
 from optiland.surfaces.factories.interaction_model_factory import (
     InteractionModelFactory,
@@ -206,3 +210,28 @@ class SurfaceFactory:
         # Add the thickness as an attribute to the surface
         surface_obj.thickness = kwargs.get("thickness", 0.0)
         return surface_obj
+
+
+def infer_surface_type(surface: Surface) -> str | None:
+    """Infer the type key of a surface whose ``surface_type`` is unknown.
+
+    Files from before the type was saved hold only the geometry and the
+    interaction model.
+
+    Args:
+        surface: The surface.
+
+    Returns:
+        The type key, or ``None`` for an ordinary standard or plane surface.
+    """
+    interaction = getattr(surface.interaction_model, "interaction_type", None)
+    geometry = type(surface.geometry).__name__
+    by_geometry = None
+    for surface_type in config_registry:
+        descriptor = descriptor_for_type(surface_type)
+        if descriptor.by_interaction:
+            if SurfaceFactory.forced_interaction(surface_type) == interaction:
+                return surface_type
+        elif by_geometry is None and geometry in descriptor.geometries:
+            by_geometry = surface_type
+    return by_geometry

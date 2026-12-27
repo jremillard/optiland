@@ -21,6 +21,7 @@ from optiland.rays import PolarizationState
 from optiland.raytrace.real_ray_tracer import RealRayTracer
 from optiland.solves import SolveManager
 from optiland.surfaces import SurfaceGroup
+from optiland.surfaces.factories.surface_factory import infer_surface_type
 from optiland.wavelength import WavelengthGroup
 
 if TYPE_CHECKING:
@@ -130,6 +131,10 @@ class OpticSerializer:
         optic.name = data.get("name")
         optic.aperture = BaseSystemAperture.from_dict(data["aperture"])
         optic.surfaces = SurfaceGroup.from_dict(data["surface_group"])
+        for surface in optic.surfaces:
+            # Files without the entry predate it.
+            if surface.surface_type is None:
+                surface.surface_type = infer_surface_type(surface)
         optic.fields = FieldGroup.from_dict(data["fields"])
         optic.wavelengths = WavelengthGroup.from_dict(data["wavelengths"])
 

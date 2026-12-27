@@ -415,6 +415,7 @@ class Surface(ObserverMixin):
 
         return {
             "type": self.__class__.__name__,
+            "surface_type": self.surface_type,
             "thickness": self.thickness,
             "geometry": self.geometry.to_dict(),
             "material_post": self.material_post.to_dict(),
@@ -453,15 +454,13 @@ class Surface(ObserverMixin):
             Surface: The surface.
 
         """
-        surface_type = data.get("type")
         geometry = BaseGeometry.from_dict(data["geometry"])
         material_post = BaseMaterial.from_dict(data["material_post"])
         aperture = (
             BaseAperture.from_dict(data["aperture"]) if data.get("aperture") else None
         )
 
-        interaction_model_data = data.get("interaction_model")
-        if interaction_model_data:
+        if interaction_model_data := data.get("interaction_model"):
             interaction_model = BaseInteractionModel.from_dict(
                 interaction_model_data, None
             )
@@ -478,7 +477,7 @@ class Surface(ObserverMixin):
                 bsdf=bsdf,
             )
 
-        surface_class = cls._registry.get(surface_type, cls)
+        surface_class = cls._registry.get(data.get("type"), cls)
         surface = surface_class(
             previous_surface=None,
             geometry=geometry,
@@ -489,6 +488,7 @@ class Surface(ObserverMixin):
             interaction_model=interaction_model,
         )
         interaction_model.parent_surface = surface
+        surface.surface_type = data.get("surface_type")
         surface.thickness = data.get("thickness", 0.0)
         return surface
 
