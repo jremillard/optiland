@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from optiland.coatings import FresnelCoating, ThinFilmCoating
@@ -14,6 +16,9 @@ if TYPE_CHECKING:
 def refresh_coating_media(surface: Surface, old_material_post: BaseMaterial) -> None:
     """Give the coating of ``surface`` the present media of the surface.
 
+    The coating is replaced, not changed: the caller's object may also be the
+    coating of another surface, between other media. Only the media are separate;
+    the list of layers stays the caller's, so edits of the design still arrive.
     Coatings that do not depend on the media are left alone.
 
     Args:
@@ -30,10 +35,16 @@ def refresh_coating_media(surface: Surface, old_material_post: BaseMaterial) -> 
         )
     elif isinstance(coating, ThinFilmCoating):
         stack = coating.stack
-        stack.incident_material = surface.material_pre
-        stack.substrate_material = _substrate(
-            surface, stack.substrate_material, old_material_post
+        substrate = _substrate(surface, stack.substrate_material, old_material_post)
+        coating = copy.copy(coating)
+        coating.material_pre = surface.material_pre
+        coating.material_post = substrate
+        coating.stack = replace(
+            stack,
+            incident_material=surface.material_pre,
+            substrate_material=substrate,
         )
+        model.coating = coating
 
 
 def _substrate(
