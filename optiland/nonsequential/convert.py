@@ -847,28 +847,62 @@ def _build_spectrum(optic) -> object:
     )
 
 
-def _collimated_source_cs(y_angle_deg: float, x_angle_deg: float, epd: float):
+def _entrance_pupil_z(optic) -> float:
+    """Return the global z of the entrance pupil, as the ray launch uses it.
+
+    Args:
+        optic: Sequential Optic.
+
+    Returns:
+        Axial position of the entrance pupil [mm]. For geometries outside the
+        paraxial domain, such as a tilted powered mirror, it is approximate,
+        with a warning, as in the sequential trace.
+    """
+    from optiland.paraxial_path import paraxial_seed_scope  # noqa: PLC0415
+
+    with paraxial_seed_scope():
+        return as_float(optic.paraxial.entrance_pupil_axial_position())
+
+
+def _collimated_source_cs(
+    y_angle_deg: float,
+    x_angle_deg: float,
+    epd: float,
+    first_z: float,
+    pupil_z: float,
+):
     """Build a CoordinateSystem for a CollimatedSource at the given field angles.
 
-    The source is placed upstream of the system so that rays propagate at the
-    specified field angles.  The CS is rotated by the field angles so that
-    the beam propagates in the correct direction.
+    The source is placed upstream of the system, on the chief ray: the axis of
+    the beam goes through the centre of the entrance pupil, with slopes
+    ``tan(x_angle)`` and ``tan(y_angle)`` as in the sequential engine.
 
     Args:
         y_angle_deg: Field angle in the Y direction [degrees].
         x_angle_deg: Field angle in the X direction [degrees].
         epd: Entrance pupil diameter [mm] -- used to set the upstream offset.
+        first_z: Global z of the first surface [mm].
+        pupil_z: Global z of the entrance pupil [mm].
 
     Returns:
         CoordinateSystem for the source.
     """
     from optiland.coordinate_system import CoordinateSystem  # noqa: PLC0415
 
-    upstream_z = -max(epd, 10.0)
-    # rx rotates around x-axis (tilts in Y), ry around y-axis (tilts in X)
-    rx_rad = math.radians(-y_angle_deg)
-    ry_rad = math.radians(x_angle_deg)
-    return CoordinateSystem(z=upstream_z, rx=rx_rad, ry=ry_rad)
+    x_angle, y_angle = math.radians(x_angle_deg), math.radians(y_angle_deg)
+    slope_x, slope_y = math.tan(x_angle), math.tan(y_angle)
+    # A tilted source disc reaches forward of its centre, and a beam that is
+    # off axis at the first surface can meet it in front of its vertex.
+    reach = math.hypot(slope_x, slope_y) * (epd / 2.0 + abs(pupil_z - first_z))
+    source_z = first_z - max(epd, 10.0) - reach
+    return CoordinateSystem(
+        x=(source_z - pupil_z) * slope_x,
+        y=(source_z - pupil_z) * slope_y,
+        z=source_z,
+        # ry turns the beam after rx, so rx takes the x angle into account.
+        rx=-math.atan2(math.sin(y_angle) * math.cos(x_angle), math.cos(y_angle)),
+        ry=x_angle,
+    )
 
 
 def _object_space_pupil_z(optic) -> float:
@@ -967,7 +1001,13 @@ def _add_sources(
 
     for i, field in enumerate(optic.fields.fields):
         if isinstance(field_def, AngleField):
-            cs = _collimated_source_cs(field.y, field.x, epd)
+            cs = _collimated_source_cs(
+                field.y,
+                field.x,
+                epd,
+                _surface_z(optic.surfaces[1]),
+                _entrance_pupil_z(optic),
+            )
             config = CollimatedSourceConfig(
                 spectrum=spectrum,
                 total_flux=1.0,
