@@ -196,11 +196,11 @@ class SimpleCoating(BaseCoating):
         self.reflectance = reflectance
         self.absorptance = 1 - reflectance - transmittance
 
-    def _apply(self, rays: RealRays, factor: float) -> RealRays:
+    def _apply(self, rays: RealRays, factor: float, reflect: bool) -> RealRays:
         """Transport a preceding bend and apply a scalar intensity factor."""
         # Direct coating calls before any geometrical interaction have no bend.
         if rays.L0 is not None:
-            rays.update()
+            rays.update(reflect=reflect)
         rays.attenuate(factor)
         return rays
 
@@ -223,7 +223,7 @@ class SimpleCoating(BaseCoating):
             RealRays: The rays after reflection.
 
         """
-        return self._apply(rays, self.reflectance)
+        return self._apply(rays, self.reflectance, reflect=True)
 
     def transmit(
         self,
@@ -245,7 +245,7 @@ class SimpleCoating(BaseCoating):
             RealRays: The rays after transmission.
 
         """
-        return self._apply(rays, self.transmittance)
+        return self._apply(rays, self.transmittance, reflect=False)
 
     def to_dict(self) -> dict[str, Any]:
         """Converts the coating to a dictionary.
@@ -415,8 +415,8 @@ class CartesianJonesCoating(BaseCoatingPolarized):
         """Return the coefficient matrix; its basis is Cartesian for this class."""
         return ConstantJones(*self.entries)
 
-    def _apply(self, rays: RealRays) -> RealRays:
-        rays.update()
+    def _apply(self, rays: RealRays, reflect: bool) -> RealRays:
+        rays.update(reflect=reflect)
         if isinstance(rays, PolarizedRays):
             matrix = self.jones.calculate_matrix(rays)
             rays.p = be.matmul(matrix, rays.p)
@@ -430,7 +430,7 @@ class CartesianJonesCoating(BaseCoatingPolarized):
         nz: BEArray | None = None,
     ) -> RealRays:
         """Apply the element after the surface's geometrical reflection."""
-        return self._apply(rays)
+        return self._apply(rays, reflect=True)
 
     def transmit(
         self,
@@ -440,7 +440,7 @@ class CartesianJonesCoating(BaseCoatingPolarized):
         nz: BEArray | None = None,
     ) -> RealRays:
         """Apply the element after the surface's geometrical refraction."""
-        return self._apply(rays)
+        return self._apply(rays, reflect=False)
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize complex entries as JSON-compatible real/imaginary pairs."""

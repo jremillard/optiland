@@ -337,16 +337,21 @@ class PolarizedRays(RealRays):
         self,
         jones_matrix: BEArray | None = None,
         normal: tuple[BEArray, BEArray, BEArray] | None = None,
+        reflect: bool = False,
     ):
         """Update polarization matrices after interaction with surface.
 
         Args:
             jones_matrix (be.ndarray, optional): Jones matrix representing the
-                interaction with the surface. If not provided, the
-                polarization matrix is computed assuming an identity matrix.
+                interaction with the surface. If not provided, the surface
+                transports the field without loss: a transmitted field keeps
+                its s and p components, and a reflected field is that of an
+                ideal mirror.
             normal (tuple, optional): The x, y and z components of the surface
                 normals. Pass them when the Jones matrix refers to the plane of
                 incidence; see ``get_local_basis``.
+            reflect (bool, optional): Whether the surface reflects the rays. Only
+                used without a Jones matrix. Defaults to False.
 
         """
         # merge k-vector components into matrix for speed
@@ -360,6 +365,13 @@ class PolarizedRays(RealRays):
 
         # compute polarization matrix for surface
         if jones_matrix is None:
+            if reflect:
+                # The field along an ideal mirror is reversed: r_s = -1. As p
+                # turns with the ray, r_p = +1, the limit of the Fresnel
+                # coefficients for a perfect conductor. Equal signs would turn
+                # the field near normal incidence by an angle that depends on
+                # the plane of incidence.
+                o_in = o_in * be.array([[-1.0], [1.0], [-1.0]])
             p = be.matmul(o_out, o_in)
         else:
             p = be.batched_chain_matmul3(o_out, jones_matrix, o_in)

@@ -386,6 +386,7 @@ class RealRays(BaseRays):
         self,
         jones_matrix: BEArray | None = None,
         normal: tuple[BEArray, BEArray, BEArray] | None = None,
+        reflect: bool = False,
     ):
         """Update ray properties (primarily used for polarization)."""
 
