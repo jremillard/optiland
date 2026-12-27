@@ -110,7 +110,7 @@ class OpticUpdater:
             # We treat this specially to avoid issues with infinite values.
             surfaces = self.optic.surfaces
             surfaces[0].thickness = value
-            z_first = surfaces[1].geometry.cs.z if len(surfaces) > 1 else 0.0
+            z_first = be.array(surfaces[1].geometry.cs.z if len(surfaces) > 1 else 0.0)
             # The object moves relative to surface 1; no other surface shifts.
             surfaces[0].geometry.cs.z = be.array(z_first - value)
             return
@@ -135,7 +135,8 @@ class OpticUpdater:
         sync_thicknesses(surfaces, surface_number + 1)
         if surface_number < n:
             surfaces[surface_number].thickness = value
-            z = surfaces[surface_number].geometry.cs.z
+            # Converted, as the lens may have been built under another backend.
+            z = be.array(surfaces[surface_number].geometry.cs.z)
             for k in range(surface_number + 1, n):
                 t_prev = surfaces[k - 1].thickness
                 z = z + (t_prev if hasattr(t_prev, "detach") else be.array(t_prev))
