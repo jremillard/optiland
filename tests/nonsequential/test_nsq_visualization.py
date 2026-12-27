@@ -5,6 +5,7 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from optiland.visualization.base import BaseViewer2D, BaseViewer3D
@@ -208,6 +209,99 @@ def test_nsq_viewer_2d_default_title(minimal_scene):
     fig, ax = viewer.view(num_rays=0)
     assert "NSQ" in ax.get_title() or ax.get_title() != ""
     plt.close(fig)
+
+
+# ---------------------------------------------------------------------------
+# NSQViewer2D: extents of the drawn components in each projection
+# ---------------------------------------------------------------------------
+
+
+def _drawn_extents_2d(kind, projection, **cs):
+    """(hmin, hmax, vmin, vmax) of a drawn flat-faced part of radius 10 mm.
+
+    The faces of the lens and of the doublet are 6 mm apart.
+    """
+    import matplotlib.pyplot as plt
+
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.nonsequential import (
+        DoubletConfig,
+        LensConfig,
+        MirrorConfig,
+        NSQScene,
+    )
+    from optiland.nonsequential.visualization import NSQViewer2D
+
+    scene = NSQScene()
+    cs = CoordinateSystem(**cs)
+    if kind == "lens":
+        scene.add_lens("L", cs, LensConfig(0.0, 0.0, 6.0, "N-BK7", 10.0))
+    elif kind == "doublet":
+        config = DoubletConfig(0.0, 0.0, 0.0, 4.0, 2.0, "N-BK7", "N-SF6", 10.0)
+        scene.add_doublet("L", cs, config)
+    else:
+        scene.add_mirror("M", cs, MirrorConfig(0.0, 1.0, aperture_radius=10.0))
+    fig, ax = NSQViewer2D(scene).view(num_rays=0, projection=projection)
+    h, v = np.concatenate([line.get_xydata() for line in ax.lines]).T
+    plt.close(fig)
+    return h.min(), h.max(), v.min(), v.max()
+
+
+@pytest.mark.parametrize(
+    "kind, thickness", [("lens", 6.0), ("doublet", 6.0), ("mirror", 0.0)]
+)
+@pytest.mark.parametrize("projection", ["YZ", "XZ", "XY"])
+def test_2d_view_shows_the_full_diameter_in_every_projection(
+    set_test_backend, kind, thickness, projection
+):
+    """A part at (5, -3, 20) mm is a side view in YZ and XZ and a disk in XY."""
+    expected = {
+        "YZ": (20, 20 + thickness, -13, 7),
+        "XZ": (20, 20 + thickness, -5, 15),
+        "XY": (-5, 15, -13, 7),
+    }[projection]
+    drawn = _drawn_extents_2d(kind, projection, x=5.0, y=-3.0, z=20.0)
+    assert drawn == pytest.approx(expected, abs=5e-3)
+
+
+@pytest.mark.parametrize(
+    "projection, angles, half_h, half_v",
+    [
+        ("XZ", {"ry": np.pi / 4}, 10 / np.sqrt(2), 10 / np.sqrt(2)),
+        ("YZ", {"rx": np.pi / 4}, 10 / np.sqrt(2), 10 / np.sqrt(2)),
+        # The drawn section does not depend on a turn about the part's own axis.
+        ("YZ", {"rz": np.pi / 2}, 0.0, 10.0),
+        # In XY the rim of a tilted mirror is an ellipse, and a line edge-on.
+        ("XY", {"rx": np.pi / 4}, 10.0, 10 / np.sqrt(2)),
+        ("XY", {"ry": np.pi / 2}, 0.0, 10.0),
+        # Along its axis a part is seen face-on.
+        ("YZ", {"ry": np.pi / 2}, 10.0, 10.0),
+    ],
+)
+def test_2d_view_of_a_turned_flat_mirror(
+    set_test_backend, projection, angles, half_h, half_v
+):
+    drawn = _drawn_extents_2d("mirror", projection, **angles)
+    assert drawn == pytest.approx((-half_h, half_h, -half_v, half_v), abs=5e-3)
+
+
+def test_2d_view_of_a_curved_mirror_follows_its_sag(set_test_backend):
+    """R = -100 mm: the rim of a 20 mm mirror lies 0.501 mm before its vertex."""
+    import matplotlib.pyplot as plt
+
+    from optiland.coordinate_system import CoordinateSystem
+    from optiland.nonsequential import MirrorConfig, NSQScene
+    from optiland.nonsequential.visualization import NSQViewer2D
+
+    for projection in ("YZ", "XZ"):
+        scene = NSQScene()
+        config = MirrorConfig(-100.0, 1.0, aperture_radius=10.0)
+        scene.add_mirror("M", CoordinateSystem(z=50.0), config)
+        fig, ax = NSQViewer2D(scene).view(num_rays=0, projection=projection)
+        z, height = ax.lines[0].get_data()
+        plt.close(fig)
+        assert z == pytest.approx(50.0 - 100.0 + np.sqrt(1e4 - height**2), abs=1e-3)
+        assert (height[0], height[-1]) == pytest.approx((-10.0, 10.0))
 
 
 # ---------------------------------------------------------------------------

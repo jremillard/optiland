@@ -14,7 +14,7 @@ from optiland.nonsequential.visualization.renderers.base import (
     ComponentRenderer3D,
 )
 from optiland.nonsequential.visualization.renderers.lens import (
-    _projection_indices,
+    _project_contour,
     _sag_array,
 )
 
@@ -47,23 +47,12 @@ class MirrorRenderer2D(ComponentRenderer2D):
         if not isinstance(component, Mirror):
             return
 
-        from optiland.nonsequential.components.base import (
-            _get_transform,  # noqa: PLC0415
-        )
-
         cfg = component._config
-        translation, rot = _get_transform(component._cs)
-        h_idx, v_idx = _projection_indices(projection)
-
         n_pts = 128
         y = np.linspace(-cfg.aperture_radius, cfg.aperture_radius, n_pts)
         z = _sag_array(cfg.radius, cfg.conic, y)
 
-        pts_local = np.stack([np.zeros_like(y), y, z], axis=1)
-        pts_global = pts_local @ rot.T + translation
-
-        ph = pts_global[:, h_idx]
-        pv = pts_global[:, v_idx]
+        ph, pv = _project_contour(y, z, component.coordinate_system, projection)
 
         color = (0.5, 0.5, 0.5)
         if theme is not None:
