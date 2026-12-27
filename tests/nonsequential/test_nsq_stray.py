@@ -196,6 +196,65 @@ class TestGhostAnalysis:
         assert centroid == pytest.approx(_f(optic.surfaces.y[-1]), abs=pixel)
         assert report.ghosts
 
+    @pytest.mark.parametrize("field", [(0, 0), (-0.6, 0.8)])
+    def test_angle_field_with_finite_object(self, set_test_backend, field):
+        """The light comes from the object point, not from infinity.
+
+        The stop is the first surface, 60 mm behind the object, so the chief ray
+        of a 5 deg field starts 60 tan(5 deg) mm off axis. That object height
+        gives the same images, as the same rays are traced.
+        """
+        reports = []
+        for field_type in ("angle", "object_height"):
+            optic = Optic()
+            optic.surfaces.add(index=0, thickness=60.0)
+            optic.surfaces.add(
+                index=1, radius=30.0, thickness=5.0, material="N-BK7", is_stop=True
+            )
+            optic.surfaces.add(index=2, radius=-30.0, thickness=60.0)
+            optic.surfaces.add(index=3)
+            optic.set_aperture(aperture_type="EPD", value=6.0)
+            optic.fields.set_type(field_type)
+            optic.fields.add(y=0.0)
+            optic.fields.add(y=5.0)
+            optic.wavelengths.add(value=0.55, is_primary=True)
+            point = np.array(field, float)
+            if field_type == "object_height":
+                angle = np.radians(5.0 * point)
+                point = -60.0 * np.tan(angle) / 5.0
+            reports.append(
+                ghost_analysis(
+                    optic,
+                    field=tuple(point),
+                    num_rays=20_000,
+                    beam_diameter=6.0,
+                    detector_size=20.0,
+                    num_pixels=200,
+                )
+            )
+            if field_type == "angle":
+                rays = optic.trace(*field, 0.55, 12, "hexapolar")
+        by_angle, by_height = reports
+        for axis in (0, 1):
+            flux = [r.nominal.flux.sum(axis=axis) for r in reports]
+            assert flux[0] == pytest.approx(flux[1], abs=1e-3)
+        assert by_angle.ghosts[0].path == by_height.ghosts[0].path
+        for attribute in ("best_focus", "rms_radius", "relative_flux"):
+            values = (getattr(r.ghosts[0], attribute) for r in reports)
+            assert next(values) == pytest.approx(next(values), rel=1e-3)
+
+        # Against the sequential trace of the same field: place and size.
+        image = by_angle.nominal
+        for x, flux, axis in (
+            (rays.x, image.flux.sum(axis=0), image.x_coords),
+            (rays.y, image.flux.sum(axis=1), image.y_coords),
+        ):
+            weights, x = flux / flux.sum(), to_numpy(x)
+            centroid = weights @ axis
+            rms = math.sqrt(weights @ (axis - centroid) ** 2)
+            assert centroid == pytest.approx(x.mean(), abs=0.05)
+            assert rms == pytest.approx(x.std(), abs=0.03)
+
     def test_second_pass_repeats_the_first(self, set_test_backend):
         """Each imaged ghost holds exactly the rays its ranking row counted."""
         report = ghost_analysis(CookeTriplet(), num_rays=20_000, detector_size=200.0)

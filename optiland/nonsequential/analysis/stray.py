@@ -29,7 +29,11 @@ from optiland.nonsequential.components.absorbing import AbsorbingComponent
 from optiland.nonsequential.components.base import _get_transform
 from optiland.nonsequential.components.geometry.analytic import AnnularPlaneGeometry
 from optiland.nonsequential.components.reflective import ReflectiveComponent
-from optiland.nonsequential.convert import sequential_to_nonsequential
+from optiland.nonsequential.convert import (
+    _object_point_of_angle,
+    _object_space_pupil_z,
+    sequential_to_nonsequential,
+)
 from optiland.nonsequential.detectors.configs import (
     IrradianceDetectorConfig,
     RayDatabaseConfig,
@@ -607,7 +611,8 @@ def _add_field_source(
         if math.isfinite(pupil):
             target = target + np.array([0.0, 0.0, pupil])
 
-    if isinstance(optic.fields.field_definition, AngleField):
+    is_angle = isinstance(optic.fields.field_definition, AngleField)
+    if is_angle and optic.object_surface.is_infinite:
         tilt = np.tan(np.radians([fx, fy]))
         direction = np.array([tilt[0], tilt[1], 1.0])
         direction /= np.linalg.norm(direction)
@@ -616,8 +621,9 @@ def _add_field_source(
         _add_beam(scene, target, direction, aperture + margin, spectrum)
         return
 
-    # Finite object: the converter accepts object heights only.
     z_object = _scalar(optic.object_surface.geometry.cs.z)
+    if is_angle:
+        fx, fy = _object_point_of_angle(fx, fy, z_object, _object_space_pupil_z(optic))
     origin = np.array([fx, fy, z_object])
     to_front = target - origin
     distance = float(np.linalg.norm(to_front))
