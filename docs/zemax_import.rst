@@ -125,6 +125,8 @@ Surface types
        than 8 coefficients
    * - ``TOROIDAL``
      - ``toroidal``
+   * - ``XPOLYNOM``
+     - ``polynomial`` with terms of order 1 to 20. A constant term cannot be exported
    * - ``PARAXIAL``
      - ``paraxial``
 
