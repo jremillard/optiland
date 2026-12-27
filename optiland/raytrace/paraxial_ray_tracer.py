@@ -8,12 +8,18 @@ Kramer Harrison, 2025
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import optiland.backend as be
 from optiland.interactions.abbe_lens_interaction_model import _abbe_ray_matrix
-from optiland.paraxial_path import _is_abbe_lens, _power_follows_travel_direction
+from optiland.paraxial_path import (
+    APPROXIMATE_DIAGNOSTIC_CODES,
+    ParaxialDomainWarning,
+    _is_abbe_lens,
+    _power_follows_travel_direction,
+)
 from optiland.rays.paraxial_rays import ParaxialRays
 from optiland.raytrace.base import BaseRayTracer
 from optiland.surfaces import ObjectSurface
@@ -22,6 +28,9 @@ if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
     from optiland.optic import Optic
     from optiland.paraxial_path import ParaxialPath
+
+# Interactions that deflect a paraxial ray by more than the scalar sequence holds.
+_DEFLECTING_INTERACTIONS = frozenset({"diffractive", "phase"})
 
 
 @dataclass(frozen=True)
@@ -70,6 +79,11 @@ class ParaxialRayTracer(BaseRayTracer):
         """Trace paraxial ray through the optical system based on specified field
         and pupil coordinates.
 
+        The heights and slopes are stored on the surfaces. In a folded system
+        they are those of :meth:`trace_generic`, along the unfolded axis. A
+        folded system that it does not support, or with a grating or a phase
+        surface, is traced as if it had no folds, with a warning.
+
         Args:
             Hy: Normalized field coordinate.
             Py: Normalized pupil coordinate.
@@ -92,7 +106,55 @@ class ParaxialRayTracer(BaseRayTracer):
         u0 = (y1 - y0) / (epl_global - z0)
         rays = ParaxialRays(y0, u0, z0, wavelength)
 
-        self.optic.surfaces.trace(rays)
+        if not path.is_folded_or_off_axis:
+            self.optic.surfaces.trace(rays)
+        elif self._sequence_describes(path):
+            self._trace_folded(rays, wavelength, path)
+        else:
+            warnings.warn(
+                "paraxial.trace does not follow the folds of this system: it has "
+                "a grating, a phase surface or a geometry without a scalar "
+                "paraxial model. Its heights and slopes are wrong after the "
+                "first fold.",
+                ParaxialDomainWarning,
+                stacklevel=3,
+            )
+            self.optic.surfaces.trace(rays)
+
+    def _sequence_describes(self, path: ParaxialPath) -> bool:
+        """Return True if the scalar sequence holds all that acts on a ray."""
+        return all(
+            d.code in APPROXIMATE_DIAGNOSTIC_CODES for d in path.diagnostics
+        ) and not any(
+            surface.interaction_model.interaction_type in _DEFLECTING_INTERACTIONS
+            for surface in self.optic.surfaces
+        )
+
+    def _trace_folded(
+        self, rays: ParaxialRays, wavelength: float, path: ParaxialPath
+    ) -> None:
+        """Trace rays along the unfolded axis and record them on the surfaces.
+
+        Tracing surface by surface needs the next vertex on the global z line,
+        which a fold leaves.
+
+        Args:
+            rays: The rays in object space, changed in place.
+            wavelength: Wavelength in micrometers.
+            path: The folded path of the system.
+        """
+        shape = (-1, be.size(rays.y))
+        heights, slopes = self.trace_generic(
+            rays.y, rays.u, rays.z, wavelength, path=path
+        )
+        for surface, y, u in zip(
+            self.optic.surfaces,
+            heights.reshape(shape),
+            slopes.reshape(shape),
+            strict=True,
+        ):
+            rays.y, rays.u = y, u
+            rays.record_on_surface(surface)
 
     def trace_generic(
         self,
