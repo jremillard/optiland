@@ -107,7 +107,7 @@ conic and refines it with the Newton-Raphson iteration of
 the asphere and the products i * C_i, the coefficients of d(sag)/d(r**2),
 for Horner's method. The rows of other surfaces are zero. ``seed_stats``
 has one row per surface, with the columns SEED_NAN and SEED_MAX (see
-``_add_seeds``).
+``_add_seeds``), and WRONG_CROSSING (see ``_crossing_check``).
 
 ``ray_values`` has one row per material value that differs from ray to ray,
 for example the refractive index of a glass in a bundle of several
@@ -128,6 +128,7 @@ import numpy as np
 from numba import njit
 
 from optiland.backend._conic import _conic_candidates
+from optiland.backend.numpy_backend import _crossing_check
 from optiland.backend.numpy_backend._compiled_math import _sqrt
 from optiland.backend.numpy_backend.conic import (
     _FLOAT64_EPS,
@@ -192,7 +193,8 @@ FLOAT_COLUMNS = 33
 # Columns of ``seed_stats``.
 SEED_NAN = 0
 SEED_MAX = 1
-SEED_COLUMNS = 2
+WRONG_CROSSING = 2
+SEED_COLUMNS = 3
 
 # Rows of ``work``, the buffers of the Newton-Raphson iteration of a block.
 # _R2 and _ROOT hold r**2 and the conic root of the last ``_asphere_sag``.
@@ -773,6 +775,32 @@ def _asphere_normal(
 
 
 @njit(inline="always", error_model="numpy", cache=True)
+def _keep_starts(
+    ray: tuple, work: np.ndarray, row: np.ndarray, asphere: tuple, m: int
+) -> None:
+    """Prepare ``any_wrong_crossing``, which runs after the rays have moved.
+
+    The rows _PX, _PY and _T_NEXT of ``work`` receive the start of each ray, and
+    _RESIDUAL receives F halfway. ``asphere`` is a row of ``coef`` and its length.
+    """
+    (bx, by, bz), (bL, bM, bN), distance = ray
+    x, y, z, halfway = work[_PX], work[_PY], work[_T_NEXT], work[_RESIDUAL]
+    px, py, sag = work[_DFDX], work[_DFDY], work[_SAG]
+    for j in range(m):
+        x[j], y[j], z[j] = bx[j], by[j], bz[j]
+        t = _crossing_check.halfway_distance(
+            distance[j], (bx[j], by[j], bz[j], bL[j], bM[j], bN[j])
+        )
+        halfway[j] = bz[j] + t * bN[j]
+        px[j] = bx[j] + t * bL[j]
+        py[j] = by[j] + t * bM[j]
+    scratch, (coef, n_coef) = (work[_R2], work[_ROOT], work[_HORNER]), asphere
+    _asphere_sag((px, py), sag, scratch, row, coef, n_coef, m)
+    for j in range(m):
+        halfway[j] = sag[j] - halfway[j]
+
+
+@njit(inline="always", error_model="numpy", cache=True)
 def _add_seeds(distance: np.ndarray, seed_stats: np.ndarray, m: int) -> None:
     """Add the seeds of a block to the seed summary of the surface.
 
@@ -1015,6 +1043,7 @@ def _newton(
             break
         _step(position, direction, distance, work, flags, row, coef, dcoef, n_coef, m)
     _finish(distance, flags, m)
+    _keep_starts((position, direction, distance), work, row, (coef, n_coef), m)
 
 
 @njit(inline="always", error_model="numpy", cache=True)
@@ -1259,6 +1288,13 @@ def _trace_blocks(
                     # Also without coefficients: EvenAsphere.surface_normal never
                     # flips nz past the widest point, and _conic_normal does.
                     _asphere_normal(position, normal, work, row, dcoef[s], n_coef, m)
+                    starts = (work[_PX], work[_PY], work[_T_NEXT], work[_RESIDUAL])
+                    conic = (row[RADIUS], row[ONE_PLUS_K], row[RADIUS_SQUARED])
+                    shape = (conic, coef[s, :n_coef], row[TOL], ints[s, MAX_ITER])
+                    ray = (starts, direction, bdist, normal)
+                    clip = (aperture != NO_APERTURE, row[R_MAX_SQUARED : OFFSET_Y + 1])
+                    if _crossing_check.any_wrong_crossing(ray, shape, clip, m):
+                        seed_stats[s, WRONG_CROSSING] = 1.0
                 else:
                     _conic_normal(position, normal, row, m)
                 # RefractiveReflectiveModel.interact_real_rays.
@@ -1325,11 +1361,10 @@ def trace_plan(
             before that surface.
         clipped: One row per aperture. Row CLIP_ROW of a surface receives
             True for each ray that its aperture clips.
-        seed_stats: One row per surface, with the columns SEED_NAN and
-            SEED_MAX. The kernel adds the seeds of each even asphere to its
-            row and never resets a row, so a row accumulates over the blocks
-            and over calls. The caller fills the table with zeros. Without
-            an asphere, a table without rows.
+        seed_stats: One row per surface, with the columns SEED_NAN,
+            SEED_MAX and WRONG_CROSSING. The kernel never resets the row of an even
+            asphere, so it accumulates over the blocks and over calls. The
+            caller fills the table with zeros. No rows without an asphere.
         rays_out: Receive x, y, z, L, M, N, i and opd after the last surface,
             then L0, M0 and N0: the direction of each ray before the last
             refraction or reflection, in the local frame of that surface.

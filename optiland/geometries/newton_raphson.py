@@ -28,13 +28,14 @@ from __future__ import annotations
 import contextlib
 import warnings
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, NamedTuple
 
 import optiland.backend as be
 from optiland import _trace_probe
 from optiland.backend._torch import loaded_torch
 from optiland.coordinate_system import CoordinateSystem
+from optiland.geometries._crossing_search import Residual, right_crossing, suspects
 from optiland.geometries._derivatives import (
     derivative_requested,
     requires_grad_in,
@@ -703,6 +704,41 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             reached=reached,
         )
 
+    def _residual_dt_at_roots(self, result, rays):
+        """``_surface_residual_dt`` at the roots, from the kept terms if any."""
+        final = result.final
+        if final is None:
+            return self._surface_residual_dt(result.t, rays)
+        if final is _TERMS_AT_THE_ROOTS:
+            # The loop went on with the active rays only and kept no terms.
+            # At the roots, x and y have the bits of the last evaluation of
+            # each ray, so the terms have them too.
+            x = rays.x + result.t * rays.L
+            y = rays.y + result.t * rays.M
+            final = (x, y, self._sag_and_terms(x, y)[1])
+        return _residual_dt_from_slopes(*self._slopes_from_terms(*final), rays)
+
+    def _correct_crossings(self, result, rays, aperture):
+        """Correct the crossings by the rule of ``_crossing_search``."""
+        tol = _effective_tolerance(self.tol, result.t)
+        residual = Residual(self._surface_residual, self._surface_residual_dt, tol)
+        slope = self._residual_dt_at_roots(result, rays)[0]
+        suspect = suspects(residual, result.t, slope, rays, self.max_iter)
+        if not bool(be.any(suspect)):
+            return result
+        subset = _RaySubset(*(getattr(rays, name)[suspect] for name in _RAY_FIELDS))
+        new, moved = right_crossing(residual, result.t[suspect], subset, aperture)
+        t = _put(result.t, suspect, new)
+        moved = _put(suspect, suspect, moved)
+        return replace(
+            result,
+            t=t,
+            residual=be.where(moved, self._surface_residual(t, rays), result.residual),
+            converged=result.converged | moved,
+            reached=None if result.reached is None else result.reached | moved,
+            final=None,
+        )
+
     def _iterate_with_sag_and_normal(self, t, rays, tol, budget=None):
         """The Newton-Raphson loop of ``_solve_distance_primal``.
 
@@ -879,20 +915,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
             final-root ``dF/dt``.
         """
         t = result.t
-        final = result.final
-        if final is _TERMS_AT_THE_ROOTS:
-            # The loop went on with the active rays only and kept no terms.
-            # At the roots, x and y have the bits of the last evaluation of
-            # each ray, so the terms have them too.
-            x = rays.x + t * rays.L
-            y = rays.y + t * rays.M
-            final = (x, y, self._sag_and_terms(x, y)[1])
-        if final is None:
-            df_dt, scale, nz_regular = self._surface_residual_dt(t, rays)
-        else:
-            x, y, terms = final
-            fx, fy = self._slopes_from_terms(x, y, terms)
-            df_dt, scale, nz_regular = _residual_dt_from_slopes(fx, fy, rays)
+        df_dt, scale, nz_regular = self._residual_dt_at_roots(result, rays)
 
         finite = _all_finite(
             t,
@@ -1123,6 +1146,7 @@ class NewtonRaphsonGeometry(StandardGeometry, ABC):
 
         with ctx:
             result = self._solve_distance_primal(rays, aperture=aperture)
+            result = self._correct_crossings(result, rays, aperture)
             state = self._classify_final_roots(result, rays) if use_torch_diff else None
 
         if not use_torch_diff:
