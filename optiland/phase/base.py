@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import abc
 import typing
+import warnings
 
 if typing.TYPE_CHECKING:
     from optiland import backend as be
@@ -82,6 +83,29 @@ class BasePhaseProfile(abc.ABC):
             The paraxial phase gradient at each y-coordinate.
         """
         raise NotImplementedError
+
+    def expand(self, factor: float) -> BasePhaseProfile:
+        """Returns the profile after its substrate grew by a factor.
+
+        The pattern lies on the substrate and moves with it, so the new phase is
+        ``phi(x / factor, y / factor)``. This profile itself is not changed,
+        because other surfaces may use it too.
+
+        The default warns and returns the same profile. Override it in a profile
+        whose phase depends on the position.
+
+        Args:
+            factor: The linear expansion factor, ``1 + alpha * dT``.
+
+        Returns:
+            The profile of the expanded surface.
+        """
+        warnings.warn(
+            f"{type(self).__name__} does not define expand(), so its phase keeps "
+            "its size when the surface expands.",
+            stacklevel=2,
+        )
+        return self
 
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.

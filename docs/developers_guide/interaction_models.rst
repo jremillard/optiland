@@ -60,6 +60,8 @@ To create a surface with a phase profile, you need to create a `BasePhaseProfile
 
 Lookup is exact. Tracing at a wavelength that has no entry raises a ``ValueError`` that lists the wavelengths that are defined. It never falls back to the nearest wavelength. The wrapper serializes with ``to_dict``/``from_dict`` like any other phase profile.
 
+**Temperature.** ``optic_at_temperature`` calls the ``expand`` method of the profile, which returns the profile on the expanded substrate, ``phi(x / f, y / f)`` for the expansion factor ``f``. Implement it in your own profile too; without it, the phase keeps its size and a warning says so.
+
 How to Extend This
 ------------------
 

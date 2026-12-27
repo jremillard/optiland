@@ -114,6 +114,17 @@ class LinearGratingPhaseProfile(BasePhaseProfile):
         """
         return be.full_like(y, self._K_y)
 
+    def expand(self, factor: float) -> LinearGratingPhaseProfile:
+        """Returns the profile after its substrate grew by a factor.
+
+        Args:
+            factor: The linear expansion factor, ``1 + alpha * dT``.
+
+        Returns:
+            A new profile, with a period that is ``factor`` times longer.
+        """
+        return type(self)(self.period * factor, self.angle, self.order, self.efficiency)
+
     def to_dict(self) -> dict:
         """Serializes the phase profile to a dictionary.
 

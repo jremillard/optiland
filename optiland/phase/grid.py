@@ -51,6 +51,21 @@ class GridPhaseProfile(BasePhaseProfile):
         _, d_phi_dy = self._interp.gradient(x0, y)
         return d_phi_dy
 
+    def expand(self, factor: float) -> GridPhaseProfile:
+        """Returns the profile after its substrate grew by a factor.
+
+        Args:
+            factor: The linear expansion factor, ``1 + alpha * dT``.
+
+        Returns:
+            A new profile, with a larger grid and the same phase values.
+        """
+        return type(self)(
+            be.array(self.x_coords) * factor,
+            be.array(self.y_coords) * factor,
+            self.phase_grid,
+        )
+
     def to_dict(self) -> dict:
         data = super().to_dict()
         data["x_coords"] = be.to_numpy(self.x_coords).tolist()

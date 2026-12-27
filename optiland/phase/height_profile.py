@@ -82,6 +82,21 @@ class HeightProfile(BasePhaseProfile):
         n_post = self.parent_surface.material_post.n(wavelength)
         return 2 * be.pi / (wavelength * 1e-3) * (n_post - n_pre) * dh_dy
 
+    def expand(self, factor: float) -> HeightProfile:
+        """Returns the profile after its substrate grew by a factor.
+
+        Args:
+            factor: The linear expansion factor, ``1 + alpha * dT``.
+
+        Returns:
+            A new profile, with a larger grid and larger height values.
+        """
+        return type(self)(
+            be.array(self.x_coords) * factor,
+            be.array(self.y_coords) * factor,
+            be.array(self.height_map) * factor,
+        )
+
     def to_dict(self) -> dict:
         data = super().to_dict()
         data["x_coords"] = be.to_numpy(self.x_coords).tolist()
