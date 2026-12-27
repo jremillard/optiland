@@ -91,21 +91,28 @@ def _conic_candidates(
     solvable2 = d_ok & q_ok & (abs(t2) < math.inf)
     z1 = z + t1 * N
     z2 = z + t2 * N
-    valid1 = solvable1 & (t1 > 0) & (1 - k1 * z1 / radius >= 0)
+    on_sheet1 = solvable1 & (1 - k1 * z1 / radius >= 0)
     # The stable q formula makes c/q the root with smaller magnitude. Only
     # that candidate is a possible rounded self-hit; retain the other root
     # and its full derivatives through the original, unmodified coefficients.
-    valid2 = (
-        solvable2
-        & (resolved_c | resolved_step)
-        & (t2 > 0)
-        & (1 - k1 * z2 / radius >= 0)
-    )
+    on_sheet2 = solvable2 & (resolved_c | resolved_step) & (1 - k1 * z2 / radius >= 0)
+    valid1, valid2 = on_sheet1 & (t1 > 0), on_sheet2 & (t2 > 0)
 
     # c/q is the smaller-magnitude root, so whenever both roots are forward,
     # it is the nearer one. Select its index directly, with vertex fallback.
     vertex2 = where(solvable2, abs(z2), math.inf) < where(solvable1, abs(z1), math.inf)
-    pick2 = valid2 | where(valid1, False, vertex2)
+    nearest2 = valid2 | where(valid1, False, vertex2)
+    # A ray that starts past the surface and its vertex plane goes back to it, for
+    # example from a stop inside the sag, or where the rim of the surface before
+    # reaches over this one (``optiland.geometries._crossing_search`` has the same
+    # rule for aspheres). Its crossing is the one where it went in. The slope of
+    # the quadric is +sqrt(d) at one root and -sqrt(d) at the other, and the sign
+    # of q tells which.
+    past = N * z > 0
+    entry = q * N * radius
+    back1 = on_sheet1 & (t1 < 0) & (entry < 0) & past
+    back2 = on_sheet2 & (t2 < 0) & (entry > 0) & past
+    pick2 = back2 | where(back1, False, nearest2)
     solvable = solvable1 | solvable2
     regular = solvable & (positive_d | (a == 0))
     return _Candidates(t1, t2, valid1, valid2, pick2, solvable, regular)

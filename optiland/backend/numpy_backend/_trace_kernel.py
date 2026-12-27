@@ -396,8 +396,8 @@ def _roots(
 
     The conic arithmetic of the generic trace (``optiland.backend._conic``),
     with the scalar functions of its compiled NumPy loop, so there is no
-    second solver. ``_sqrt`` gives the bits of ``math.sqrt`` of that loop:
-    both are correctly rounded.
+    second solver. ``_sqrt`` gives the bits of ``math.sqrt`` of that loop: both
+    are correctly rounded. After a change in ``_conic``, delete ``__pycache__``.
     """
     return _conic_candidates(
         x,

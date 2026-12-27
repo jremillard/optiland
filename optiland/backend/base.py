@@ -650,10 +650,12 @@ class AbstractBackend(ABC):
 
         Solve ``x_hit**2 + y_hit**2 + (1+k)*z_hit**2 - 2*R*z_hit = 0``
         for hits along ``(x, y, z) + t*(L, M, N)``. Prefer the nearest
-        positive root on the sag sheet, with an optional membership predicate
-        selecting the used surface patch. If neither root is admissible,
-        choose the finite root nearest the vertex; return NaN if none exists.
-        Preserve positive discriminants and resolved near-tangent crossings.
+        positive root on the sag sheet. A ray that starts past the surface and
+        its vertex plane goes back to it, ``t < 0``. An optional membership
+        predicate comes first: it selects the used surface patch among the
+        positive roots. If there is no such root, choose the finite root nearest
+        the vertex; return NaN if none exists. Preserve positive discriminants
+        and resolved near-tangent crossings.
 
         Args:
             x: Local ray x coordinates.
