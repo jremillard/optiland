@@ -31,6 +31,34 @@ where its input chirp is sampled without aliasing, and use
 At :math:`z_c` both methods return the field on the same grid.
 The docstring states the paraxial validity range in full.
 
+Diffraction through a system
+----------------------------
+
+:func:`~optiland.physical_optics.propagate_through_system` takes a field in the
+vertex plane of surface 1 through every surface of an ``Optic``, for example a
+laser beam that a stop clips. Lengths are in mm, including the wavelength::
+
+   from optiland.optic import Optic
+   from optiland.physical_optics import gaussian_field, propagate_through_system
+
+   lens = Optic()
+   lens.surfaces.add(index=0, thickness=float("inf"))
+   lens.surfaces.add(index=1, radius=500.0, thickness=4.0, material="N-BK7",
+                     is_stop=True, aperture=3.0)  # 3 mm diameter
+   lens.surfaces.add(index=2, thickness=900.0)
+   lens.surfaces.add(index=3)
+
+   beam = gaussian_field((512, 512), dx=0.02, wavelength=1.064e-3,
+                         waist_radius=1.5)
+   result = propagate_through_system(lens, beam)
+   result.field_at(-1).intensity       # at the image
+   result.field_at(1).power / beam.power  # share that the stop lets through
+
+Each surface is a thin phase screen in its vertex plane, so the function suits
+slow systems. It refuses mirrors, tilts, coatings and gradient-index media, and
+a grid that is too coarse for the curvature of a surface. Use the PSF classes
+for fast lenses.
+
 Boundary occupancy diagnostic
 -----------------------------
 

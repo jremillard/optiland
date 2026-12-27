@@ -3187,6 +3187,7 @@ optiland.physical_apertures.unclipped.UnclippedAperture.to_dict: (self)
 optiland.physical_optics.BoundaryDiagnostic: class() dataclass(frozen=True, slots=True) [boundary_fraction, edge_width, threshold, exceeds_threshold]
 optiland.physical_optics.GaussianBeam: class()
 optiland.physical_optics.ScalarField: class(Generic[BEArrayT])
+optiland.physical_optics.SystemPropagation: class() dataclass(frozen=True) [before, after]
 optiland.physical_optics.WraparoundDiagnostic: class() dataclass(frozen=True, slots=True) [lower_fraction, upper_fraction, support_threshold, threshold, exceeds_threshold]
 optiland.physical_optics.angular_spectrum: (field, distance, evanescent='discard')
 optiland.physical_optics.boundary_diagnostic: (field, *, edge_width, threshold, warn=False)
@@ -3228,8 +3229,14 @@ optiland.physical_optics.gaussian_beam.GaussianBeam.waist_position: property (se
 optiland.physical_optics.gaussian_beam.GaussianBeam.waist_radius: property (self)
 optiland.physical_optics.gaussian_beam.GaussianBeam.with_refractive_index: (self, refractive_index)
 optiland.physical_optics.gaussian_field: (shape, dx, wavelength, waist_radius, dy=None, refractive_index=1.0, amplitude=1.0)
+optiland.physical_optics.propagate_through_system: (optic, field)
 optiland.physical_optics.propagation.angular_spectrum: (field, distance, evanescent='discard')
 optiland.physical_optics.propagation.fresnel_transform: (field, distance)
+optiland.physical_optics.system.SystemPropagation: class() dataclass(frozen=True) [before, after]
+optiland.physical_optics.system.SystemPropagation.after: field
+optiland.physical_optics.system.SystemPropagation.before: field
+optiland.physical_optics.system.SystemPropagation.field_at: (self, surface_number, side='after')
+optiland.physical_optics.system.propagate_through_system: (optic, field)
 optiland.physical_optics.wraparound_diagnostic: (field, distance, *, support_threshold, threshold, warn=False)
 optiland.pickup.Pickup: class()
 optiland.pickup.Pickup.__init__: (self, optic, source_surface_idx, attr_type, target_surface_idx, scale=1, offset=0, source_optic=None)
