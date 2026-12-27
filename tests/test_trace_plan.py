@@ -482,6 +482,43 @@ def test_plane_seeded_rays_are_identical(calls, monkeypatch):
     _assert_same(with_plan, _trace(_strong_asphere, rays, True, monkeypatch, False))
 
 
+def _stop_inside_asphere():
+    """A stop 0.4 mm past the vertex of the next surface, inside its sag."""
+    optic = Optic()
+    optic.surfaces.add(index=0, z=0.0)
+    optic.surfaces.add(index=1, z=0.4, is_stop=True)
+    optic.surfaces.add(
+        index=2,
+        z=0.0,
+        surface_type="even_asphere",
+        radius=3.0,
+        coefficients=[0.0, -0.02],
+        material=IdealMaterial(1.5),
+    )
+    optic.surfaces.add(index=3, z=5.0)
+    return optic
+
+
+def test_rays_that_start_again_are_identical(calls, monkeypatch):
+    """A ray that fails from its conic seed starts again on the vertex plane.
+
+    All rays of the fan travel back from the stop to the asphere.
+    """
+
+    def rays():
+        y = np.linspace(-1.5, 1.5, 61)
+        tilt = np.full(61, np.radians(35.0))
+        zero, one = np.zeros(61), np.ones(61)
+        z = 0.4 * one
+        return RealRays(zero, y, z, zero, np.sin(tilt), np.cos(tilt), one, 0.55 * one)
+
+    with_plan = _trace(_stop_inside_asphere, rays, True, monkeypatch, True)
+    assert calls == [True]
+    assert np.isfinite(with_plan["ray.y"]).all()
+    generic = _trace(_stop_inside_asphere, rays, True, monkeypatch, False)
+    _assert_same(with_plan, generic)
+
+
 def _mirror_section():
     """A concave asphere mirror with an aperture off the axis.
 
