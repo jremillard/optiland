@@ -17,6 +17,7 @@ from optiland.apodization import BaseApodization
 from optiland.geometries import StandardGeometry
 from optiland.materials import IdealMaterial
 from optiland.materials.model_material import ModelMaterial
+from optiland.surfaces._gaps import sync_thicknesses
 from optiland.surfaces.factories.geometry_configs import descriptor_for_type
 
 if TYPE_CHECKING:
@@ -107,18 +108,19 @@ class OpticUpdater:
         if surface_number == 0:
             # First surface thickness sets the object distance.
             # We treat this specially to avoid issues with infinite values.
-            self.optic.surfaces[0].thickness = value
-            self.optic.surfaces[0].geometry.cs.z = be.array(-value)
-            # No need to shift other surfaces as they are relative to S1 at z=0
+            surfaces = self.optic.surfaces
+            surfaces[0].thickness = value
+            z_first = surfaces[1].geometry.cs.z if len(surfaces) > 1 else 0.0
+            # The object moves relative to surface 1; no other surface shifts.
+            surfaces[0].geometry.cs.z = be.array(z_first - value)
             return
 
         # Rebuilding downstream cs.z from cumulative thicknesses only holds while
         # the beam runs along global +z. Surface 0 returned above, moving nothing.
         require_global_z_geometry(self.optic.surfaces, "set_thickness")
 
-        # Source of truth for downstream positions is each surface's `.thickness`
-        # attribute. Update the requested one first, then rebuild every cs.z
-        # downstream from those thickness values (rather than incrementally
+        # Update the requested `.thickness` first, then rebuild every cs.z
+        # downstream from the thickness attributes (rather than incrementally
         # mutating cs.z). This keeps every current-iteration thickness tensor
         # in the autograd graph — the prior incremental form needed `detach()`
         # to drop stale graphs from earlier iterations, but that also severed
@@ -126,14 +128,15 @@ class OpticUpdater:
         # updated sequentially (only the last one kept its gradient). See #569.
         surfaces = self.optic.surfaces
         n = len(surfaces)
+        if surface_number < 0:
+            surface_number += n
+        # Surfaces placed by an absolute z carry no thickness attribute of their
+        # own, so the later gaps must first be read from the positions.
+        sync_thicknesses(surfaces, surface_number + 1)
         if surface_number < n:
             surfaces[surface_number].thickness = value
-
-        # Surface 1 anchored at z=0; cs.z[k] = sum of upstream thicknesses.
-        if n >= 2:
-            z = be.array(0.0)
-            surfaces[1].geometry.cs.z = be.array(z)
-            for k in range(2, n):
+            z = surfaces[surface_number].geometry.cs.z
+            for k in range(surface_number + 1, n):
                 t_prev = surfaces[k - 1].thickness
                 z = z + (t_prev if hasattr(t_prev, "detach") else be.array(t_prev))
                 surfaces[k].geometry.cs.z = be.array(z)

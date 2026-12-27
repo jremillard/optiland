@@ -29,6 +29,7 @@ from optiland.paraxial_path import (
     transverse_basis,
 )
 from optiland.surfaces._detached_copy import seed_detached_copies
+from optiland.surfaces._gaps import prepare_rebuild
 from optiland.surfaces._renumbering import insertion_map, removal_map, renumber_links
 from optiland.surfaces._trace_paths import FULL_TRACE, trace_along
 from optiland.surfaces._trace_plan import FinalPropagation
@@ -775,10 +776,9 @@ class SurfaceGroup:
                 self._surfaces
             )
             if will_rebuild:
-                # Preflight-atomic: validate the would-be chain before the
-                # list is mutated, so a rejected insertion leaves the group
-                # exactly as it was.
-                require_global_z_geometry(
+                # Preflight-atomic: a rejected insertion leaves the group unchanged.
+                prepare_rebuild(
+                    self._surfaces,
                     self._surfaces[:index] + [new_surface] + self._surfaces[index:],
                     "surface insertion into a relative-coordinate chain",
                 )
@@ -837,9 +837,9 @@ class SurfaceGroup:
             and index < num_surfaces_before_removal - 1
         )
         if will_rebuild:
-            # Preflight-atomic: validate the would-be chain before the list
-            # is mutated, so a rejected removal leaves the group unchanged.
-            require_global_z_geometry(
+            # Preflight-atomic: a rejected removal leaves the group unchanged.
+            prepare_rebuild(
+                self._surfaces,
                 self._surfaces[:index] + self._surfaces[index + 1 :],
                 "surface removal from a relative-coordinate chain",
             )

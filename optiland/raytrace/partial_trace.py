@@ -241,10 +241,10 @@ def _coordinates_unaffected(optic: Optic, s: int, moves_later_surfaces: bool) ->
 def _upstream_positions_stable(surfaces: list, s: int) -> bool:
     """Whether a thickness update leaves surfaces ``0..s`` where they are.
 
-    ``OpticUpdater.set_thickness`` rebuilds ``cs.z`` of surfaces 1 onward as
-    cumulative thicknesses from 0. That is exact for surfaces up to ``s`` only
-    when the beam path runs along global ``z`` and their current positions
-    already equal the rebuild bit for bit.
+    ``OpticUpdater.set_thickness`` moves only the surfaces after ``s``, when the
+    beam path runs along global ``z``. As a guard, the current positions must
+    also equal the cumulative thicknesses from 0 bit for bit, so a system
+    placed by absolute ``z`` gets a full trace.
     """
     import optiland.backend as be
     from optiland.paraxial_path import _positions_are_global_z

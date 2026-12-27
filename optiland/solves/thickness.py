@@ -107,10 +107,8 @@ class ThicknessSolve(BaseSolve, ABC):
             surface.geometry.cs.z = new_z
 
         # Keep the stored gap in front of the shifted surface in step with the
-        # new position, so that a later set_thickness, which rebuilds the
-        # positions from the stored gaps, does not undo the solve. A shift
-        # that starts at surface 1 (or at the object) is not kept this way:
-        # the rebuild puts surface 1 back at z = 0.
+        # new position, as every other edit of a gap does. A shift that
+        # starts at surface 1 (or at the object) changes no such gap.
         if self.surface_idx >= 2:
             surfaces = self.optic.surfaces
             gap = (
