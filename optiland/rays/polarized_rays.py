@@ -18,6 +18,7 @@ from optiland.utils import machine_eps
 
 if TYPE_CHECKING:
     from optiland._types import BEArray, ScalarOrArray
+    from optiland.surfaces.standard_surface import Surface
 
 
 class PolarizedRays(RealRays):
@@ -39,6 +40,12 @@ class PolarizedRays(RealRays):
             launch fields into the current output frame. Includes Jones
             amplitude effects, but excludes launch power and scalar losses.
 
+    Args:
+        source_state (PolarizationState | None): The polarization state for
+            which surfaces record the intensity of the rays, or None to record
+            ``i``. Defaults to None. The other arguments are those of
+            ``RealRays``.
+
     Note:
         Private ``_i0`` is retained scalar power: launch intensity multiplied
         by accumulated scalar attenuation, zeroed by clipping. It is not an
@@ -51,6 +58,8 @@ class PolarizedRays(RealRays):
             Compute the output electric field given the input electric field.
         update_intensity(state: PolarizationState):
             Update the ray intensity based on the polarization state.
+        record_on_surface(surface: Surface):
+            Record the rays, with their losses in Jones matrices, on a surface.
         update(jones_matrix: be.ndarray = None):
             Update the polarization matrices after interaction with a surface.
         _get_3d_electric_field(state: PolarizationState) -> be.ndarray:
@@ -59,8 +68,21 @@ class PolarizedRays(RealRays):
 
     """
 
-    def __init__(self, x, y, z, L, M, N, intensity, wavelength):
+    def __init__(
+        self,
+        x,
+        y,
+        z,
+        L,
+        M,
+        N,
+        intensity,
+        wavelength,
+        source_state: PolarizationState | None = None,
+    ):
         super().__init__(x, y, z, L, M, N, intensity, wavelength)
+        self._source_state = source_state
+        self._source_fields: list[BEArray] | None = None
 
         self.p = be.tile(be.eye(3), (be.size(self.x), 1, 1))
         # Incident power including accumulated polarization-independent losses.
@@ -145,6 +167,27 @@ class PolarizedRays(RealRays):
         super().clip(condition)
         self._i0 = be.where(be.array(condition) != 0, be.zeros_like(self._i0), self._i0)
 
+    def _launch_fields(self, state: PolarizationState | None) -> list[be.ndarray]:
+        """Return the unit launch fields that describe a polarization state.
+
+        Args:
+            state (PolarizationState | None): The polarization state.
+
+        Returns:
+            list[be.ndarray]: One 3D field per ray for polarized light. Two
+            orthogonal, incoherent fields for unpolarized light.
+        """
+        if state is not None and state.is_polarized:
+            return [self._get_3d_electric_field(state)]
+        return [
+            self._get_3d_electric_field(
+                PolarizationState(
+                    is_polarized=True, Ex=Ex, Ey=Ey, phase_x=0.0, phase_y=0.0
+                )
+            )
+            for Ex, Ey in ((1.0, 0.0), (0.0, 1.0))
+        ]
+
     def _compute_unscaled_exit_fields(
         self, state: PolarizationState | None
     ) -> list[be.ndarray]:
@@ -156,32 +199,7 @@ class PolarizedRays(RealRays):
         Returns:
             list[be.ndarray]: A list of unscaled 3D electric field arrays.
         """
-        if state is not None and state.is_polarized:
-            E0 = self._get_3d_electric_field(state)
-            E1 = self.get_output_field(E0)
-            return [E1]
-        else:
-            state_x = PolarizationState(
-                is_polarized=True,
-                Ex=1.0,
-                Ey=0.0,
-                phase_x=0.0,
-                phase_y=0.0,
-            )
-            E0_x = self._get_3d_electric_field(state_x)
-            E1_x = self.get_output_field(E0_x)
-
-            state_y = PolarizationState(
-                is_polarized=True,
-                Ex=0.0,
-                Ey=1.0,
-                phase_x=0.0,
-                phase_y=0.0,
-            )
-            E0_y = self._get_3d_electric_field(state_y)
-            E1_y = self.get_output_field(E0_y)
-
-            return [E1_x, E1_y]
+        return [self.get_output_field(E0) for E0 in self._launch_fields(state)]
 
     def get_exit_fields(self, state: PolarizationState | None) -> list[be.ndarray]:
         """Compute output fields including launch power and scalar losses.
@@ -218,11 +236,41 @@ class PolarizedRays(RealRays):
         only the current evaluation and is overwritten by this method.
 
         """
-        fields = self._compute_unscaled_exit_fields(state)
+        self.i = self._evaluate_intensity(self._launch_fields(state))
+
+    def _evaluate_intensity(self, launch_fields: list[BEArray]) -> BEArray:
+        """Return the ray intensity for the launch fields of a polarization state.
+
+        Args:
+            launch_fields: The incoherent fields of the incident state.
+
+        Returns:
+            The intensity of each ray, including the losses in the transport
+            matrix and the retained scalar losses.
+        """
         intensity = be.zeros_like(self.i)
-        for E1 in fields:
+        for E0 in launch_fields:
+            E1 = self.get_output_field(E0)
             intensity = intensity + be.sum(be.abs(E1) ** 2, axis=1)
-        self.i = intensity * self._i0 / len(fields)
+        return intensity * self._i0 / len(launch_fields)
+
+    def record_on_surface(self, surface: Surface) -> None:
+        """Record the ray state on a surface.
+
+        A Jones matrix changes the transport matrix ``p`` and not ``i``. With a
+        source state, the recorded intensity includes these losses. ``i`` itself
+        does not change.
+
+        Args:
+            surface: The surface to record onto.
+        """
+        super().record_on_surface(surface)
+        if self._source_state is None:
+            return
+        if self._source_fields is None:
+            # The launch fields do not change, so all surfaces can share them.
+            self._source_fields = self._launch_fields(self._source_state)
+        surface.intensity = be.atleast_1d(self._evaluate_intensity(self._source_fields))
 
     @staticmethod
     def get_local_basis(
