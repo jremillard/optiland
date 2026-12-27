@@ -31,6 +31,24 @@ def test_save_load_json_obj():
     assert mat.to_dict() == mat2.to_dict()
 
 
+@pytest.mark.parametrize("data", [{"value": object()}, None])
+def test_failed_save_keeps_the_existing_file(tmp_path, data):
+    """Neither a value without a JSON form nor a failing to_dict empties the file."""
+
+    class Unsaveable:
+        def to_dict(self):
+            if data is None:
+                raise ValueError("no dictionary form")
+            return {"first": 1, **data}
+
+    path = tmp_path / "lens.json"
+    save_obj_to_json(Material("SF11"), str(path))
+    before = path.read_bytes()
+    with pytest.raises((TypeError, ValueError)):
+        save_obj_to_json(Unsaveable(), str(path))
+    assert path.read_bytes() == before
+
+
 def test_load_invalid_json():
     with pytest.raises(FileNotFoundError):
         load_obj_from_json(Material, "non_existent_file.json")
