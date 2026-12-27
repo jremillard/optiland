@@ -155,6 +155,26 @@ def test_type_with_a_forced_phase_model_gets_its_profile(connector, monkeypatch)
     assert model.phase_profile is profile
 
 
+def test_superconic_can_be_edited_and_undone(connector):
+    service = connector._surface_service
+    assert "superconic" in service.get_geometry_types()
+    assert service.set_surface_type(ROW, "superconic")
+    service.set_surface_data(ROW, connector.COL_RADIUS, "20")
+    rows = {p.key: p for p in service.get_surface_parameters(ROW)}
+    assert [rows[f"coeff:{i}"].label for i in range(4)] == ["b1", "c1", "b2", "c2"]
+
+    geometry = connector._optic.surfaces.surfaces[ROW].geometry
+    sphere = float(geometry.sag(5.0, 0.0))
+    rows["coeff:1"].setter(connector._optic, 1e-5)
+    assert float(geometry.sag(5.0, 0.0)) > sphere
+
+    connector.undo()
+    connector.redo()
+    geometry = connector._optic.surfaces.surfaces[ROW].geometry
+    assert type(geometry).__name__ == "SuperconicGeometry"
+    assert service.get_surface_data(ROW, connector.COL_RADIUS) == "20.0000"
+
+
 def test_asphere_coefficient_in_an_array_can_be_edited(connector):
     service = connector._surface_service
     service.set_surface_type(ROW, "even_asphere")

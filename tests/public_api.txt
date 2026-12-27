@@ -1342,6 +1342,7 @@ optiland.geometries.PolynomialGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.SagErrorGeometry: class(NewtonRaphsonGeometry, _BaseIntersectionSeed)
 optiland.geometries.StandardGeometry: class(BaseGeometry)
 optiland.geometries.StandardGratingGeometry: class(BaseGeometry)
+optiland.geometries.SuperconicGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.ToroidalGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.ZernikePolynomialGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.base.BaseGeometry: class(ABC)
@@ -1565,6 +1566,14 @@ optiland.geometries.standard_grating.StandardGratingGeometry.scale: (self, scale
 optiland.geometries.standard_grating.StandardGratingGeometry.set_radius: (self, value)
 optiland.geometries.standard_grating.StandardGratingGeometry.surface_normal: (self, rays)
 optiland.geometries.standard_grating.StandardGratingGeometry.to_dict: (self)
+optiland.geometries.superconic.SuperconicGeometry: class(NewtonRaphsonGeometry)
+optiland.geometries.superconic.SuperconicGeometry.__init__: (self, coordinate_system, radius, conic=0.0, tol=1e-10, max_iter=100, coefficients=None)
+optiland.geometries.superconic.SuperconicGeometry.flip: (self)
+optiland.geometries.superconic.SuperconicGeometry.from_dict: classmethod (cls, data)
+optiland.geometries.superconic.SuperconicGeometry.quartic_departure: (self)
+optiland.geometries.superconic.SuperconicGeometry.sag: (self, x=0, y=0)
+optiland.geometries.superconic.SuperconicGeometry.scale: (self, scale_factor)
+optiland.geometries.superconic.SuperconicGeometry.to_dict: (self)
 optiland.geometries.toroidal.ToroidalGeometry: class(NewtonRaphsonGeometry)
 optiland.geometries.toroidal.ToroidalGeometry.__init__: (self, coordinate_system, radius_x, radius_y, conic=0.0, coeffs_poly_y=None, tol=1e-10, max_iter=100)
 optiland.geometries.toroidal.ToroidalGeometry.flip: (self)
@@ -3886,6 +3895,14 @@ optiland.surfaces.factories.geometry_configs.StandardConfig.conic: field = 0.0
 optiland.surfaces.factories.geometry_configs.StandardConfig.descriptor: field = _STANDARD
 optiland.surfaces.factories.geometry_configs.StandardConfig.radius: field = be.inf
 optiland.surfaces.factories.geometry_configs.StandardConfig.surface_type: field = 'standard'
+optiland.surfaces.factories.geometry_configs.SuperconicConfig: class(GeometryConfig) dataclass [surface_type, radius, conic, coefficients, tol, max_iter]
+optiland.surfaces.factories.geometry_configs.SuperconicConfig.coefficients: field = field(default_factory=list)
+optiland.surfaces.factories.geometry_configs.SuperconicConfig.conic: field = 0.0
+optiland.surfaces.factories.geometry_configs.SuperconicConfig.descriptor: field = _SUPERCONIC
+optiland.surfaces.factories.geometry_configs.SuperconicConfig.max_iter: field = 100
+optiland.surfaces.factories.geometry_configs.SuperconicConfig.radius: field = be.inf
+optiland.surfaces.factories.geometry_configs.SuperconicConfig.surface_type: field = 'superconic'
+optiland.surfaces.factories.geometry_configs.SuperconicConfig.tol: field = 1e-10
 optiland.surfaces.factories.geometry_configs.ToroidalConfig: class(GeometryConfig) dataclass [surface_type, radius_x, radius_y, conic, toroidal_coeffs_poly_y, tol, max_iter]
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.conic: field = 0.0
 optiland.surfaces.factories.geometry_configs.ToroidalConfig.descriptor: field = _TOROIDAL

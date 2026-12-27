@@ -118,6 +118,7 @@ The built-in geometries are:
 - **Planes**: Flat surfaces with infinite or finite extent.
 - **EvenAsphere**: Described by polynomial terms for deviations from a sphere.
 - **OddAsphere**: Similar to even aspheres but with additional terms for odd powers.
+- **Superconic**: A conic extended with power series in the squared distance from the vertex, as defined by A. W. Greynolds, "Superconic and subconic surface descriptions in optical design," Proc. SPIE 4832 (2002). It includes the Cartesian ovals. The coefficients are given as ``[b1, c1, b2, c2, ...]``.
 - **Biconic**: A surface with different radii and conic constants in x and y.
 - **Toroidal**: Defined by two radii of curvature, allowing for toroidal shapes.
 - **PlaneGrating and StandardGrating**: Surfaces with diffraction gratings.

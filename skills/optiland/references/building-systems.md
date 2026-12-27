@@ -14,7 +14,7 @@ arguments:
 | `thickness` | Distance to the next surface, in mm. |
 | `material` | Medium *after* the surface (see Materials). Default `"air"`. |
 | `is_stop` | Marks the aperture stop. |
-| `surface_type` | `"standard"` (default), `"even_asphere"`, `"odd_asphere"`, `"biconic"`, `"toroidal"`, `"zernike"`, `"chebyshev"`, `"polynomial"`, `"forbes_qbfs"`, `"forbes_q2d"`, `"grating"`, `"nurbs"`, `"paraxial"`. |
+| `surface_type` | `"standard"` (default), `"even_asphere"`, `"odd_asphere"`, `"superconic"`, `"biconic"`, `"toroidal"`, `"zernike"`, `"chebyshev"`, `"polynomial"`, `"forbes_qbfs"`, `"forbes_q2d"`, `"grating"`, `"nurbs"`, `"paraxial"`. |
 | `conic` | Conic constant. |
 | `coefficients` | Asphere or freeform coefficients (meaning depends on `surface_type`). |
 | `dx`, `dy` | Decenter in mm. |

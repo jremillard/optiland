@@ -30,5 +30,6 @@ Zernike sag error to it. It models a form error of a manufactured surface, and i
    geometries.sag_error
    geometries.standard
    geometries.standard_grating
+   geometries.superconic
    geometries.toroidal
    geometries.zernike

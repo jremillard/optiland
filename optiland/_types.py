@@ -79,6 +79,7 @@ SurfaceType = Literal[
     "paraxial",
     "polynomial",
     "standard",
+    "superconic",
     "toroidal",
     "zernike",
     "grating",

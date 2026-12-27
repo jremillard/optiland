@@ -32,6 +32,7 @@ from optiland.geometries import (
     PolynomialGeometry,
     StandardGeometry,
     StandardGratingGeometry,
+    SuperconicGeometry,
     ToroidalGeometry,
     ZernikePolynomialGeometry,
 )
@@ -49,6 +50,7 @@ from optiland.surfaces.factories.geometry_configs import (
     PlaneConfig,
     PolynomialConfig,
     StandardConfig,
+    SuperconicConfig,
     ToroidalConfig,
     ZernikeConfig,
     config_registry,
@@ -126,6 +128,27 @@ def _create_odd_asphere(cs: CoordinateSystem, config: OddAsphereConfig):
         OddAsphere
     """
     return OddAsphere(
+        coordinate_system=cs,
+        radius=config.radius,
+        conic=config.conic,
+        tol=config.tol,
+        max_iter=config.max_iter,
+        coefficients=config.coefficients,
+    )
+
+
+def _create_superconic(cs: CoordinateSystem, config: SuperconicConfig):
+    """
+    Create a superconic geometry
+
+    Args:
+        cs (CoordinateSystem): coordinate system of the geometry.
+        config (SuperconicConfig): configuration of the geometry.
+
+    Returns:
+        SuperconicGeometry
+    """
+    return SuperconicGeometry(
         coordinate_system=cs,
         radius=config.radius,
         conic=config.conic,
@@ -398,6 +421,7 @@ geometry_mapper = {
     "plane": _create_plane,
     "polynomial": _create_polynomial,
     "standard": _create_standard,
+    "superconic": _create_superconic,
     "toroidal": _create_toroidal,
     "zernike": _create_zernike,
     "forbes_qbfs": _create_forbes_qbfs,

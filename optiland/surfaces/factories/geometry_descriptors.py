@@ -26,6 +26,7 @@ from optiland.surfaces.factories._geometry_seeds import (
     _odd_asphere_kwargs,
     _paraxial_kwargs,
     _polynomial_kwargs,
+    _superconic_kwargs,
     _toroidal_kwargs,
     _zernike_kwargs,
 )
@@ -265,6 +266,19 @@ _ODD_ASPHERE = GeometryDescriptor(
         "coefficients", "list", _power_label(1), "asphere_coeff", "coeff_number"
     ),
     seed=_odd_asphere_kwargs,
+)
+_SUPERCONIC = GeometryDescriptor(
+    "Superconic",
+    geometries=("SuperconicGeometry",),
+    vertex=_ROTATIONAL,
+    terms=CoefficientTerms(
+        "coefficients",
+        "list",
+        lambda k: f"{'bc'[k % 2]}{k // 2 + 1}",
+        "asphere_coeff",
+        "coeff_number",
+    ),
+    seed=_superconic_kwargs,
 )
 _POLYNOMIAL = GeometryDescriptor(
     "Polynomial",

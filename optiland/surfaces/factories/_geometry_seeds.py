@@ -16,6 +16,8 @@ import optiland.backend as be
 EVEN_ASPHERE_TERMS = 5
 #: Number of ``r^1 ... r^N`` terms seeded on an odd asphere.
 ODD_ASPHERE_TERMS = 5
+#: Number of terms (b1, c1, b2, c2) seeded on a superconic.
+SUPERCONIC_TERMS = 4
 #: Edge length of the square coefficient grid of polynomial surfaces.
 POLYNOMIAL_ORDERS = 3
 #: Number of Zernike terms seeded on a Zernike surface.
@@ -113,6 +115,11 @@ def _even_asphere_kwargs(seed: _Seed) -> dict[str, Any]:
 def _odd_asphere_kwargs(seed: _Seed) -> dict[str, Any]:
     """Seed an odd asphere with zero terms."""
     return {**seed.base, "coefficients": [0.0] * ODD_ASPHERE_TERMS}
+
+
+def _superconic_kwargs(seed: _Seed) -> dict[str, Any]:
+    """Seed a superconic with zero terms."""
+    return {**seed.base, "coefficients": [0.0] * SUPERCONIC_TERMS}
 
 
 def _polynomial_kwargs(seed: _Seed) -> dict[str, Any]:

@@ -13,6 +13,12 @@
    "reason": "Moved unchanged from surfaces/standard_surface.py, which drops by one: _aperture_aware_distance caches its capability check on the surface."
   },
   {
+    "path": "optiland/geometries/superconic.py",
+    "metric": "PLR0913",
+    "limit": 1,
+    "reason": "The constructor takes the same arguments as the other Newton-Raphson geometries (EvenAsphere, OddAsphere), so that all are built and loaded the same way."
+  },
+  {
    "path": "optiland/surfaces/_trace_paths.py",
    "metric": "SLF001",
    "limit": 1,

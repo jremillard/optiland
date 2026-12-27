@@ -26,6 +26,7 @@ from optiland.surfaces.factories.geometry_descriptors import (
     _PLANE,
     _POLYNOMIAL,
     _STANDARD,
+    _SUPERCONIC,
     _TOROIDAL,
     _ZERNIKE,
     _default_descriptor,
@@ -131,6 +132,19 @@ class OddAsphereConfig(GeometryConfig):
 
     surface_type: ClassVar[str] = "odd_asphere"
     descriptor = _ODD_ASPHERE
+    radius: float = be.inf
+    conic: float = 0.0
+    coefficients: list[float] = field(default_factory=list)
+    tol: float = 1e-10
+    max_iter: int = 100
+
+
+@dataclass
+class SuperconicConfig(GeometryConfig):
+    """Configuration for a superconic geometry."""
+
+    surface_type: ClassVar[str] = "superconic"
+    descriptor = _SUPERCONIC
     radius: float = be.inf
     conic: float = 0.0
     coefficients: list[float] = field(default_factory=list)

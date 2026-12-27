@@ -218,7 +218,8 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
 - [x] **Scalar Physical Optics** (Gaussian beams, angular spectrum propagation)
   - [ ] Physical optics propagation through full systems (diffraction, beam clipping)
 - [ ] **Multi-Path Sequential Ray Tracing** (branching arms / beamsplitters)
-- [ ] **Additional Freeforms** (Superconic, etc.)
+- [ ] **Additional Freeforms**
+  - [x] Superconic
 
 ### Optimization & Algorithms
 - [x] **Global Optimization** (differential evolution, dual annealing, SHGO, basin hopping)

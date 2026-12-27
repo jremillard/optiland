@@ -26,6 +26,7 @@ from .polynomial import PolynomialGeometry
 from .sag_error import SagErrorGeometry
 from .standard import StandardGeometry
 from .standard_grating import StandardGratingGeometry
+from .superconic import SuperconicGeometry
 from .toroidal import ToroidalGeometry
 from .zernike import ZernikePolynomialGeometry
 
@@ -56,6 +57,8 @@ __all__ = [
     "StandardGeometry",
     # From standard_grating.py
     "StandardGratingGeometry",
+    # From superconic.py
+    "SuperconicGeometry",
     # From toroidal.py
     "ToroidalGeometry",
     # From zernike.py

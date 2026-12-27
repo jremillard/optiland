@@ -21,6 +21,7 @@ from optiland.geometries import (
     EvenAsphere,
     OddAsphere,
     PolynomialGeometry,
+    SuperconicGeometry,
     ZernikePolynomialGeometry,
 )
 from optiland.physical_apertures import RadialAperture
@@ -127,6 +128,7 @@ class LensInfoViewer(BaseViewer):
         valid_geometry_types = (
             EvenAsphere,
             OddAsphere,
+            SuperconicGeometry,
             PolynomialGeometry,
             ZernikePolynomialGeometry,
             ChebyshevPolynomialGeometry,

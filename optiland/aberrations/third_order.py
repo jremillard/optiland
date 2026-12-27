@@ -14,6 +14,7 @@ import optiland.backend as be
 from optiland._epoch import epoch_memo
 from optiland.geometries.even_asphere import EvenAsphere
 from optiland.geometries.odd_asphere import OddAsphere
+from optiland.geometries.superconic import SuperconicGeometry
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -23,12 +24,14 @@ if TYPE_CHECKING:
 
 
 def _quartic_coefficient(geometry: Any) -> float:
-    """The r^4 coefficient of an even asphere's sag beyond that of the conic of the
-    same constant K at its paraxial curvature (0 for other geometries).
+    """The r^4 coefficient of an even asphere's or superconic's sag beyond that of the
+    conic of the same constant K at its paraxial curvature (0 for other geometries).
 
     An r^2 term A2 moves the paraxial curvature from c to c' = c + 2 A2, so besides
     A4 the base conic gives (1 + K) (c^3 - c'^3) / 8.
     """
+    if isinstance(geometry, SuperconicGeometry):
+        return geometry.quartic_departure()
     if not isinstance(geometry, EvenAsphere) or isinstance(geometry, OddAsphere):
         return 0.0
     coefficients = geometry.coefficients
