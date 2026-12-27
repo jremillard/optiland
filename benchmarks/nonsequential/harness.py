@@ -27,8 +27,8 @@ class BenchmarkRecord:
     """One timed trace() call.
 
     Attributes:
-        axis: Which axis this record belongs to ("surfaces", "rays", or
-            "depth").
+        axis: Which axis this record belongs to ("surfaces", "array", "rays",
+            or "depth").
         backend: "numpy" or "torch".
         num_surfaces: Number of components in the scene.
         num_rays: Rays launched.
@@ -146,6 +146,33 @@ def sweep_surface_count(
         for backend_name in backend_names:
             records.append(run_once("surfaces", scene, num_rays, backend_name))
     return records
+
+
+def sweep_lens_array(
+    array_sides: list[int],
+    num_rays: int,
+    backend_names: list[BackendName],
+) -> list[BenchmarkRecord]:
+    """Time :func:`scenes.lens_array_scene` across a range of sizes.
+
+    Args:
+        array_sides: Lenslets per side of the array to try.
+        num_rays: Rays launched per trace.
+        backend_names: Backends to run. PyTorch is skipped: its graph holds
+            the whole bundle for every surface, so large arrays need too much
+            memory.
+
+    Returns:
+        One BenchmarkRecord per (array_side, backend) pair.
+    """
+    from benchmarks.nonsequential.scenes import lens_array_scene  # noqa: PLC0415
+
+    return [
+        run_once("array", lens_array_scene(side), num_rays, backend_name)
+        for side in array_sides
+        for backend_name in backend_names
+        if backend_name != "torch"
+    ]
 
 
 def sweep_ray_count(

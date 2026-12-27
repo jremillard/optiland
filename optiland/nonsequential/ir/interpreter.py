@@ -50,6 +50,10 @@ if TYPE_CHECKING:
 LogHitFn = Callable[["NSQRayBundle", "np.ndarray", str, object], None]
 RayIdAllocator = Callable[[int], "np.ndarray"]
 
+# A surface that at most this fraction of the bundle hits works on a copy of
+# those rays instead of on the whole bundle.
+_GATHER_FRACTION = 0.5
+
 
 def _component_kind_of(component: BaseComponent) -> str:
     """Return the :data:`~.scene_ir.ComponentKind` of a live component.
@@ -134,6 +138,67 @@ def assert_bsdf_matches(bsdf: object | None, bsdf_ir: BsdfIR) -> None:
         )
 
 
+class _HitRows:
+    """Applies one bounce's interactions, each on the rays that it concerns.
+
+    ``interact`` works on whole arrays and keeps the result only where its
+    mask is set, so its cost is that of the bundle, for every surface. A NumPy
+    bundle is gathered down to the hit rays first when they are few. The
+    arithmetic is elementwise and random draws are keyed by ray, so the result
+    is the same. Torch keeps the whole bundle, whose shape its graph relies on.
+    """
+
+    def __init__(self, rays: NSQRayBundle, t, normals, n_geom, rng, sampling) -> None:
+        self.rays = rays
+        self.hit_data = (t, normals, n_geom)
+        self.rng = rng
+        self.sampling = sampling
+        self._can_gather = isinstance(rays.x, np.ndarray)
+        self._owned = False
+
+    def interact(
+        self,
+        component: BaseComponent,
+        bsdf_ir: BsdfIR,
+        mask: np.ndarray,
+        forced_branch: str | None = None,
+    ) -> None:
+        """Apply ``component`` to the rays in ``mask`` (in-place).
+
+        Args:
+            component: The surface that was hit.
+            bsdf_ir: Its lowered BSDF.
+            mask: Rays that hit it, NumPy bool, shape (N,).
+            forced_branch: See ``RefractiveComponent.interact``.
+        """
+        rays = self.rays
+        t, normals, n_geom = self.hit_data
+        rows = np.flatnonzero(mask) if self._can_gather else None
+        gather = rows is not None and rows.size <= _GATHER_FRACTION * mask.size
+        if gather:
+            rays = rays.select(rows)
+            t, normals, n_geom = (np.asarray(a)[rows] for a in self.hit_data)
+            mask = np.ones(rows.size, dtype=bool)
+        # Only the refractive components have branches to force.
+        extra = {} if forced_branch is None else {"forced_branch": forced_branch}
+        component.interact(
+            rays,
+            t,
+            normals,
+            be.array(mask),
+            self.rng,
+            bsdf_ir,
+            n_geom,
+            sampling=self.sampling,
+            **extra,
+        )
+        if gather:
+            if not self._owned:
+                self.rays.own_arrays()
+                self._owned = True
+            self.rays.put(rows, rays)
+
+
 def apply_primitive_interactions(
     rays: NSQRayBundle,
     ir: SceneIR,
@@ -156,7 +221,7 @@ def apply_primitive_interactions(
     only in whether ``t_min``/``hit_normals`` are eager NumPy arrays or
     attached Torch tensors, which ``optiland.backend`` already abstracts).
 
-    Dispatch is IR-driven: primitives are visited in ``ir.primitives`` order
+    Dispatch is IR-driven: hit primitives are visited in ``ir.primitives`` order
     (not by iterating ``components`` and asking "is this the hit one"), and
     each hit is checked against its recorded :data:`ComponentKind`/
     :class:`BsdfIR` before the live component's ``interact()`` executes the
@@ -200,11 +265,11 @@ def apply_primitive_interactions(
     """
     spawned_chunks: list[NSQRayBundle] = []
 
-    for i, primitive in enumerate(ir.primitives):
-        mask_i_np = comp_first_np & (comp_idx == i)
-        if not mask_i_np.any():
-            continue
+    hit_rows = _HitRows(rays, t_min, hit_normals, hit_n_geom, rng, ir.sampling)
 
+    for i in np.unique(comp_idx[comp_first_np]).tolist():
+        primitive = ir.primitives[i]
+        mask_i_np = comp_first_np & (comp_idx == i)
         component = components[i]
         assert_component_kind_matches(component, primitive)
         assert_bsdf_matches(component.bsdf, primitive.bsdf)
@@ -223,17 +288,7 @@ def apply_primitive_interactions(
 
         split_idx = np.where(split_eligible_np)[0]
         if split_idx.size == 0:
-            mask_i = be.array(mask_i_np)
-            component.interact(
-                rays,
-                t_min,
-                hit_normals,
-                mask_i,
-                rng,
-                primitive.bsdf,
-                hit_n_geom,
-                sampling=ir.sampling,
-            )
+            hit_rows.interact(component, primitive.bsdf, mask_i_np)
             if path_tracker is not None:
                 path_tracker.commit(rays, mask_i_np, i)
             continue
@@ -255,29 +310,10 @@ def apply_primitive_interactions(
         #    normal single-branch draw.
         remainder_np = mask_i_np & ~split_eligible_np
         if remainder_np.any():
-            component.interact(
-                rays,
-                t_min,
-                hit_normals,
-                be.array(remainder_np),
-                rng,
-                primitive.bsdf,
-                hit_n_geom,
-                sampling=ir.sampling,
-            )
+            hit_rows.interact(component, primitive.bsdf, remainder_np)
 
         # 3) Reflect child: force the branch in place on the original rays.
-        component.interact(
-            rays,
-            t_min,
-            hit_normals,
-            be.array(split_eligible_np),
-            rng,
-            primitive.bsdf,
-            hit_n_geom,
-            sampling=ir.sampling,
-            forced_branch="reflect",
-        )
+        hit_rows.interact(component, primitive.bsdf, split_eligible_np, "reflect")
 
         # 4) Transmit child: force the other branch on the snapshot, which
         #    becomes a newly spawned ray in the live bundle.

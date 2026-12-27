@@ -11,8 +11,9 @@ from __future__ import annotations
 
 from optiland.nonsequential.testing.scenes import (
     cavity_scene,
+    lens_array_scene,
     lens_scene,
     surface_count_scene,
 )
 
-__all__ = ["cavity_scene", "lens_scene", "surface_count_scene"]
+__all__ = ["cavity_scene", "lens_array_scene", "lens_scene", "surface_count_scene"]

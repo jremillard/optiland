@@ -24,11 +24,13 @@ from benchmarks.nonsequential.harness import (
     BackendName,
     BenchmarkRecord,
     sweep_depth,
+    sweep_lens_array,
     sweep_ray_count,
     sweep_surface_count,
 )
 
-DEFAULT_SURFACE_COUNTS = [0, 1, 2, 5, 10, 20, 50]
+DEFAULT_SURFACE_COUNTS = [0, 1, 2, 5, 10, 20, 50, 200, 1000]
+DEFAULT_ARRAY_SIDES = [2, 5, 10, 20]
 DEFAULT_RAY_COUNTS = [1_000, 10_000, 100_000, 1_000_000]
 DEFAULT_DEPTHS = [2, 4, 8, 16, 32]
 DEFAULT_SWEEP_RAYS = 100_000
@@ -79,7 +81,7 @@ def _print_table(records: list[BenchmarkRecord]) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    """Run all three sweeps and print/save the results.
+    """Run all four sweeps and print/save the results.
 
     Args:
         argv: Command-line arguments (defaults to ``sys.argv[1:]``).
@@ -101,6 +103,9 @@ def main(argv: list[str] | None = None) -> None:
         type=int,
         default=DEFAULT_SURFACE_COUNTS,
     )
+    parser.add_argument(
+        "--array-sides", nargs="+", type=int, default=DEFAULT_ARRAY_SIDES
+    )
     parser.add_argument("--ray-counts", nargs="+", type=int, default=DEFAULT_RAY_COUNTS)
     parser.add_argument("--depths", nargs="+", type=int, default=DEFAULT_DEPTHS)
     parser.add_argument("--sweep-rays", type=int, default=DEFAULT_SWEEP_RAYS)
@@ -113,6 +118,7 @@ def main(argv: list[str] | None = None) -> None:
 
     records: list[BenchmarkRecord] = []
     records += sweep_surface_count(args.surface_counts, args.sweep_rays, backends)
+    records += sweep_lens_array(args.array_sides, args.sweep_rays, backends)
     records += sweep_ray_count(args.ray_counts, backends)
     records += sweep_depth(args.depths, args.sweep_rays, backends)
 

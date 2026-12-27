@@ -116,6 +116,17 @@ False, the rays are unchanged and the next path runs. The loop over
      - Spy on ``optiland._host_values._copy`` to count the copies. Set the
        private switch ``_ENABLED`` of ``optiland._host_values`` to False
        to switch it off.
+   * - Sphere tree of a non-sequential scene
+     - ``optiland/nonsequential/backends/_sphere_tree.py``
+     - Groups of 48 or more bounded primitives of one kind, on all backends
+     - Set ``_TREE_MIN`` of ``optiland.nonsequential.backends._intersect``
+       above the number of surfaces to switch it off.
+   * - Interactions on the hit rays only
+     - ``optiland/nonsequential/ir/interpreter.py`` (``_HitRows``)
+     - Non-sequential traces with ``NumpyBackend``, for a surface that at
+       most half of the bundle hits
+     - Set ``_GATHER_FRACTION`` of
+       ``optiland.nonsequential.ir.interpreter`` to -1 to switch it off.
 
 Evaluation epoch of a direct trace
 ----------------------------------
@@ -880,3 +891,54 @@ Measuring performance
 ``benchmarks/perf_regression.py`` is the performance gate. It times two git
 refs on the same machine and compares the time ratios of its scenarios. Its
 module docstring describes how to run it and when it fails.
+
+Non-sequential scenes with many surfaces
+----------------------------------------
+
+Two costs of a non-sequential trace grew with rays times surfaces.
+
+*Finding the candidates.* Before the exact intersection routines run,
+``_Group.candidates`` drops the pairs of a ray and a primitive whose bounding
+sphere the ray cannot reach. The reference tests every pair with two matrix
+products. For a group of 48 or more primitives (``_TREE_MIN``), a tree of
+spheres finds the pairs, and a ray that misses a node skips everything below
+it. The tree can return other pairs than the reference: its margin is wider.
+That changes no result, because both sets contain every true hit and the exact
+routine decides each pair by itself. Groups with an unbounded primitive use the
+reference. The rows of a group and the array layout of a batch are the same as
+before, so each hit has the same bits.
+
+*Applying the interactions.* ``interact`` computes on whole arrays and keeps
+the values of the rays that hit the surface. ``_HitRows`` first gathers these
+rays when they are at most half of the bundle, and writes them back after the
+interaction. The arithmetic is elementwise and every random number is a
+function of the seed, the ray and its bounce, so each ray gets the same bits.
+The sums in the flux report (the coating loss) add the same numbers in arrays
+of another length, so they can differ by rounding. An interaction of a custom
+component must also treat each ray by itself. Torch keeps the reference, since
+its graph needs arrays of a fixed shape.
+
+``python -m benchmarks.nonsequential.run`` measures both: ``surfaces`` adds
+mirrors that no ray hits, and ``array`` is a lens array that the beam fills.
+For 50,000 rays on one CPU core:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Scene
+     - Reference [s]
+     - Fast paths [s]
+   * - 256 mirrors beside the beam
+     - 0.09
+     - 0.04
+   * - 4096 mirrors beside the beam
+     - 2.0
+     - 0.34
+   * - Lens array, 675 surfaces
+     - 7.7
+     - 1.2
+   * - Lens array, 2700 surfaces
+     - 26
+     - 3.0
+
+The tests are in ``tests/nonsequential/test_nsq_large_scenes.py``.
