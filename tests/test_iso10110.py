@@ -14,6 +14,7 @@ Run with::
 from __future__ import annotations
 
 import math
+import re
 import tempfile
 import warnings
 from pathlib import Path
@@ -1831,6 +1832,45 @@ class TestSurfaceHeaderLines:
         assert lines[0] == "TOROID"
         assert any("\u03ba" in l for l in lines), \
             f"Expected κ line in TOROID header with non-zero conic: {lines}"
+
+    @pytest.mark.parametrize(
+        "radius_x, radius_y, conic, coefficients, header",
+        [
+            (float("inf"), 50.0, -0.5, [0.0, 2e-5], ["CYL", "R", "κ", "A4"]),
+            (float("inf"), float("inf"), 0.0, [1e-3, 0.0, 3e-8], ["CYL", "R", "A2", "A6"]),
+            (100.0, 80.0, -0.3, [1e-3, 2e-6], ["TOROID", "Rx", "Ry", "κ", "A2", "A4"]),
+            (float("inf"), 50.0, -0.5, [0.0, 0.0], ["CYL", "R", "κ"]),
+        ],
+        ids=["acylinder", "polynomial_only", "toroid", "zero_coefficients"],
+    )
+    def test_toroidal_header_data_give_the_designed_profile(
+        self, set_test_backend, radius_x, radius_y, conic, coefficients, header
+    ):
+        """The y-z profile computed from the printed values is the designed one."""
+        import optiland.backend as be
+        from optiland.coordinate_system import CoordinateSystem
+        from optiland.geometries.toroidal import ToroidalGeometry
+        from optiland.iso10110._geometry import _surface_header_lines
+        from optiland.iso10110.notation import SurfaceSpec
+
+        geometry = ToroidalGeometry(
+            CoordinateSystem(), radius_x, radius_y, conic, coefficients
+        )
+        surf = type("S", (), {"geometry": geometry})()
+        lines = _surface_header_lines(surf, SurfaceSpec())
+        assert [re.split(r"[ =]", line)[0] for line in lines] == header
+
+        printed = {
+            name: float(value.replace("∞", "inf"))
+            for name, value in (re.split(r" = | ", line) for line in lines[1:])
+        }
+        y = 10.0
+        r = printed["Ry"] if "Ry" in printed else printed["R"]
+        k = printed.get("κ", 0.0)
+        sag = y**2 / r / (1 + math.sqrt(1 - (1 + k) * (y / r) ** 2))
+        sag += sum(v * y ** int(n[1:]) for n, v in printed.items() if n[0] == "A")
+        designed = be.to_numpy(geometry.sag(be.array([0.0]), be.array([y])))[0]
+        assert sag == pytest.approx(designed, abs=1e-6)
 
     def test_polynomial_gs(self):
         from optiland.iso10110._geometry import _surface_header_lines
