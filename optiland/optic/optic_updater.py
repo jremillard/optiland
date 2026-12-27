@@ -437,6 +437,7 @@ class OpticUpdater:
             cs = surface.geometry.cs
             cs.x, cs.y = cs.x * scale_factor, cs.y * scale_factor
             surface.geometry.scale(scale_factor)
+            surface.interaction_model.scale(scale_factor)
             if surface.mirror_thickness is not None:
                 surface.mirror_thickness *= scale_factor
             _scale_semi_aperture(surface, scale_factor)

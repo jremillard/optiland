@@ -108,6 +108,14 @@ class ThinLensInteractionModel(BaseInteractionModel):
         """Flip the interaction model."""
         pass
 
+    def scale(self, scale_factor: float) -> None:
+        """Scale the focal length.
+
+        Args:
+            scale_factor: The factor by which to scale the focal length.
+        """
+        self.f = self.f * scale_factor
+
     def interact_real_rays(self, rays):
         """Interacts the rays with the surface by either reflecting or refracting
 
