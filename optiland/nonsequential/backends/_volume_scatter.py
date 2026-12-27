@@ -13,6 +13,7 @@ import optiland.backend as be
 from optiland.backend.utils import to_numpy
 from optiland.nonsequential._utils import is_tensor
 from optiland.nonsequential.materials.volume_scatter import scatter_parameters
+from optiland.nonsequential.polarization import depolarize
 from optiland.nonsequential.rng import EventSlot
 
 if TYPE_CHECKING:
@@ -173,6 +174,7 @@ def scatter_in_volume(rays: NSQRayBundle, hits: BounceHits, ctx: TraceContext) -
     new_dirs = _turn(rays, cosine, azimuth)
     for name, new in zip(("L", "M", "N"), new_dirs, strict=True):
         setattr(rays, name, be.where(scatters, new, getattr(rays, name)))
+    depolarize(rays, scatters)
     rays.bounce = be.where(scatters, rays.bounce + 1, rays.bounce)
 
     hits.comp_first = comp_first & ~scatters_np

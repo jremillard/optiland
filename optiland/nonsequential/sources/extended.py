@@ -20,6 +20,7 @@ from optiland.nonsequential.sources.base import BaseNSQSource, Spectrum
 if TYPE_CHECKING:
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.rng import NSQRng
+    from optiland.rays import PolarizationState
 
 
 class ExtendedSource(BaseNSQSource):
@@ -52,6 +53,7 @@ class ExtendedSource(BaseNSQSource):
         aperture_radius: float | None = None,
         half_angle_deg: float = 90.0,
         medium=None,
+        polarization: PolarizationState | None = None,
     ) -> None:
         """Initialize ExtendedSource.
 
@@ -65,8 +67,10 @@ class ExtendedSource(BaseNSQSource):
                 width/height if set.
             half_angle_deg: Half-angle of emission cone [deg].
             medium: Medium the source is embedded in (default: vacuum).
+            polarization: Polarization of the emitted light, in the source's
+                own axes (default: unpolarized).
         """
-        super().__init__(cs, spectrum, total_flux)
+        super().__init__(cs, spectrum, total_flux, polarization)
         self.width = as_detached_param(width, "width", "ExtendedSource")
         self.height = as_detached_param(height, "height", "ExtendedSource")
         self.aperture_radius = (

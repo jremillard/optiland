@@ -86,6 +86,9 @@ class TracerBackend(ABC):
     * ``supports_volume_scatter``: True if :meth:`trace` scatters rays inside
       media with a ``MediumIR.volume_scatter``. Any other backend refuses such
       a scene.
+    * ``supports_polarization``: True if :meth:`trace` accepts ``polarized`` and
+      follows the polarization of each ray. ``polarized`` is passed only to such
+      a backend; any other refuses a trace that needs it.
     """
 
     supported_ir_versions: tuple[int, int] = (IR_SCHEMA_VERSION, IR_SCHEMA_VERSION)
@@ -93,6 +96,7 @@ class TracerBackend(ABC):
     accepts_ir: bool = False
     supports_paths: bool = False
     supports_volume_scatter: bool = False
+    supports_polarization: bool = False
 
     def unsupported(self, ir: SceneIR, *, requires_grad: bool) -> list[Unsupported]:
         """List every IR node this backend cannot trace.
@@ -121,6 +125,7 @@ class TracerBackend(ABC):
         seed: int | None = None,
         record_paths: bool | int = False,
         paths: bool | int = False,
+        polarized: bool = False,
     ) -> SimulationResult:
         """Run the full simulation and return results.
 
@@ -147,6 +152,11 @@ class TracerBackend(ABC):
                 events are kept per ray (default 8). Detectors with a
                 ``path_filter`` turn tracking on by themselves. See
                 :mod:`optiland.nonsequential.paths`.
+            polarized: ``True`` tracks the polarization of each ray, so that a
+                surface treats it as its own mixture of s and p instead of
+                their average. A source with a polarization state or a
+                polarization-sensitive coating turns tracking on by itself.
+                See :mod:`optiland.nonsequential.polarization`.
 
         Returns:
             :class:`~optiland.nonsequential.tracer.SimulationResult` with

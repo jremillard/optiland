@@ -212,7 +212,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
     - [x] Gradient memory independent of the number of rays (`gradient_mode="replay"`)
   - [ ] GUI integration
   - [x] Volumetric scattering (Henyey–Greenstein, alongside the Beer–Lambert absorption)
-  - [ ] Polarization (Stokes through Fresnel)
+  - [x] Polarization (Stokes through Fresnel)
   - [x] Dr.Jit GPU/CPU backend, as the separate package [optiland-drjit](https://github.com/optiland/optiland-drjit)
   - [ ] Mitsuba 3 / OptiX backend
 - [x] **Multi-Sequence Ray Tracing** (beta) - ghost paths, reverse traces, and sub-component views as alternate traversal orders over the same surfaces. Per-sequence first-order analysis, a visualization overlay, and a ghost-enumeration helper are follow-ups.

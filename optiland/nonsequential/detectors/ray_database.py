@@ -11,8 +11,10 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+import optiland.backend as be
 from optiland.nonsequential._utils import to_numpy
 from optiland.nonsequential.detectors.base import BaseDetector
+from optiland.nonsequential.polarization import stokes_parameters
 from optiland.nonsequential.results.ray_database import RayDatabase
 
 if TYPE_CHECKING:
@@ -68,6 +70,7 @@ class RayDatabaseDetector(BaseDetector):
         self._N: list[np.ndarray] = []
         self._flux: list[np.ndarray] = []
         self._wavelength: list[np.ndarray] = []
+        self._stokes: list[np.ndarray] = []
         self._total_flux: float = 0.0
         self._num_rays_hit: int = 0
 
@@ -115,6 +118,8 @@ class RayDatabaseDetector(BaseDetector):
             self._N.append(hN)
             self._flux.append(hflux)
             self._wavelength.append(hwl)
+            if rays.e_field is not None:
+                self._stokes.append(self._stokes_parameters(rays, hit_mask_np))
 
             # Apply circular buffer limit
             if self.max_rays is not None:
@@ -129,6 +134,9 @@ class RayDatabaseDetector(BaseDetector):
                     all_N = np.concatenate(self._N)[-self.max_rays :]
                     all_f = np.concatenate(self._flux)[-self.max_rays :]
                     all_wl = np.concatenate(self._wavelength)[-self.max_rays :]
+                    if self._stokes:
+                        kept = np.concatenate(self._stokes)[-self.max_rays :]
+                        self._stokes = [kept]
                     self._x = [all_x]
                     self._y = [all_y]
                     self._z = [all_z]
@@ -137,6 +145,14 @@ class RayDatabaseDetector(BaseDetector):
                     self._N = [all_N]
                     self._flux = [all_f]
                     self._wavelength = [all_wl]
+
+    def _stokes_parameters(self, rays: NSQRayBundle, rows: np.ndarray) -> np.ndarray:
+        """Stokes parameters of the rays at ``rows``, about the detector's x axis."""
+        rotation = to_numpy(self.cs.get_effective_transform()[1])
+        k = be.stack([rays.L, rays.M, rays.N], axis=1)[rows]
+        return to_numpy(
+            stokes_parameters(rays.e_field[rows], k, be.array(rotation[:, 0]))
+        )
 
     def get_result(self) -> RayDatabase:
         """Return accumulated ray database.
@@ -154,6 +170,7 @@ class RayDatabaseDetector(BaseDetector):
                 N=np.concatenate(self._N),
                 flux=np.concatenate(self._flux),
                 wavelength=np.concatenate(self._wavelength),
+                stokes=np.concatenate(self._stokes) if self._stokes else None,
             )
         # Aggregated-only mode: return empty database with flux summary
         return RayDatabase(
@@ -177,5 +194,6 @@ class RayDatabaseDetector(BaseDetector):
         self._N.clear()
         self._flux.clear()
         self._wavelength.clear()
+        self._stokes.clear()
         self._total_flux = 0.0
         self._num_rays_hit = 0

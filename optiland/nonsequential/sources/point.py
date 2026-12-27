@@ -20,6 +20,7 @@ from optiland.nonsequential.sources.base import BaseNSQSource, Spectrum
 if TYPE_CHECKING:
     from optiland.coordinate_system import CoordinateSystem
     from optiland.nonsequential.rng import NSQRng
+    from optiland.rays import PolarizationState
 
 
 class PointSource(BaseNSQSource):
@@ -43,6 +44,7 @@ class PointSource(BaseNSQSource):
         total_flux: float = 1.0,
         half_angle_deg: float = 90.0,
         medium=None,
+        polarization: PolarizationState | None = None,
     ) -> None:
         """Initialize PointSource.
 
@@ -53,8 +55,10 @@ class PointSource(BaseNSQSource):
             half_angle_deg: Half-angle of emission cone [deg].
                 90 = hemisphere, 180 = full sphere (isotropic).
             medium: Medium the source is embedded in (default: vacuum).
+            polarization: Polarization of the emitted light, in the source's
+                own axes (default: unpolarized).
         """
-        super().__init__(cs, spectrum, total_flux)
+        super().__init__(cs, spectrum, total_flux, polarization)
         self.half_angle_deg = as_detached_param(
             half_angle_deg, "half_angle_deg", "PointSource"
         )

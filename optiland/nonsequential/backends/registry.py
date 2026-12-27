@@ -19,11 +19,13 @@ from typing import TYPE_CHECKING, Any
 
 from optiland.backend.utils import is_torch_tensor
 from optiland.nonsequential.backends._volume_scatter import scene_scatters
+from optiland.coatings import BaseCoatingPolarized
 from optiland.nonsequential.backends.base import (
     TracerBackend,
     Unsupported,
     UnsupportedSceneError,
 )
+from optiland.nonsequential.polarization import surface_coating
 
 if TYPE_CHECKING:
     from optiland.nonsequential.ir.scene_ir import SceneIR
@@ -133,7 +135,7 @@ def ir_requires_grad(ir: SceneIR) -> bool:
 
 
 def _check_features(
-    backend: TracerBackend, scene: NSQScene, needs_paths: bool
+    backend: TracerBackend, scene: NSQScene, needs_paths: bool, polarized: bool
 ) -> list[Unsupported]:
     problems = []
     if needs_paths and not backend.supports_paths:
@@ -142,14 +144,20 @@ def _check_features(
     if not backend.supports_volume_scatter and scene_scatters(scene):
         reason = "scattering inside a medium is not supported"
         problems.append(Unsupported("media", reason))
+    if polarized and not backend.supports_polarization:
+        problems.append(Unsupported("polarized", "polarization is not supported"))
     return problems
 
 
 def _check(
-    backend: TracerBackend, scene: NSQScene, ir: SceneIR, needs_paths: bool
+    backend: TracerBackend,
+    scene: NSQScene,
+    ir: SceneIR,
+    needs_paths: bool,
+    polarized: bool,
 ) -> list[Unsupported]:
     lo, hi = backend.supported_ir_versions
-    problems = _check_features(backend, scene, needs_paths)
+    problems = _check_features(backend, scene, needs_paths, polarized)
     if not lo <= ir.schema_version <= hi:
         problems.append(
             Unsupported(
@@ -159,6 +167,17 @@ def _check(
             )
         )
     return problems + list(backend.unsupported(ir, requires_grad=ir_requires_grad(ir)))
+
+
+def _lower_for_check(scene: NSQScene) -> SceneIR:
+    """The scene's IR; without tables if a coating has none for them."""
+    from optiland.nonsequential.ir.lower import lower  # noqa: PLC0415
+
+    tables = not any(
+        isinstance(surface_coating(surface), BaseCoatingPolarized)
+        for surface in scene.surfaces
+    )
+    return lower(scene, strict=False, tables=tables)
 
 
 def _overrides_check(backend: TracerBackend) -> bool:
@@ -183,6 +202,7 @@ def resolve_backend(
     scene: NSQScene,
     seed: int | None = None,
     needs_paths: bool = False,
+    polarized: bool = False,
 ) -> tuple[TracerBackend, str]:
     """Resolve the ``backend=`` argument to an instance and an engine note.
 
@@ -192,6 +212,7 @@ def resolve_backend(
         scene: The scene about to be traced.
         seed: RNG seed forwarded to a backend built from a name.
         needs_paths: Whether the trace needs path signatures.
+        polarized: Whether the trace tracks polarization.
 
     Returns:
         ``(backend, note)``; ``note`` is a one-line explanation of the choice
@@ -202,7 +223,9 @@ def resolve_backend(
             Raised before any ray is traced, listing every unsupported node.
         ValueError: Unknown backend name.
     """
-    resolved, note, _ = resolve_backend_with_ir(backend, scene, seed, needs_paths)
+    resolved, note, _ = resolve_backend_with_ir(
+        backend, scene, seed, needs_paths, polarized
+    )
     return resolved, note
 
 
@@ -211,6 +234,7 @@ def resolve_backend_with_ir(
     scene: NSQScene,
     seed: int | None = None,
     needs_paths: bool = False,
+    polarized: bool = False,
 ) -> tuple[TracerBackend, str, SceneIR | None]:
     """:func:`resolve_backend`, plus the IR that the support check lowered.
 
@@ -219,6 +243,7 @@ def resolve_backend_with_ir(
         scene: The scene about to be traced.
         seed: RNG seed forwarded to a backend built from a name.
         needs_paths: See :func:`resolve_backend`.
+        polarized: See :func:`resolve_backend`.
 
     Returns:
         ``(backend, note, ir)``; ``ir`` is None if no check needed the scene
@@ -230,18 +255,16 @@ def resolve_backend_with_ir(
         return resolved, note, None
 
     if backend == "auto":
-        return _resolve_auto(scene, seed, needs_paths)
+        return _resolve_auto(scene, seed, needs_paths, polarized)
 
     named = isinstance(backend, str)
     instance = get_backend(backend, seed=seed) if named else backend
     ir = None
     if _overrides_check(instance):
-        from optiland.nonsequential.ir.lower import lower  # noqa: PLC0415
-
-        ir = lower(scene, strict=False)
-        problems = _check(instance, scene, ir, needs_paths)
+        ir = _lower_for_check(scene)
+        problems = _check(instance, scene, ir, needs_paths, polarized)
     else:
-        problems = _check_features(instance, scene, needs_paths)
+        problems = _check_features(instance, scene, needs_paths, polarized)
     label = backend if named else type(instance).__name__
     if problems:
         raise UnsupportedSceneError(label, problems)
@@ -249,7 +272,7 @@ def resolve_backend_with_ir(
 
 
 def _resolve_auto(
-    scene: NSQScene, seed: int | None, needs_paths: bool
+    scene: NSQScene, seed: int | None, needs_paths: bool, polarized: bool
 ) -> tuple[TracerBackend, str, SceneIR | None]:
     """Plugins by priority whose ``unsupported()`` is empty, else the reference."""
     plugins = _load_plugins()
@@ -258,9 +281,7 @@ def _resolve_auto(
         note = f"{type(resolved).__name__} (auto: no plugin backends)"
         return resolved, note, None
 
-    from optiland.nonsequential.ir.lower import lower  # noqa: PLC0415
-
-    ir = lower(scene, strict=False)
+    ir = _lower_for_check(scene)
     grad = ir_requires_grad(ir)
     skipped: list[str] = []
     candidates = sorted(
@@ -268,7 +289,7 @@ def _resolve_auto(
         key=lambda item: -item[1].priority,
     )
     for name, candidate in candidates:
-        problems = _check(candidate, scene, ir, needs_paths)
+        problems = _check(candidate, scene, ir, needs_paths, polarized)
         if not problems:
             skipped_txt = f"; skipped: {'; '.join(skipped)}" if skipped else ""
             return candidate, f"{name} (auto{skipped_txt})", ir

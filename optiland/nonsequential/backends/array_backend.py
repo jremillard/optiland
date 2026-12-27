@@ -98,6 +98,7 @@ class ArrayBackend(TracerBackend):
 
     supports_paths = True
     supports_volume_scatter = True
+    supports_polarization = True
 
     def _maybe_compact(self, rays: NSQRayBundle) -> NSQRayBundle:
         """Post-bounce hook: optionally compact dead rays from the bundle.
@@ -124,6 +125,7 @@ class ArrayBackend(TracerBackend):
         seed: int | None = None,
         record_paths: bool | int = False,
         paths: bool | int = False,
+        polarized: bool = False,
     ) -> SimulationResult:
         """Run the full Monte Carlo simulation.
 
@@ -154,6 +156,11 @@ class ArrayBackend(TracerBackend):
                 events are kept per ray (default 8). Detectors with a
                 ``path_filter`` turn tracking on by themselves. See
                 :mod:`optiland.nonsequential.paths`.
+            polarized: ``True`` tracks the polarization of each ray, so that a
+                surface treats it as its own mixture of s and p instead of
+                their average. A source with a polarization state or a
+                polarization-sensitive coating turns tracking on by itself.
+                See :mod:`optiland.nonsequential.polarization`.
 
         Returns:
             SimulationResult.
@@ -170,6 +177,7 @@ class ArrayBackend(TracerBackend):
             record_paths,
             (max_depth, min_flux_fraction, batch_size),
             paths,
+            polarized,
         )
         for rays, source_name in source_batches(ctx):
             ctx.path_recorder.log_birth(rays, source_name)

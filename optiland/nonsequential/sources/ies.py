@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from optiland.nonsequential.ies_format import IESPhotometry
     from optiland.nonsequential.materials.nsq_material import NSQMaterial
     from optiland.nonsequential.rng import NSQRng
+    from optiland.rays import PolarizationState
 
 EmitterShape = Literal["point", "disk", "rect"]
 
@@ -209,6 +210,7 @@ class IESSource(BaseNSQSource):
         size: float | tuple[float, float] | None = None,
         total_flux: Any = None,
         medium: NSQMaterial | None = None,
+        polarization: PolarizationState | None = None,
     ) -> None:
         """Initialize IESSource.
 
@@ -222,6 +224,8 @@ class IESSource(BaseNSQSource):
                 ``"point"``.
             total_flux: Total emitted flux [W]. Defaults to that of the file.
             medium: Medium the source is embedded in (default: vacuum).
+            polarization: Polarization of the emitted light, in the source's
+                own axes (default: unpolarized).
 
         Raises:
             ValueError: If the spectrum is missing or not visible, or if
@@ -241,7 +245,7 @@ class IESSource(BaseNSQSource):
         )
         if total_flux is None:
             total_flux = lumens_to_watts(lumens, spectrum)
-        super().__init__(cs, spectrum, total_flux)
+        super().__init__(cs, spectrum, total_flux, polarization)
         self.photometry = photometry
         self.table = table
         self.emitter = emitter

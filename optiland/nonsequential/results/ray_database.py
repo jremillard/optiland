@@ -25,6 +25,10 @@ class RayDatabase:
         N: Ray direction cosine z.
         flux: Per-ray flux [W].
         wavelength: Per-ray wavelength [µm].
+        stokes: Per-ray Stokes parameters (S1, S2, S3) divided by S0, shape
+            (N, 3), or None if the trace did not track polarization. S1 is 1
+            for light polarized along the detector's x axis; see
+            :func:`~optiland.nonsequential.polarization.stokes_parameters`.
     """
 
     def __init__(
@@ -37,6 +41,7 @@ class RayDatabase:
         N: np.ndarray,
         flux: np.ndarray,
         wavelength: np.ndarray,
+        stokes: np.ndarray | None = None,
     ) -> None:
         """Initialize RayDatabase.
 
@@ -49,6 +54,7 @@ class RayDatabase:
             N: Direction cosine z.
             flux: Per-ray flux [W].
             wavelength: Per-ray wavelength [µm].
+            stokes: Per-ray normalized Stokes parameters, shape (N, 3).
         """
         self.x = x
         self.y = y
@@ -58,6 +64,13 @@ class RayDatabase:
         self.N = N
         self.flux = flux
         self.wavelength = wavelength
+        self.stokes = stokes
+
+    def _stokes_columns(self) -> dict[str, np.ndarray]:
+        """Columns ``S1`` to ``S3``, or none if polarization was not tracked."""
+        if self.stokes is None:
+            return {}
+        return {f"S{i + 1}": self.stokes[:, i] for i in range(3)}
 
     @property
     def num_rays(self) -> int:
@@ -78,7 +91,8 @@ class RayDatabase:
         """Return ray data as a pandas DataFrame.
 
         Returns:
-            DataFrame with columns x, y, z, L, M, N, flux, wavelength.
+            DataFrame with columns x, y, z, L, M, N, flux, wavelength, and
+            S1, S2, S3 if the trace tracked polarization.
 
         Raises:
             ImportError: If pandas is not installed.
@@ -95,6 +109,7 @@ class RayDatabase:
                 "N": self.N,
                 "flux": self.flux,
                 "wavelength": self.wavelength,
+                **self._stokes_columns(),
             }
         )
 
@@ -114,4 +129,5 @@ class RayDatabase:
             N=self.N,
             flux=self.flux,
             wavelength=self.wavelength,
+            **self._stokes_columns(),
         )

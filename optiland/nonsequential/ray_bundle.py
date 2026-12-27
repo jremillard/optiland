@@ -107,6 +107,10 @@ class NSQRayBundle:
             :class:`~optiland.nonsequential.signatures.EventType` of the
             interaction being processed, or -1. Written by
             ``BaseComponent.interact`` and consumed in the same bounce.
+        e_field: Complex electric field in global axes, shape (N, 3, 2), of
+            unit power. The two columns do not interfere, so partly polarized
+            light fits too. ``None`` unless the trace tracks polarization. See
+            :mod:`optiland.nonsequential.polarization`.
     """
 
     x: np.ndarray
@@ -133,6 +137,7 @@ class NSQRayBundle:
     sig_overflow: np.ndarray | None = None
     touched: np.ndarray | None = None
     event_type: np.ndarray | None = None
+    e_field: np.ndarray | None = None
 
     def __post_init__(self) -> None:
         if self.k_current is None:
@@ -178,7 +183,7 @@ class NSQRayBundle:
         """Copies at ``rows`` of the optional fields this trace uses."""
         return {
             name: getattr(self, name)[rows]
-            for name in _SIGNATURE_FIELDS + _SCATTER_FIELDS
+            for name in _SIGNATURE_FIELDS + _SCATTER_FIELDS + ("e_field",)
             if getattr(self, name) is not None
         }
 
@@ -364,6 +369,8 @@ class NSQRayBundle:
         for name in _SIGNATURE_FIELDS + _SCATTER_FIELDS:
             if all(getattr(b, name) is not None for b in bundles):
                 kwargs[name] = np.concatenate([getattr(b, name) for b in bundles])
+        if all(b.e_field is not None for b in bundles):
+            kwargs["e_field"] = np.concatenate([b.e_field for b in bundles])
         if all(b.ray_id is not None for b in bundles):
             kwargs["ray_id"] = np.concatenate([b.ray_id for b in bundles])
         return NSQRayBundle(**kwargs)
