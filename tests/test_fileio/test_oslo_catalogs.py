@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from optiland.fileio import load_oslo_file
+from optiland.fileio.oslo.reader._materials import _OSLO_GLASS_FALLBACK
 from optiland.fileio.oslo.reader.converter import OsloToOpticConverter
 from optiland.materials import IdealMaterial, MatchPolicy, Material, DataMaterial
 from optiland.optic import Optic
@@ -94,3 +97,50 @@ def test_baf2_stays_the_infrared_crystal(tmp_path, set_test_backend):
     optic = load_oslo_file(catalog_lens(tmp_path, "GLA BAF2"))
     material = optic.surfaces[1].material_post
     assert material.material_data["category_name"] == "BaF2"
+
+
+@pytest.mark.parametrize(
+    "glass, successor",
+    [
+        # The lead-free successors have the nd and Vd of the old glass.
+        ("KZFSN5", "N-KZFS5"),
+        ("SSKN5", "N-SSK5"),
+        ("ZKN7", "N-ZK7"),
+        ("BAFN10", "N-BAF10"),
+        ("LAKN12", "N-LAK12"),
+        ("LASFN31", "N-LASF31A"),
+    ],
+)
+def test_historical_glass_matches_its_schott_successor(
+    tmp_path, set_test_backend, glass, successor
+):
+    expected = Material(successor, catalog="schott", match_policy=MatchPolicy.STRICT)
+    with pytest.warns(UserWarning, match="approximate historical"):
+        optic = load_oslo_file(catalog_lens(tmp_path, f"GLA {glass}"))
+    material = optic.surfaces[1].material_post
+    assert_allclose(material.n(0.5875618), expected.n(0.5875618), atol=2e-4)
+    assert_allclose(material.abbe, expected.abbe(), atol=0.2)
+
+
+@pytest.mark.parametrize(
+    "glass, borrowed",
+    [("SF62", "N-BK7"), ("SF16", "F2"), ("LAFN28", "SF6"), ("LASF8", "SF56A")],
+)
+def test_glass_without_known_data_is_not_replaced_by_another(
+    tmp_path, set_test_backend, glass, borrowed
+):
+    other = Material(borrowed, catalog="schott", match_policy=MatchPolicy.STRICT)
+    with pytest.warns(UserWarning, match=f"'{glass}' could not be resolved"):
+        optic = load_oslo_file(catalog_lens(tmp_path, f"GLA {glass}"))
+    index = optic.surfaces[1].material_post.n(0.5875618)
+    assert abs(float(index) - float(other.n(0.5875618))) > 0.1
+
+
+def test_historical_table_glasses_belong_to_their_glass_type():
+    # Ranges of Vd that the glasses of each type have in the material database.
+    ranges = {"BALF": (52, 56), "LAK": (50, 61), "LLF": (45, 50), "SF": (20, 35)}
+    ranges |= {"SK": (55, 62), "SSK": (49, 56), "LASF": (28, 50), "LAF": (28, 50)}
+    for name, (_, vd) in _OSLO_GLASS_FALLBACK.items():
+        family = re.match("[A-Z]+?(?=N?[0-9])", name)[0]
+        low, high = ranges.get(family, (0, 100))
+        assert low < vd < high, name
