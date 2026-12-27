@@ -968,7 +968,7 @@ class SurfaceGroup:
     ):
         """Flips a segment of the surfaces in the group.
 
-        The function will swap the materials on the Object and Image surface if both
+        The function will swap the media of object space and image space if both
         `start_index` and `end_index` are zero. Subgroups can be swapped by passing the
         index of the first surface and the index of the surface after the last surface
         of the group (standard Python slicing). Note that only "sensible" results are
@@ -1030,6 +1030,10 @@ class SurfaceGroup:
             self.reset()
             return
 
+        # Image space is in front of the image surface; surf.flip() replaces both.
+        object_medium = self._surfaces[0].material_post
+        image_medium = self._surfaces[-2].material_post
+
         # Extract the segment, reverse it, and place it back
         segment_to_reverse = self._surfaces[start_index:actual_slice_end_index]
         z_positions = be.ravel(
@@ -1065,12 +1069,8 @@ class SurfaceGroup:
             surf.geometry.cs.ry = -surf.geometry.cs.ry
             surf.thickness = thickness
 
-        # Special handling: flip materials on object and image surfaces if flip() called
-        # without arguments
         if flip_object_image_media:
-            self.surfaces[0].material_post, self.surfaces[-1].material_post = (
-                self.surfaces[-1].material_post,
-                self.surfaces[0].material_post,
-            )
+            self.surfaces[0].material_post = image_medium
+            self.surfaces[-1].material_post = object_medium
         self._update_surface_links()
         self.reset()
