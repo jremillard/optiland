@@ -194,6 +194,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
             "conic": surf.get("conic"),
             "is_stop": surf.get("is_stop", False),
             "material": surf.get("material"),
+            "comment": surf.get("comment", ""),
             "coefficients": coeffs,
         }
 
@@ -259,6 +260,7 @@ class ZemaxToOpticConverter(BaseOpticReader):
             "thickness": data.get("thickness"),
             "is_stop": data.get("is_stop", False),
             "material": data.get("material"),
+            "comment": data.get("comment", ""),
         }
 
         if data.get("aperture") is not None:
