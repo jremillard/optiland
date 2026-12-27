@@ -11,14 +11,18 @@ Kramer Harrison, 2026
 
 from __future__ import annotations
 
+import math
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar
+
+import numpy as np
 
 import optiland.backend as be
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from optiland.optic import Optic
     from optiland.surfaces.standard_surface import Surface
 
 
@@ -164,6 +168,43 @@ def radius_and_conic(surface: Surface) -> tuple[float, float]:
     """
     geom = surface.geometry
     return float(geom.radius), float(getattr(geom, "k", 0.0))
+
+
+def vertex_spacings(optic: Optic) -> list[float]:
+    """Return the axial vertex spacing after each surface of a lens.
+
+    The spacing is the difference of the global z positions of consecutive
+    vertices, so absolute ``z`` positions and solved thicknesses are written
+    as they are in the system, not as a stale ``thickness`` attribute. Where
+    the attribute agrees with the spacing to 8 machine epsilons of the dtype
+    of the global z (scaled by the z values), the attribute is written,
+    because the global z of a float32 lens is a cumulative sum.
+
+    Args:
+        optic: The lens to export.
+
+    Returns:
+        One value per surface but the last; ``+inf`` after an object at
+        infinity. Spacings below 1e-12 are returned as 0.0.
+    """
+    z = be.to_numpy(optic.surfaces.global_z_positions).ravel()
+    eps = float(np.finfo(z.dtype).eps)  # precision the z values were computed in
+    z = z.astype(np.float64)
+    spacings = []
+    for i, d in enumerate(np.diff(z)):
+        # A relative lens keeps its exact attribute (global z of a float32
+        # lens is a cumulative sum); absolute z and solves differ from it.
+        t = optic.surfaces[i].thickness
+        # A plain number is exact; the backend would round it to its dtype.
+        if not isinstance(t, int | float):
+            t = be.to_numpy(be.atleast_1d(be.array(t))).ravel()[0]
+        t = float(t)
+        tol = 8 * eps * max(1.0, abs(z[i]), abs(z[i + 1]))
+        # An object placed at z = -inf has a thickness of 0 and an infinite tol.
+        if math.isfinite(d) and math.isfinite(t) and abs(d - t) <= tol:
+            d = t
+        spacings.append(0.0 if abs(d) < 1e-12 else float(d))
+    return spacings
 
 
 class RadiusConicMixin:

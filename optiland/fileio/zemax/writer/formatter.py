@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import optiland.backend as be
 from optiland.apodization import GaussianApodization
+from optiland.fileio._surface_common import vertex_spacings
 from optiland.fileio.common import (
     WL_D,
     compute_abbe_number,
@@ -205,7 +206,9 @@ class OpticToZemaxConverter:
         output_idx = 0
         cb_handler = CoordinateBreakSurfaceHandler()
 
-        for surface in self._optic.surfaces:
+        for surface, spacing in zip(
+            self._optic.surfaces, self._thicknesses(), strict=True
+        ):
             optiland_type = self._resolve_geometry_type(surface, output_idx)
             cs_angles = self._coordinate_break_angles(surface.geometry.cs)
 
@@ -223,6 +226,7 @@ class OpticToZemaxConverter:
             raw = self._encode_surface_body(
                 surface, optiland_type, output_idx, glass_catalogs
             )
+            raw["DISZ"] = "INFINITY" if math.isinf(spacing) else spacing
             model.surfaces[output_idx] = raw
             output_idx += 1
 
@@ -241,6 +245,17 @@ class OpticToZemaxConverter:
         if glass_catalogs:
             # Unique catalog names, preserving order
             model.glass_catalogs = list(dict.fromkeys(glass_catalogs))
+
+    def _thicknesses(self) -> list[float]:
+        """Return the thickness to write for each surface.
+
+        Nothing follows the last surface, so it keeps its own thickness.
+        """
+        surfaces = list(self._optic.surfaces)
+        if not surfaces:
+            return []
+        last = float(be.atleast_1d(be.array(surfaces[-1].thickness)).ravel()[0])
+        return [*vertex_spacings(self._optic), last]
 
     def _resolve_geometry_type(self, surface: Any, output_idx: int) -> str:
         """Map a surface's geometry to a Zemax-supported Optiland type string."""
@@ -282,9 +297,6 @@ class OpticToZemaxConverter:
         """Build the raw Zemax surface dict for a single optic surface."""
         handler = get_handler_for_optiland_type(optiland_type)
         raw = handler.format(surface)
-
-        thickness = float(be.atleast_1d(be.array(surface.thickness)).ravel()[0])
-        raw["DISZ"] = "INFINITY" if be.isinf(thickness) else thickness
 
         if surface.is_stop:
             raw["STOP"] = True

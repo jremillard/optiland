@@ -12,9 +12,8 @@ import math
 import warnings
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-
 import optiland.backend as be
+from optiland.fileio._surface_common import vertex_spacings
 from optiland.fileio.codev.model import CodeVDataModel
 from optiland.fileio.codev.surfaces import (
     _raw_from_radius,
@@ -579,35 +578,11 @@ class OpticToCodeVConverter:
         return _raw_from_radius(_scalar(getattr(geom, "radius", math.inf)))
 
     def _vertex_spacings(self) -> list[float]:
-        """Return the axial vertex spacing after each surface.
+        """Return the axial vertex spacing after each surface but the last.
 
-        The spacing is the difference of the global z positions of consecutive
-        vertices, so absolute ``z`` positions and solved thicknesses are written
-        as they are in the system, not as a stale ``thickness`` attribute. Where
-        the attribute agrees with the spacing to 8 machine epsilons of the dtype
-        of the global z (scaled by the z values), the attribute is written,
-        because the global z of a float32 lens is a cumulative sum.
         It is the CODE V ``THI`` only because decenters and tilts are refused.
-
-        Returns:
-            One value per surface but the last; ``+inf`` after an object at
-            infinity. Spacings below 1e-12 are returned as 0.0.
         """
-        z = be.to_numpy(self._optic.surfaces.global_z_positions).ravel()
-        eps = float(np.finfo(z.dtype).eps)  # precision the z values were computed in
-        z = z.astype(np.float64)
-        spacings = []
-        for i, d in enumerate(np.diff(z)):
-            # A relative lens keeps its exact attribute (global z of a float32
-            # lens is a cumulative sum); absolute z and solves differ from it.
-            t = self._optic.surfaces[i].thickness
-            # a plain number is exact; _scalar would round it to the backend dtype
-            t = float(t) if isinstance(t, int | float) else _scalar(t)
-            tol = 8 * eps * max(1.0, abs(z[i]), abs(z[i + 1]))
-            if math.isfinite(t) and abs(d - t) <= tol:
-                d = t
-            spacings.append(0.0 if abs(d) < 1e-12 else float(d))
-        return spacings
+        return vertex_spacings(self._optic)
 
     def _convert_real_surface(
         self, surface: Any, output_idx: int, thickness: float
