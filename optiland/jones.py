@@ -23,6 +23,24 @@ if TYPE_CHECKING:  # pragma: no cover
     from optiland.rays import RealRays
 
 
+def _reflection_sign(reflect: bool) -> int:
+    """Sign of the s row of a wave plate or diattenuator on a surface.
+
+    Such an element acts on the field along the surface, which keeps its
+    orientation on reflection: light along the axis stays along the axis. The p
+    basis vector k x s turns with the reflected ray, so s and p need opposite
+    signs, as in the Fresnel coefficients of an ideal conductor (r_s = -1,
+    r_p = +1).
+
+    Args:
+        reflect: Whether the rays are reflected.
+
+    Returns:
+        -1 for reflection, 1 for transmission.
+    """
+    return -1 if reflect else 1
+
+
 class BaseJones(ABC):
     """Base class for Jones matrices.
 
@@ -346,6 +364,7 @@ class JonesLinearDiattenuator(BaseJones):
 
         us = ts_in / norm_in
         up = tp_in / norm_in
+        sign = _reflection_sign(reflect)
 
         j00 = self.t_max * us**2 + self.t_min * up**2
         j0x = (
@@ -354,11 +373,11 @@ class JonesLinearDiattenuator(BaseJones):
         j11 = self.t_max * up**2 + self.t_min * us**2
 
         jones_matrix = be.to_complex(be.zeros((be.size(rays.x), 3, 3)))
-        jones_matrix[:, 0, 0] = j00
-        jones_matrix[:, 0, 1] = j0x
+        jones_matrix[:, 0, 0] = sign * j00
+        jones_matrix[:, 0, 1] = sign * j0x
         jones_matrix[:, 1, 0] = j0x
         jones_matrix[:, 1, 1] = j11
-        jones_matrix[:, 2, 2] = 1.0
+        jones_matrix[:, 2, 2] = sign
 
         return jones_matrix
 
@@ -413,17 +432,18 @@ class JonesLinearRetarder(BaseJones):
 
         us = ts_in / norm_in
         up = tp_in / norm_in
+        sign = _reflection_sign(reflect)
 
         j00 = be.exp(-1j * d / 2) * us**2 + be.exp(1j * d / 2) * up**2
         j0x = -2j * be.sin(d / 2) * us * up
         j11 = be.exp(1j * d / 2) * us**2 + be.exp(-1j * d / 2) * up**2
 
         jones_matrix = be.to_complex(be.zeros((be.size(rays.x), 3, 3)))
-        jones_matrix[:, 0, 0] = j00
-        jones_matrix[:, 0, 1] = j0x
+        jones_matrix[:, 0, 0] = sign * j00
+        jones_matrix[:, 0, 1] = sign * j0x
         jones_matrix[:, 1, 0] = j0x
         jones_matrix[:, 1, 1] = j11
-        jones_matrix[:, 2, 2] = 1.0
+        jones_matrix[:, 2, 2] = sign
 
         return jones_matrix
 
