@@ -23,6 +23,34 @@ if TYPE_CHECKING:
     from matplotlib.figure import Figure
     from numpy.typing import NDArray
 
+    from optiland._types import BEArray, ScalarOrArray
+    from optiland.paraxial_path import ParaxialPath
+
+
+def _transverse_axes(path: ParaxialPath, surface_index: int) -> tuple[tuple, tuple]:
+    """Return the global x and y axes of the paraxial model at a surface.
+
+    They are the axes of the entry frame, reflected at each mirror before the
+    surface, so they stay perpendicular to the beam.
+
+    Args:
+        path: The folded path of the system.
+        surface_index: The non-negative index of the surface.
+    """
+    axes = (path.entry_u, path.entry_v)
+    for k in range(surface_index):
+        if path.parity_after[k] == path.parity_before[k]:
+            continue
+        normal = path.local_z_axes_gcs[k]
+        axes = tuple(_reflect(axis, normal) for axis in axes)
+    return axes
+
+
+def _reflect(vector: tuple, normal: tuple) -> tuple:
+    """Return a vector after reflection in a plane with the given unit normal."""
+    projection = sum(v * n for v, n in zip(vector, normal, strict=True))
+    return tuple(v - 2 * projection * n for v, n in zip(vector, normal, strict=True))
+
 
 class PupilAberration(BaseAnalysis):
     """Represents the pupil aberrations of an optic.
@@ -30,7 +58,8 @@ class PupilAberration(BaseAnalysis):
     The pupil abberration is defined as the difference between the paraxial
     and real ray intersection point at the stop surface of the optic. This is
     specified as a percentage of the on-axis paraxial stop radius at the
-    primary wavelength.
+    primary wavelength. Both points are measured from the vertex of the stop,
+    perpendicular to the optical axis that arrives there.
 
     Args:
         optic (Optic): The optic object to analyze.
@@ -179,6 +208,37 @@ class PupilAberration(BaseAnalysis):
             plt.show()
         return current_fig, axs
 
+    def _paraxial_stop_radius(self) -> ScalarOrArray:
+        """Return the paraxial on-axis stop radius at the primary wavelength."""
+        paraxial = self.optic.paraxial
+        stop = self.optic.surfaces.stop_index
+        if stop == 1:
+            # The stop is the entrance pupil. No trace is needed, so surfaces
+            # behind it that a paraxial trace does not support are allowed.
+            return paraxial.EPD() / 2
+        heights, _ = paraxial.marginal_ray()
+        return heights[stop, 0]
+
+    def _stop_coordinates(self) -> tuple[BEArray, BEArray]:
+        """Return where the last traced rays hit the stop.
+
+        The axes are those of the paraxial model, which a mirror reflects, so
+        the points are comparable to paraxial ray heights in a folded system.
+
+        Returns:
+            The x and y coordinates about the vertex of the stop.
+        """
+        surfaces = self.optic.surfaces
+        stop = surfaces.stop_index
+        path = surfaces.build_paraxial_path()
+        points = (surfaces.x[stop], surfaces.y[stop], surfaces.z[stop])
+        offsets = [p - v for p, v in zip(points, path.vertices_gcs[stop], strict=True)]
+        x, y = (
+            sum(offset * a for offset, a in zip(offsets, axis, strict=True))
+            for axis in _transverse_axes(path, stop)
+        )
+        return x, y
+
     def _generate_data(self) -> dict[str, Any]:
         """Generate the real pupil aberration data.
 
@@ -194,13 +254,9 @@ class PupilAberration(BaseAnalysis):
             "Py": be.linspace(-1, 1, self.num_points),
         }
 
-        # determine size of stop
-        self.optic.paraxial.trace(0, 1, self.optic.primary_wavelength)
-        d = self.optic.surfaces.y[stop_idx, 0]
-
-        # Paraxial trace
-        self.optic.paraxial.trace(0, data["Py"], self.optic.primary_wavelength)
-        parax_ref = self.optic.surfaces.y[stop_idx, :]
+        # The paraxial height at the stop is linear in the pupil coordinate.
+        d = self._paraxial_stop_radius()
+        parax_ref = d * data["Py"]
 
         for fp in self.fields:
             field = fp.coord
@@ -220,7 +276,7 @@ class PupilAberration(BaseAnalysis):
                     num_rays=self.num_points,
                     distribution="line_x",
                 )
-                real_x = self.optic.surfaces.x[stop_idx, :]
+                real_x, _ = self._stop_coordinates()
                 real_int_x = self.optic.surfaces.intensity[stop_idx, :]
 
                 # Trace along the y-axis
@@ -231,7 +287,7 @@ class PupilAberration(BaseAnalysis):
                     num_rays=self.num_points,
                     distribution="line_y",
                 )
-                real_y = self.optic.surfaces.y[stop_idx, :]
+                _, real_y = self._stop_coordinates()
                 real_int_y = self.optic.surfaces.intensity[stop_idx, :]
 
                 # Compute error
