@@ -209,6 +209,7 @@ Recent additions and upcoming priorities. Pull requests and issues in any of the
   - [ ] Reparameterization for visibility gradients (silhouette/vignetting)
   - [ ] Optimization-system integration (Variable/operand wiring)
   - [ ] Path Replay Backpropagation (constant-memory gradients)
+    - [x] Gradient memory independent of the number of rays (`gradient_mode="replay"`)
   - [ ] GUI integration
   - [ ] Volumetric scattering (beyond the Beer–Lambert absorption already implemented)
   - [ ] Polarization (Stokes through Fresnel)

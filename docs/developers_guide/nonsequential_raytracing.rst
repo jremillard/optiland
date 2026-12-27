@@ -78,7 +78,9 @@ explicitly to :class:`~optiland.nonsequential.tracer.NSQTracer` or
    ``be``-unified array ops that build a full PyTorch autograd graph through the
    Monte Carlo loop. Compaction is **disabled** so tensor shapes stay fixed for
    the graph, which is why memory scales as ``O(num_rays × max_depth)`` and the
-   practical envelope is ~1e5 rays at depth 16 on a single GPU. This is the
+   practical envelope is ~1e5 rays at depth 16 on a single GPU.
+   ``TorchBackend(gradient_mode="replay")`` makes it
+   ``O(batch_size × max_depth)`` instead. This is the
    engine for optimization and ML layers. It forces ``split_depth=0`` and warns
    if a scene sets otherwise, since fixed tensor shapes are required for the
    autograd graph.
@@ -285,8 +287,18 @@ rare-path importance biasing (see the sampling-policy section above), and Russia
 
 The estimator strategy is exposed through a ``gradient_mode`` seam on
 :class:`~optiland.nonsequential.backends.torch_backend.TorchBackend`
-(``"autograd"`` today; PRB is the planned second mode). The naive autograd
-graph is what imposes the ``O(num_rays × max_depth)`` memory scaling.
+The default, ``"autograd"``, keeps the graph of the whole trace, which is what
+imposes the ``O(num_rays × max_depth)`` memory scaling. ``"replay"`` keeps no
+graph after the trace. Random numbers are functions of the seed and the ray, so
+``backward()`` can repeat the trace one batch at a time, pull the detector
+gradient back through that batch and drop its graph
+(``optiland/nonsequential/backends/_replay.py``). The gradient is the same;
+memory is ``O(batch_size × max_depth)``. For 400,000 rays through a singlet on
+one CPU core, extra memory fell from 1.9 GB to 0.24 GB and the time rose from
+5 s to 8 s. Call ``backward()`` before you change the scene: a scene that no
+longer gives the same detector maps raises. Within a batch the graph still
+grows with the depth. Path Replay Backpropagation proper would remove that too
+by inverting each bounce.
 
 .. _nsq_coatings:
 
