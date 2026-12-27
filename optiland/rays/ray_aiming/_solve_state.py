@@ -36,10 +36,33 @@ def max_abs_residual(ex: Any, ey: Any) -> float:
     return float(finite.max()) if finite.size else float("inf")
 
 
-def is_mirrored(jacobian: tuple) -> np.ndarray:
-    """Mask of the rays whose Jacobian ``(J11, J12, J21, J22)`` mirrors the stop."""
+def is_mirrored(jacobian: tuple, reference: tuple | None = None) -> np.ndarray:
+    """Mask of the rays that see the stop mirrored, in one direction or in both.
+
+    Mirrored in one direction, the determinant is negative. Mirrored in both, which is
+    a half turn, the determinant is positive again, but the trace is negative.
+
+    Args:
+        jacobian: The entries ``(J11, J12, J21, J22)``, one value per ray.
+        reference: The Jacobian of the one ray to compare with. None compares with
+            a ray that sees the stop upright.
+
+    Returns:
+        np.ndarray: One boolean per ray.
+    """
     J11, J12, J21, J22 = (be.to_numpy(entry).reshape(-1) for entry in jacobian)
-    return J11 * J22 < J12 * J21
+    if reference is not None:
+        # The product with the inverse of the reference, without its positive factor.
+        a, b, c, d = (be.to_numpy(entry).reshape(-1) for entry in reference)
+        sign = np.sign(a * d - b * c)
+        a, b, c, d = sign * a, sign * b, sign * c, sign * d
+        J11, J12, J21, J22 = (
+            J11 * d - J12 * c,
+            J12 * a - J11 * b,
+            J21 * d - J22 * c,
+            J22 * a - J21 * b,
+        )
+    return (J11 * J22 < J12 * J21) | (J11 + J22 < 0)
 
 
 @dataclass(frozen=True)

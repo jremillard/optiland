@@ -88,8 +88,9 @@ class SolveReport:
             order of the rays of that solve: ``True`` where the ray met the
             tolerance. ``None`` when not set.
         mirrored_mask: Boolean NumPy array with one entry per ray: ``True``
-            where the last Jacobian of the solve has a negative determinant,
-            so that the solver sees the stop mirrored. ``None`` when not set.
+            where the last Jacobian of the solve has a negative determinant or
+            a negative trace, so that the solver sees the stop mirrored in one
+            direction or in both. ``None`` when not set.
     """
 
     seed_residual: float
