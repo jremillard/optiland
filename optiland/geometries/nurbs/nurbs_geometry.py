@@ -250,6 +250,14 @@ class NurbsGeometry(BaseGeometry):
             self.P = self.P * scale_factor
 
     def update_normalization(self, semi_aperture: float) -> None:
+        """Set the area of the fit from the semi-aperture and fit again.
+
+        This applies only if no normalization was given. A surface whose control
+        points or weights were given, or changed by a variable, is not fitted.
+
+        Args:
+            semi_aperture: The current semi-aperture of the surface.
+        """
         if self.normalization_mode == "auto":
             self.nurbs_norm_x = semi_aperture * 1.25
             self.nurbs_norm_y = semi_aperture * 1.25

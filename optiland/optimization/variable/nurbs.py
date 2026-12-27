@@ -55,6 +55,9 @@ class NurbsPointsVariable(VariableBehavior):
     def update_value(self, new_value):
         """Updates the value of the control point.
 
+        A surface that was fitted to its radius and conic then counts as a
+        surface with a control net of its own, and is not fitted again.
+
         Args:
             new_value: The new value of the control point.
         """
@@ -69,6 +72,8 @@ class NurbsPointsVariable(VariableBehavior):
                 surf.geometry.P = p_copy
             else:
                 surf.geometry.P[i, j, k] = new_value
+            # A refit of the base conic would discard this value.
+            surf.geometry.is_fitted = False
 
     def scale(self, value):
         """Scales the value of the variable.
@@ -152,6 +157,9 @@ class NurbsWeightsVariable(VariableBehavior):
     def update_value(self, new_value):
         """Updates the value of the weight.
 
+        A surface that was fitted to its radius and conic then counts as a
+        surface with a control net of its own, and is not fitted again.
+
         Args:
             new_value: The new value of the weight.
         """
@@ -166,6 +174,8 @@ class NurbsWeightsVariable(VariableBehavior):
                 surf.geometry.W = w_copy
             else:
                 surf.geometry.W[j, k] = new_value
+            # A refit of the base conic would discard this value.
+            surf.geometry.is_fitted = False
 
     def scale(self, value):
         """Scales the value of the variable.
