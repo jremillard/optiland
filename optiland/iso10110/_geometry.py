@@ -468,13 +468,12 @@ def _tol_plain(tol) -> str:
 def _sag_at(surface, y: np.ndarray) -> np.ndarray:
     """Return the sag of *surface* at the heights *y*.
 
-    Where a strongly curved surface ends below the rim of the element (a sphere
-    has no sag beyond its radius), it is continued as a flat annulus.
+    A strongly curved surface that ends below *y* continues as a flat annulus.
     """
 
-    def _raw(heights) -> np.ndarray:
-        x = be.zeros(len(heights))
-        return np.asarray(be.to_numpy(surface.geometry.sag(x, be.array(heights))))
+    def _raw(h) -> np.ndarray:
+        sag = surface.geometry.sag(be.zeros(len(h)), be.array(h))
+        return np.asarray(be.to_numpy(sag))
 
     with np.errstate(invalid="ignore"):
         sag = _raw(y)
@@ -483,8 +482,8 @@ def _sag_at(surface, y: np.ndarray) -> np.ndarray:
             inside, outside = 0.0, float(np.abs(y).max())
             for _ in range(50):  # bisect for the height where the surface ends
                 mid = (inside + outside) / 2.0
-                ends = (mid, outside) if np.isfinite(_raw([mid])[0]) else (inside, mid)
-                inside, outside = ends
+                found = np.isfinite(_raw([mid])[0])
+                inside, outside = (mid, outside) if found else (inside, mid)
             sag = np.where(missing, _raw([inside])[0], sag)
     return sag
 
@@ -541,9 +540,7 @@ class _Geo:
 
         z = np.concatenate([_sag_curve(s, self.sa_max)[:, 0] for s in surfs])
         self.opt_z_min, self.opt_z_max = float(z.min()), float(z.max())
-        z_span = max(self.opt_z_max - self.opt_z_min, 0.5)
-        y_span = 2.0 * self.sa_max
-
+        z_span, y_span = max(self.opt_z_max - self.opt_z_min, 0.5), 2.0 * self.sa_max
         aw = (self.pw - 2 * self._border) - 2 * self._cal_x
         ah = (self.ph - 2 * self._border - self._bottom_h) - 2 * self._cal_y
 
@@ -608,30 +605,32 @@ def _iso10110_11_defaults(element_size: float) -> dict:
             ISO 10110-11 §4.1: "The default tolerances are determined by the
             largest dimension of the element."
     """
-    diagonal = element_size  # backward-compat alias inside the function
-    if diagonal <= 10:
+    if element_size <= 10:
         return dict(
             diameter=0.1,
             thickness=0.1,
             form_error="3/ 5",
             centration="4/ 3\u2032",
             imperfections="5/ 2\u00d70.04",
+            chamfer="0.1-0.3",
         )
-    if diagonal <= 30:
+    if element_size <= 30:
         return dict(
             diameter=0.1,
             thickness=0.15,
             form_error="3/ 5",
             centration="4/ 3\u2032",
             imperfections="5/ 2\u00d70.063",
+            chamfer="0.3-0.5",
         )
-    if diagonal <= 100:
+    if element_size <= 100:
         return dict(
             diameter=0.2,
             thickness=0.2,
             form_error="3/ 5",
             centration="4/ 5\u2032",
             imperfections="5/ 3\u00d70.10",
+            chamfer="0.3-0.8",
         )
     return dict(
         diameter=0.5,
@@ -639,6 +638,7 @@ def _iso10110_11_defaults(element_size: float) -> dict:
         form_error="3/ 10",
         centration="4/ 5\u2032",
         imperfections="5/ 5\u00d70.16",
+        chamfer="0.8-1.6",
     )
 
 
