@@ -3023,6 +3023,25 @@ class TestTolHelpers:
             "U+2212 (minus sign) found in plain-text tolerance; "
             "DXF viewers require ASCII hyphen-minus")
 
+    @pytest.mark.parametrize(
+        "tol, upper, lower",
+        [
+            ("+0.2/+0.1", "+0.2", "+0.1"),
+            ("-0.1/-0.2", "-0.1", "-0.2"),
+            ("+0.1/-0.05", "+0.1", "-0.05"),
+            ("+0.1/\u22120.05", "+0.1", "-0.05"),
+            ("+0.1/0.05", "+0.1", "-0.05"),
+        ],
+    )
+    def test_two_sided_tolerance_is_drawn_with_the_sign_of_each_limit(
+        self, tol, upper, lower
+    ):
+        """Each limit has exactly one sign, in DXF text and in mathtext."""
+        from optiland.iso10110._geometry import _tol_math, _tol_plain
+
+        assert _tol_plain(tol) == f" {upper}/{lower}"
+        assert _tol_math(tol) == f"^{{{upper}}}_{{{lower}}}"
+
     def test_tol_math_none(self):
         """_tol_math(None) must return empty string."""
         from optiland.iso10110._geometry import _tol_math

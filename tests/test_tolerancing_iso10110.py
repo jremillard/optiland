@@ -78,6 +78,12 @@ def _by_label(tolerances):
         ("0.05", (-0.05, 0.05)),
         ("+0.1/-0", (0.0, 0.1)),
         ("+0.1/−0.05", (-0.05, 0.1)),
+        ("0.1/0.05", (-0.05, 0.1)),
+        ("+0.2/+0.1", (0.1, 0.2)),
+        ("-0.1/-0.2", (-0.2, -0.1)),
+        ("−0.1 / −0.2", (-0.2, -0.1)),
+        ("-0/-0.2", (-0.2, 0.0)),
+        ("-0.05/+0.1", (-0.05, 0.1)),
     ],
 )
 def test_limits(tol, expected):
@@ -225,6 +231,24 @@ def test_mismatched_optic(triplet):
     _, drawing, _ = triplet
     with pytest.raises(ValueError, match="differ"):
         tolerances_from_drawing(Tolerancing(CementedAchromat()), drawing)
+
+
+@pytest.mark.parametrize("limits", [(0.1, 0.2), (-0.2, -0.1), (-0.05, 0.1)])
+def test_round_trip_keeps_the_sign_of_both_limits(set_test_backend, limits):
+    """Limits reported for a drawing are read back unchanged."""
+    optic = CookeTriplet()
+    tolerancing = Tolerancing(optic)
+    minus, plus = limits
+    tolerancing.add_tolerance("radius", minus=minus, plus=plus, surface_number=1)
+    tolerancing.add_tolerance("thickness", minus=minus, plus=plus, surface_number=1)
+    values = drawing_values_from_tolerancing(tolerancing)
+
+    drawing = DrawingSpec(optic)
+    drawing.set_surface(1, **values["surfaces"][1])
+    drawing.set_element(0, **values["elements"][0])
+    tols = _by_label(tolerances_from_drawing(Tolerancing(optic), drawing))
+    assert_allclose(tols["Radius S1"].limits, limits)
+    assert_allclose(tols["Thickness S1"].limits, limits)
 
 
 def test_round_trip(triplet):
