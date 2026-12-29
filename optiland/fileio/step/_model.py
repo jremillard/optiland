@@ -36,12 +36,20 @@ _X = (1.0, 0.0, 0.0)
 
 
 class _Rim(NamedTuple):
-    """A circle about the z axis, with the vertex where it starts."""
+    """A circle about the z axis, with the vertex where it starts.
+
+    The circle runs about +z on the rear side of a part and about -z on the front.
+    """
 
     edge: Ref
     vertex: Ref
     radius: float
     z: float
+    is_rear: bool
+
+    def run(self, about_z: bool) -> tuple[Ref, bool]:
+        """Return the edge for a loop that runs about +z, or about -z."""
+        return self.edge, about_z == self.is_rear
 
 
 class _Shape:
@@ -96,12 +104,18 @@ class _Shape:
     def _vertex(self, x: float, z: float) -> Ref:
         return self._file.add("VERTEX_POINT", "", self._point(x, z))
 
-    def _circle_edge(self, radius: float, z: float) -> _Rim:
-        """Return a full circle about the axis with its seam vertex."""
+    def _circle_edge(self, radius: float, z: float, is_rear: bool) -> _Rim:
+        """Return a full circle about the axis with its seam vertex.
+
+        It runs the way the optical face needs it. OpenCascade loses a spline face
+        with a radius below 0.5 mm if its rim has to be followed backwards.
+        """
         vertex = self._vertex(radius, z)
-        circle = self._file.add("CIRCLE", "", self._frame(z), radius)
+        axis = _Z if is_rear else (0.0, 0.0, -1.0)
+        frame = add_frame(self._file, (0.0, 0.0, z), axis, _X)
+        circle = self._file.add("CIRCLE", "", frame, radius)
         edge = self._file.add("EDGE_CURVE", "", vertex, vertex, circle, TRUE)
-        return _Rim(edge, vertex, radius, z)
+        return _Rim(edge, vertex, radius, z, is_rear)
 
     def _loop(self, *edges: tuple[Ref, bool]) -> Ref:
         oriented = [
@@ -128,7 +142,7 @@ class _Shape:
         file = self._file
         if isinstance(face.profile, PlaneProfile):
             surface = file.add("PLANE", "", self._frame(face.rim))
-            loop = self._loop((rim.edge, is_rear))
+            loop = self._loop(rim.run(is_rear))
             return self._face(surface, is_rear, loop, name=face.name)
 
         if isinstance(face.profile, SphereProfile):
@@ -160,7 +174,7 @@ class _Shape:
             same_sense = not is_rear
         apex = self._vertex(0.0, face.vertex)
         seam = file.add("EDGE_CURVE", "", apex, rim.vertex, seam_curve, TRUE)
-        loop = self._loop((rim.edge, is_rear), (seam, False), (seam, True))
+        loop = self._loop(rim.run(is_rear), (seam, False), (seam, True))
         return self._face(surface, same_sense, loop, name=face.name)
 
 
@@ -170,8 +184,8 @@ class _Solid(_Shape):
     def __init__(self, file: Part21File, body: Body) -> None:
         super().__init__(file)
         self._radius = body.semi_diameter
-        front_side = self._circle_edge(self._radius, body.front.side)
-        rear_side = self._circle_edge(self._radius, body.rear.side)
+        front_side = self._circle_edge(self._radius, body.front.side, is_rear=False)
+        rear_side = self._circle_edge(self._radius, body.rear.side, is_rear=True)
         cylinder = file.add(
             "CYLINDRICAL_SURFACE", "", self._frame(body.front.side), self._radius
         )
@@ -191,15 +205,15 @@ class _Solid(_Shape):
         faces = []
         rim = side
         if face.ring < self._radius:
-            rim = self._circle_edge(face.ring, face.rim)
+            rim = self._circle_edge(face.ring, face.rim, is_rear)
             faces.append(self._chamfer(rim, side, is_rear))
         if face.edge < face.ring:
-            inner = self._circle_edge(face.edge, face.rim)
+            inner = self._circle_edge(face.edge, face.rim, is_rear)
             ring = self._face(
                 self._file.add("PLANE", "", self._frame(face.rim)),
                 is_rear,
-                self._loop((rim.edge, is_rear)),
-                self._loop((inner.edge, not is_rear)),
+                self._loop(rim.run(is_rear)),
+                self._loop(inner.run(not is_rear)),
             )
             faces.append(ring)
             rim = inner
@@ -219,7 +233,7 @@ class _Solid(_Shape):
         line = self._line((lower.radius, lower.z), (upper.radius, upper.z))
         seam = self._file.add("EDGE_CURVE", "", lower.vertex, upper.vertex, line, TRUE)
         loop = self._loop(
-            (lower.edge, True), (seam, True), (upper.edge, False), (seam, False)
+            lower.run(True), (seam, True), upper.run(False), (seam, False)
         )
         return self._face(surface, True, loop)
 
@@ -229,7 +243,7 @@ class _SheetModel(_Shape):
 
     def __init__(self, file: Part21File, face: Face) -> None:
         super().__init__(file)
-        rim = self._circle_edge(face.edge, face.rim)
+        rim = self._circle_edge(face.edge, face.rim, is_rear=True)
         shell = file.add("OPEN_SHELL", "", [self._cap(face, rim, is_rear=True)])
         self.ref = file.add("SHELL_BASED_SURFACE_MODEL", face.name, [shell])
 

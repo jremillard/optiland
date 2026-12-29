@@ -169,6 +169,36 @@ def test_file_structure(tmp_path):
         assert {sense for _, sense in uses} == {"T.", "F."}
 
 
+@pytest.mark.parametrize("chamfers", [0, 0.03])
+def test_optical_faces_follow_their_rims_forwards(tmp_path, chamfers):
+    """OpenCascade loses small aspheres whose rim circle is used backwards.
+
+    Below a semi-diameter of 0.5 mm the face had no area, and the solid was open.
+    """
+    asphere = {"surface_type": "even_asphere", "coefficients": [0.0, 1.0]}
+    lens = make_singlet(
+        front={"radius": 0.6, **asphere},
+        rear={"radius": -0.6, "surface_type": "even_asphere"},
+        thickness=0.3,
+        aperture=0.4,
+    )
+    step = export(lens, tmp_path, chamfers=chamfers)
+
+    names = {"'surface_1'": -1.0, "'surface_2'": 1.0}  # outward direction along z
+    for i in step.ids("ADVANCED_FACE"):
+        name = step.entities[i].split("(")[1].split(",")[0]
+        if name not in names:
+            continue
+        (loop,) = step.refs(step.refs(i)[0])
+        rim = step.refs(loop)[0]
+        assert step.entities[rim].endswith(".T.)")
+        circle = step.refs(step.refs(rim)[0])[2]
+        assert step.entities[circle].startswith("CIRCLE")
+        axis = step.refs(step.refs(circle)[0])[1]
+        assert step.numbers(axis) == [0.0, 0.0, names.pop(name)]
+    assert not names
+
+
 @pytest.mark.parametrize("conic", [-2.5, -1.0, -0.6, 1.5])
 @pytest.mark.parametrize("radius", [30.0, -30.0])
 def test_conic_is_exact(set_test_backend, tmp_path, radius, conic):
